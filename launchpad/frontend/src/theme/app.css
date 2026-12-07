@@ -1,0 +1,336 @@
+/* ================= base rules, and the components of the token-styled agent flows =================
+   Reads the legacy names at the end of theme/tokens.css, which are the console's design
+   variables: light only. The shape of these components inside the shell is set in
+   v2/v2-classic.css. */
+/* The bare-element rules of this file are the console's own: they apply inside the app root
+   (`#root`) and nowhere else on the page, and they stop at the data pages (`.coa-root`), whose
+   component library styles its own elements. `:where()` keeps every selector's specificity,
+   so nothing changes for the console's pages. */
+:where(#root) *:where(:not(.coa-root *)){box-sizing:border-box;margin:0;padding:0}
+html,body,#root{height:100%;box-sizing:border-box;margin:0;padding:0}
+body{
+  font-family:var(--sans);color:var(--ink);background:var(--bg);
+  font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased;overflow-x:hidden;
+}
+::selection{background:var(--amber);color:var(--on-amber)}
+
+/* universal press feedback — every <button> eases its colors and dips 1px
+   while held, so a registered click is always visible */
+:where(#root) button:where(:not(.coa-root *)){transition:background .15s ease,border-color .15s ease,color .15s ease,opacity .15s ease,transform .06s ease}
+:where(#root) button:where(:not(.coa-root *)):active:not(:disabled){transform:translateY(1px)}
+:where(#root) button:where(:not(.coa-root *)):disabled{cursor:not-allowed}
+
+/* ================= chrome ================= */
+.topbar{
+  height:52px;display:flex;align-items:center;gap:20px;padding:0 20px;
+  border-bottom:1px solid var(--line);background:rgba(var(--bg-rgb),.92);backdrop-filter:blur(6px);
+  position:sticky;top:0;z-index:50;
+}
+.brand{display:flex;align-items:center;gap:10px;font-stretch:125%;font-weight:800;letter-spacing:.14em;font-size:13px;white-space:nowrap}
+.brand .glyph{width:22px;height:22px;display:grid;place-items:center;background:var(--amber);color:var(--on-amber);clip-path:polygon(50% 0,100% 100%,0 100%);font-size:0}
+.brand em{color:var(--amber);font-style:normal}
+.topbar .right{margin-left:auto;display:flex;align-items:center;gap:10px}
+/* /api/health probe failed or never answered: same chip box, red LED + label */
+/* entry into console V2 (a button, so it borrows the link-chip look explicitly) */
+.avatar .role{color:var(--amber)}
+
+/* workspace switcher (topbar) */
+
+/* language switcher */
+
+.avatar .validity{font-style:normal;font-family:var(--mono);font-size:9.5px;color:var(--amber)}
+.spin{animation:auth-spin .9s linear infinite}
+/* gate disabled: same slot, read-only badge (no hover affordance) */
+.sr-only{
+  position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
+  clip:rect(0,0,0,0);white-space:nowrap;border:0;
+}
+@keyframes auth-spin{to{transform:rotate(360deg)}}
+
+.layout{display:grid;grid-template-columns:216px minmax(0,1fr);min-height:calc(100vh - 52px)}
+
+/* sidebar */
+.side{border-right:1px solid var(--line);padding:18px 0;display:flex;flex-direction:column;gap:2px;position:sticky;top:52px;height:calc(100vh - 52px);overflow-y:auto}
+.side .label{font-family:var(--mono);font-size:9.5px;letter-spacing:.22em;color:var(--ink-3);padding:8px 20px 6px}
+
+/* main */
+:where(#root) main:where(:not(.coa-root *)){padding:26px 28px 60px;max-width:1460px;width:100%;min-width:0;margin:0 auto}
+.view{display:block}
+.view .panel,.view .tile{animation:rise .5s cubic-bezier(.22,.9,.3,1) both;animation-delay:calc(var(--i,0)*70ms)}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+
+.vhead{display:flex;align-items:baseline;gap:16px;margin-bottom:20px;flex-wrap:wrap}
+.kicker{font-family:var(--mono);font-size:10px;letter-spacing:.24em;color:var(--amber)}
+.vhead h1{font-stretch:118%;font-weight:800;font-size:26px;letter-spacing:.01em}
+.vhead .meta{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);margin-left:auto}
+.vhead .vhead-desc{flex-basis:100%;margin:2px 0 0;font-size:13px;line-height:1.6;color:var(--ink-2);max-width:960px}
+
+.panel{background:var(--panel);border:1px solid var(--line);position:relative}
+.panel.brk::before,.panel.brk::after{content:"";position:absolute;width:11px;height:11px;pointer-events:none}
+.panel.brk::before{top:-1px;left:-1px;border-top:2px solid var(--amber);border-left:2px solid var(--amber)}
+.panel.brk::after{bottom:-1px;right:-1px;border-bottom:2px solid var(--amber);border-right:2px solid var(--amber)}
+.phead{display:flex;align-items:center;gap:6px 10px;padding:13px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.phead h2{font-size:12px;font-weight:700;letter-spacing:.09em;font-stretch:112%}
+.phead .sub{font-family:var(--mono);font-size:10px;color:var(--ink-3)}
+.phead .end{margin-left:auto;display:flex;gap:6px 8px;align-items:center;flex-wrap:wrap;justify-content:flex-end;min-width:0}
+.pbody{padding:16px}
+/* wide tables scroll inside this wrapper instead of widening the page; a no-op when the table fits */
+
+/* chips / status — icon + label always, never color alone */
+.chip{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:10px;letter-spacing:.05em;padding:3px 8px;border:1px solid var(--line-2);color:var(--ink-2);white-space:nowrap}
+.chip i{font-style:normal;font-size:9px;line-height:1}
+.chip.good{color:var(--good);border-color:color-mix(in srgb,var(--good) 40%,var(--panel))}
+.chip.warn{color:var(--warn);border-color:color-mix(in srgb,var(--lp-warn-line) 60%,var(--panel))}
+.chip.crit{color:var(--crit-text);border-color:color-mix(in srgb,var(--crit) 45%,var(--panel))}
+.chip.muted{color:var(--ink-3)}
+.chip.amber{color:var(--amber);border-color:rgba(var(--amber-rgb),.4)}
+.chip.blue{color:var(--s1);border-color:color-mix(in srgb,var(--s1) 40%,var(--panel))}
+.chip.aqua{color:var(--s2);border-color:color-mix(in srgb,var(--s2) 40%,var(--panel))}
+
+.btn{display:inline-flex;align-items:center;gap:8px;font-family:var(--mono);font-size:11px;letter-spacing:.08em;padding:8px 16px;cursor:pointer;border:1px solid var(--line-2);color:var(--ink);background:transparent}
+.btn:hover:not(:disabled){border-color:var(--ink-3)}
+.btn:active:not(:disabled){background:rgba(var(--tint-rgb),.06)}
+.btn:disabled{opacity:.45}
+.btn.primary{background:var(--amber);border-color:var(--amber);color:var(--on-amber);font-weight:600}
+.btn.primary:hover:not(:disabled){background:var(--amber-hover)}
+.btn.primary:active:not(:disabled){background:var(--amber-active)}
+.btn-hint{align-self:center;margin-inline-end:12px;font-family:var(--mono);font-size:10.5px;line-height:1.4;color:var(--ink-3);text-align:right;max-width:44ch}
+
+:where(#root) table:where(:not(.coa-root *)){width:100%;border-collapse:collapse;font-size:12.5px}
+:where(#root) th:where(:not(.coa-root *)){font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;color:var(--ink-3);text-align:left;font-weight:500;padding:9px 14px;border-bottom:1px solid var(--line)}
+:where(#root) td:where(:not(.coa-root *)){padding:10px 14px;border-bottom:1px solid var(--grid);color:var(--ink-2);vertical-align:middle}
+:where(#root) tr:hover td:where(:not(.coa-root *)){background:rgba(var(--tint-rgb),.018)}
+td.pri{color:var(--ink);font-weight:600}
+.mono{font-family:var(--mono);font-size:11px}
+.dim{color:var(--ink-3)}
+.arn{font-family:var(--mono);font-size:10px;color:var(--ink-3);max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;vertical-align:middle}
+
+/* ================= overview ================= */
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:14px}
+.tile{background:var(--panel);border:1px solid var(--line);padding:15px 16px 13px;position:relative}
+.tile .t-label{font-family:var(--mono);font-size:9.5px;letter-spacing:.2em;color:var(--ink-3);margin-bottom:10px}
+.tile .t-val{font-stretch:115%;font-weight:800;font-size:34px;line-height:1;letter-spacing:.01em}
+.tile .t-val small{font-size:16px;color:var(--ink-3);font-weight:600}
+.tile .t-foot{display:flex;align-items:center;gap:8px;margin-top:10px;font-family:var(--mono);font-size:10px;color:var(--ink-3)}
+.tile svg.spark{position:absolute;right:14px;bottom:14px}
+.legend .li{display:flex;gap:6px;align-items:center;font-family:var(--mono);font-size:10px;color:var(--ink-2)}
+
+.health{display:flex;flex-direction:column}
+.health .row{display:flex;align-items:center;gap:10px;padding:9.5px 16px;border-bottom:1px solid var(--grid);font-size:12.5px}
+.health .row:last-child{border-bottom:0}
+/* neutral: the resource is simply not created yet (expected on a fresh account),
+   as opposed to .off = bootstrap missing */
+.health .nm{font-weight:600;color:var(--ink)}
+
+/* chart shells */
+.tooltip{
+  position:absolute;pointer-events:none;background:var(--field);border:1px solid var(--line-2);
+  padding:8px 10px;font-family:var(--mono);font-size:10.5px;color:var(--ink-2);display:none;z-index:10;min-width:130px;box-shadow:var(--lp-shadow-overlay)
+}
+.tooltip .dot{width:7px;height:7px;border-radius:2px}
+.tooltip .v{margin-left:auto;color:var(--ink)}
+
+/* ================= create ================= */
+.note{display:flex;gap:9px;font-size:11.5px;color:var(--ink-2);background:var(--amber-soft);border:1px solid rgba(var(--amber-rgb),.25);padding:10px 12px;line-height:1.5}
+.note .i{color:var(--amber);font-family:var(--mono)}
+
+/* ================= registry ================= */
+.tabs{display:flex;gap:0;border-bottom:1px solid var(--line);margin-bottom:0}
+.tab{font-family:var(--mono);font-size:11px;letter-spacing:.1em;padding:11px 18px;color:var(--ink-3);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;background:none;border-top:0;border-left:0;border-right:0}
+.tab:hover{color:var(--ink-2)}
+.tab.active{color:var(--amber);border-bottom:2px solid var(--amber)}
+.search{display:flex;gap:9px;align-items:center;background:var(--field);border:1px solid var(--line-2);padding:8px 12px;font-family:var(--mono);font-size:11px;color:var(--ink-3);flex:1;max-width:420px}
+.search input{min-width:0}
+.kv{display:flex;justify-content:space-between;font-size:12px;padding:3px 0;gap:12px}
+.kv .k{color:var(--ink-3)} .kv .v{color:var(--ink-2);font-family:var(--mono);font-size:11px;text-align:right}
+.code{background:var(--code-bg);border:1px solid var(--grid);padding:12px;font-family:var(--mono);font-size:10.5px;line-height:1.75;color:var(--ink-2);overflow-x:auto;white-space:pre}
+
+/* ================= chat ================= */
+.thread{display:flex;flex-direction:column;gap:16px;padding:20px;height:560px;overflow-y:auto}
+.msg{max-width:78%}
+.msg .who{font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;color:var(--ink-3);margin-bottom:6px}
+.msg.user{align-self:flex-end;text-align:right}
+/* inline notice under an answer the runtime closed at the model's token limit */
+@keyframes blink{50%{opacity:0}}
+/* `color` is required: a <button> does not inherit the page text colour, so any
+   row content that is not wrapped in .hp/.hm would render in the UA default
+   (black, whatever the panel). */
+.chat-attachment-hint{display:flex;flex-wrap:wrap;gap:4px 16px;padding:10px 16px;border-bottom:1px solid var(--line);font-size:11px;color:var(--ink-2);line-height:1.5}
+.chat-attachment-hint>span:first-child{color:var(--ink)}
+.chat-attachments{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:0;min-width:0}
+.chat-attachment{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;padding:8px 10px;border:1px solid var(--line-2);background:var(--panel-2);font-size:12px;text-align:left}
+.chat-attachment-info{display:flex;flex-direction:column;min-width:0;gap:2px}
+.chat-attachment-info .dim{font-size:10px;overflow-wrap:anywhere}
+.chat-attachment-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:240px}
+.chat-attachment-preview{width:42px;height:42px;object-fit:cover;flex:none;border-radius:3px}
+.chat-attachment-remove{border:0;background:transparent;color:var(--ink-2);font-size:20px;cursor:pointer;padding:4px 8px;flex:none}
+.chat-attachment-remove:hover{color:var(--crit)}
+.chat-attachment-remove:disabled{opacity:.4;cursor:default}
+
+/* ============ markdown (chat bubbles) ============ */
+.md{font-size:13.5px;line-height:1.65;color:var(--ink);min-width:0}
+.md>:first-child{margin-top:0}.md>:last-child{margin-bottom:0}
+.md p{margin:8px 0}
+.md h1,.md h2,.md h3,.md h4,.md h5,.md h6{margin:14px 0 6px;font-weight:700;line-height:1.3;color:var(--ink)}
+.md h1{font-size:16px}.md h2{font-size:15px}.md h3{font-size:14px}
+.md h4,.md h5,.md h6{font-size:13.5px}
+.md h1,.md h2{padding-bottom:4px;border-bottom:1px solid var(--line)}
+.md ul,.md ol{margin:8px 0;padding-left:22px}
+.md li{margin:3px 0}
+.md li>ul,.md li>ol{margin:3px 0}
+.md strong{color:var(--amber);font-weight:700} /* same accent as .bub b */
+.md a{color:var(--s1);text-decoration:underline;text-underline-offset:2px}
+.md blockquote{margin:8px 0;padding:2px 12px;border-left:2px solid var(--amber);color:var(--ink-2)}
+.md hr{border:0;border-top:1px solid var(--line);margin:12px 0}
+.md code{font-family:var(--mono);font-size:11.5px;background:var(--code-bg);border:1px solid var(--grid);padding:1.5px 5px;color:var(--ink)}
+.md pre{margin:10px 0;background:var(--code-bg);border:1px solid var(--grid);padding:11px 13px;overflow-x:auto}
+.md pre code{background:transparent;border:0;padding:0;display:block;white-space:pre;line-height:1.7;color:var(--ink-2)}
+.md table{border-collapse:collapse;margin:10px 0;font-size:12.5px;display:block;overflow-x:auto;max-width:100%}
+.md th,.md td{border:1px solid var(--line);padding:5px 10px;text-align:left}
+.md th{font-family:var(--mono);font-size:10px;letter-spacing:.1em;color:var(--ink-3);background:var(--panel-2);font-weight:500;text-transform:uppercase}
+.md input[type=checkbox]{accent-color:var(--amber);margin-right:6px}
+/* hljs tokens → launchpad palette (rehype-highlight classes) */
+.md .hljs-comment,.md .hljs-quote{color:var(--ink-3);font-style:italic}
+.md .hljs-keyword,.md .hljs-selector-tag,.md .hljs-literal,.md .hljs-doctag,.md .hljs-meta{color:var(--s5)}
+.md .hljs-string,.md .hljs-regexp,.md .hljs-addition{color:var(--s2)}
+.md .hljs-number,.md .hljs-symbol,.md .hljs-bullet,.md .hljs-variable,.md .hljs-template-variable,.md .hljs-attr,.md .hljs-attribute{color:var(--s3)}
+.md .hljs-title,.md .hljs-section,.md .hljs-name,.md .hljs-built_in,.md .hljs-type{color:var(--s1)}
+.md .hljs-deletion{color:var(--crit-text)}
+.md .hljs-emphasis{font-style:italic}
+.md .hljs-strong{font-weight:700}
+
+/* ================= evaluation ================= */
+.verdict{display:flex;gap:12px;align-items:center;background:var(--lp-ok-bg);border:1px solid var(--good);padding:12px 14px;margin-top:14px}
+.split{display:flex;height:14px;gap:2px;margin:8px 0 4px}
+.split div{border-radius:2px}
+.insight{padding:11px 0;border-bottom:1px solid var(--grid)}
+.insight:last-child{border-bottom:0}
+.insight .ih{display:flex;align-items:center;gap:10px;margin-bottom:5px}
+.insight .ih b{font-size:12.5px;font-weight:700}
+.insight .pct{font-family:var(--mono);font-size:11px;color:var(--serious);margin-left:auto}
+.insight .fix{font-size:11.5px;color:var(--ink-3);line-height:1.5;padding-left:2px}
+.insight .fix em{color:var(--s2);font-style:normal;font-family:var(--mono);font-size:10px;letter-spacing:.08em}
+
+/* ================= governance ================= */
+
+/* ================= observability ================= */
+.range{display:flex;border:1px solid var(--line-2)}
+.range button{font-family:var(--mono);font-size:10px;padding:6px 11px;color:var(--ink-3);border:0;border-right:1px solid var(--line-2);background:transparent;cursor:pointer}
+.range button:last-child{border-right:0}
+.range button:hover{color:var(--ink-2)}
+.range button.on{color:var(--amber);background:var(--amber-soft)}
+.refresh{font-family:var(--mono);font-size:10px;padding:6px 12px;border:1px solid var(--line-2);color:var(--ink-2);background:transparent;cursor:pointer}
+.refresh:hover{border-color:var(--ink-3)}
+.tiles.five{grid-template-columns:repeat(5,1fr)}
+.tile.crit .t-val{color:var(--crit-text)}
+.tile .t-foot b{color:var(--ink-2);font-weight:500}
+/* traffic bars (pure css) */
+/* horizontal stacked bars (tokens by model / top tools) */
+/* traces/sessions tables */
+tr.sel td{background:rgba(var(--amber-rgb),.045)}
+.sid{font-family:var(--mono);font-size:10px;color:var(--s1);cursor:pointer;background:none;border:0;padding:0}
+.sid:hover{text-decoration:underline}
+.rowact{font-family:var(--mono);font-size:9.5px;letter-spacing:.08em;color:var(--amber);border:1px solid var(--line-2);background:transparent;padding:3px 8px;cursor:pointer;white-space:nowrap}
+.rowact:hover{border-color:var(--amber);background:var(--amber-soft)}
+.pagerbar{display:flex;gap:9px;align-items:center;padding:10px 16px;border-top:1px solid var(--line)}
+.pagerbar .spacer{flex:1}
+.pagerbar .fsel:disabled{opacity:.35;cursor:default}
+.pagerbar .fsel{font-family:var(--mono);font-size:10.5px;padding:6px 11px;border:1px solid var(--line-2);color:var(--ink-2);background:var(--field);cursor:pointer}
+.pagerbar .fsel:hover:not(:disabled){border-color:var(--ink-3);color:var(--ink)}
+/* span category swatches (waterfall + legends) */
+.cat{display:inline-block;width:8px;height:8px;flex:none}
+.cat.llm{background:var(--s5)} .cat.tool{background:var(--s2)} .cat.mem{background:var(--s1)} .cat.http{background:var(--ink-3)} .cat.agent{background:var(--ink-2)}
+.cat.other{background:var(--line-2)}
+.chip.llm{color:var(--s5);border-color:color-mix(in srgb,var(--s5) 40%,var(--panel))}
+.chip.tool{color:var(--s2);border-color:color-mix(in srgb,var(--s2) 40%,var(--panel))}
+.chip.mem{color:var(--s1);border-color:color-mix(in srgb,var(--s1) 40%,var(--panel))}
+.load-error {padding:22px 16px;text-align:center;font-family:var(--mono);font-size:11px;color:var(--crit-text);display:flex;flex-direction:column;gap:12px;align-items:center}
+.load-error.inline{padding:18px 14px}
+.load-error span{overflow-wrap:anywhere}
+/* lazy page chunk in flight (layout/RouteChunk.tsx) — same block metrics as
+   .load-error so swapping one for the other never jumps the content area */
+.route-pending{padding:22px 16px;text-align:center;font-family:var(--mono);font-size:11px;letter-spacing:.16em;color:var(--ink-3)}
+/* trace waterfall */
+.bar.llm{background:var(--s5)} .bar.tool{background:var(--s2)} .bar.mem{background:var(--s1)} .bar.http{background:var(--ink-3)} .bar.agent{background:var(--ink-2)}
+.bar.other{background:var(--line-2)}
+/* span drawer */
+/* span drawer — gen_ai message events */
+
+/* session detail */
+.turn{margin-bottom:12px}
+.turn .who{font-family:var(--mono);font-size:9px;letter-spacing:.18em;color:var(--ink-3);margin-bottom:4px}
+/* no white-space:pre-wrap here — the transcript renders through <Markdown>,
+   and pre-wrap would turn react-markdown's inter-element newlines into blank lines */
+.turn .msg{border:1px solid var(--line-2);padding:9px 12px;font-size:12.5px;color:var(--ink-2);line-height:1.55}
+.turn.user .msg{border-left:2px solid var(--amber)}
+.turn.agent .msg{border-left:2px solid var(--s2);background:var(--panel-2)}
+.memnote{font-family:var(--mono);font-size:9.5px;color:var(--s1);margin:8px 0 4px}
+
+/* ================= toasts & confirm ================= */
+.toasts{position:fixed;right:18px;bottom:18px;display:flex;flex-direction:column;gap:8px;z-index:60;max-width:420px}
+.toast{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line-2);border-left:3px solid var(--ink-3);padding:10px 12px;font-family:var(--mono);font-size:11px;color:var(--ink-2);box-shadow:var(--lp-shadow-overlay);animation:toast-in .18s ease-out}
+.toast.crit{border-left-color:var(--crit)} .toast.crit .toast-icon{color:var(--crit-text)}
+.toast.warn{border-left-color:var(--serious)} .toast.warn .toast-icon{color:var(--serious)}
+.toast.good{border-left-color:var(--good)} .toast.good .toast-icon{color:var(--good)}
+.toast-x{margin-left:auto;background:none;border:0;color:var(--ink-3);cursor:pointer;font-size:10px;padding:2px}
+.toast-x:hover{color:var(--ink)}
+@keyframes toast-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.confirm-backdrop{position:fixed;inset:0;background:var(--lp-backdrop);display:grid;place-items:center;z-index:70}
+.confirm-box{background:var(--panel);border:1px solid var(--line);border-radius:var(--lp-radius-control);max-width:440px;padding:20px 22px;box-shadow:var(--lp-shadow-overlay)}
+.confirm-body.crit{color:var(--crit)}
+.confirm-body.warn{color:var(--amber)}
+.confirm-title{font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:var(--amber);margin-bottom:10px}
+.confirm-body{font-size:13px;color:var(--ink-2);line-height:1.6;margin-bottom:16px;white-space:pre-line}
+.confirm-actions{display:flex;justify-content:flex-end;gap:8px}
+
+/* ================= keyboard focus ================= */
+:where(#root) a:where(:not(.coa-root *)):focus-visible,:where(#root) button:where(:not(.coa-root *)):focus-visible,.btn:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+
+/* ================= memory console ================= */
+/* Keep record selection from resizing the list/detail columns. */
+/* raw record payloads are single-line JSON — wrap them or they widen the page */
+
+/* ================= user management ================= */
+/* 14-day registration trend — pure CSS bars, no chart dependency */
+
+/* ================= misc ================= */
+.empty{padding:26px 16px;text-align:center;font-family:var(--mono);font-size:11px;color:var(--ink-3);letter-spacing:.08em}
+.loading-line{padding:26px 16px;text-align:center;font-family:var(--mono);font-size:11px;color:var(--ink-3);letter-spacing:.12em;animation:pulse 1.4s ease-in-out infinite}
+:where(#root) footer:where(:not(.coa-root *)){margin-top:34px;display:flex;gap:14px;align-items:center;font-family:var(--mono);font-size:9.5px;color:var(--ink-3);letter-spacing:.1em}
+:where(#root) footer:where(:not(.coa-root *)) .sep{color:var(--line-2)}
+@media(max-width:1180px) {.tiles,.tiles.five{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:720px) {
+  .topbar{height:auto;min-height:52px;padding:8px 10px;gap:8px;flex-wrap:wrap}
+  /* the identity text and the logout label collapse; the icon stays tappable */
+  .topbar .crumb {display:none}
+  .topbar .right{gap:6px}
+  .brand{font-size:11px}
+  .layout{display:block;min-height:calc(100vh - 52px)}
+  .side{
+    position:static;height:auto;padding:5px 6px;flex-direction:row;overflow-x:auto;
+    border-right:0;border-bottom:1px solid var(--line);scrollbar-width:thin;
+  }
+  .side .label{display:none}
+  main{max-width:100%;min-width:0;padding:16px 10px 44px}
+  .vhead{gap:8px 12px;margin-bottom:14px}
+  .vhead h1{font-size:22px}
+  .vhead .meta{width:100%;margin-left:0}
+  .pbody{padding:12px}
+  .panel:has(> table){overflow-x:auto}
+  .panel > table{min-width:680px}
+  /* toolbars, pickers and list rows wrap or clamp to the panel instead of widening the page */
+  .tabs{flex-wrap:wrap}
+  .search{max-width:none}
+  .search > span{display:none}
+  .verdict{align-items:flex-start;flex-wrap:wrap}
+  .toasts{left:10px;right:10px;max-width:none}
+  .confirm-backdrop{padding:12px}
+  .confirm-box{width:100%;max-width:440px}
+  footer{flex-wrap:wrap}
+}
+
+/* The system-presets page (/agents/new): its breadcrumb */
+.agents-crumb{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);margin-bottom:10px}
+.agents-crumb a{color:var(--ink-2);text-decoration:none}
+.agents-crumb a:hover{color:var(--amber)}

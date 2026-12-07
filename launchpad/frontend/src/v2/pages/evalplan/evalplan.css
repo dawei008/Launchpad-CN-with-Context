@@ -1,0 +1,71 @@
+/* Console V2 · the "generate an evaluation plan" wizard (pages/EvalPlan.tsx) and the plan
+   review, next steps and run history it mounts. Scoped under .v2, prefixed v2-evalplan-. */
+
+/* sections and action rows */
+.v2 .v2-evalplan-section { margin-top: 16px; }
+.v2 .v2-evalplan-section > h3 { font-size: 14px; font-weight: 700; margin: 0 0 8px; }
+.v2 .v2-evalplan-section ul { margin: 0; padding-left: 18px; font-size: 14px; }
+.v2 .v2-evalplan-section li + li { margin-top: 4px; }
+.v2 .v2-evalplan-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 16px; }
+.v2 .v2-evalplan-actions .spacer { flex: 1; }
+
+/* evaluation assets / next steps */
+.v2 .v2-evalplan-turns { margin: 6px 0 0; padding-left: 18px; font-size: 12px; }
+.v2 .v2-evalplan-turns li + li { margin-top: 4px; }
+.v2 .v2-evalplan-inline-form { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; min-width: 180px; }
+.v2 .v2-evalplan-next { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px; }
+.v2 .v2-evalplan-next > li { display: flex; gap: 12px; border: 1px solid var(--v2-line); border-radius: var(--v2-radius); padding: 14px 16px; }
+.v2 .v2-evalplan-next > li > .n {
+  flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--v2-primary-soft); color: var(--v2-primary);
+  display: grid; place-items: center; font-weight: 700; font-size: 14px;
+}
+.v2 .v2-evalplan-next > li > .b { min-width: 0; flex: 1; font-size: 14px; }
+.v2 .v2-evalplan-next > li > .b > h3 { margin: 0 0 4px; font-size: 14px; font-weight: 700; }
+.v2 .v2-evalplan-sub-rows { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.v2 .v2-evalplan-sub-row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px 10px; background: var(--v2-fill); border-radius: var(--v2-radius-sm); }
+.v2 .v2-evalplan-sub-row .err { flex-basis: 100%; color: var(--v2-danger); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.v2 .v2-evalplan-sub-row .err.warn { color: var(--v2-warning); }
+.v2 .v2-evalplan-sub-row .err.info { color: var(--v2-primary); }
+/* step 2's run history (RunHistory.tsx): one scorecard benchmark, read run by run */
+.v2 .v2-evalplan-runs { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.v2 .v2-evalplan-runs-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; font-size: 12px; }
+.v2 .v2-evalplan-runs-kpi { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.v2 .v2-evalplan-runs-kpi .v2-score { font-size: 20px; }
+.v2 .v2-evalplan-runs .v2-sc-caption { margin: 0; }
+.v2 .v2-evalplan-run-score { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.v2 .v2-evalplan-rerun { display: inline-flex; align-items: center; gap: 4px; }
+.v2 .v2-evalplan-breakdown > summary { font-size: 14px; }
+.v2 .v2-evalplan-breakdown > .v2-sc-caption { margin: 4px 0 6px; }
+/* evaluators down, a few versions across: as wide as its columns, not the step */
+.v2 .v2-evalplan-breakdown .v2-table { width: auto; min-width: min(100%, 420px); }
+
+/* ── the wizard: steps on the left, the step's content on the right, actions bottom right ── */
+.v2 .v2-evalplan-wizard { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 0 32px; align-items: start; }
+.v2 .v2-evalplan-steps { list-style: none; margin: 0; padding: 0; position: sticky; top: 16px; }
+.v2 .v2-evalplan-steps > li { padding: 10px 0 12px; border-bottom: 1px solid var(--v2-line); }
+.v2 .v2-evalplan-steps .n { display: block; font-size: 12px; line-height: 16px; color: var(--v2-ink-3); }
+.v2 .v2-evalplan-steps .l { display: block; font-size: 14px; line-height: 20px; color: var(--v2-ink-3); }
+.v2 .v2-evalplan-steps > li.on .l { color: var(--v2-heading); font-weight: 700; }
+.v2 .v2-evalplan-steps > li.done .l { color: var(--v2-ink-2); }
+.v2 .v2-evalplan-steps button { all: unset; cursor: pointer; display: block; width: 100%; }
+.v2 .v2-evalplan-steps button:hover .l { color: var(--v2-link); }
+.v2 .v2-evalplan-steps button:focus-visible { outline: 2px solid var(--v2-focus, var(--v2-link)); outline-offset: 2px; }
+.v2 .v2-evalplan-body { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.v2 .v2-evalplan-lead { color: var(--v2-ink-2); font-size: 14px; margin: -8px 0 0; max-width: 88ch; }
+.v2 .v2-evalplan-foot { display: flex; justify-content: flex-end; align-items: center; gap: 12px; flex-wrap: wrap; }
+.v2 .v2-evalplan-foot .why { color: var(--v2-ink-3); font-size: 12px; margin-right: auto; }
+.v2 .v2-evalplan-pick { cursor: pointer; }
+.v2 .v2-evalplan-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.v2 .v2-evalplan-count { float: right; font-size: 12px; color: var(--v2-ink-3); font-weight: 400; }
+.v2 .v2-evalplan-seeds { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.v2 .v2-evalplan-seeds label { display: flex; gap: 8px; align-items: baseline; font-size: 14px; }
+.v2 .v2-evalplan-seeds .meta { color: var(--v2-ink-3); font-size: 12px; white-space: nowrap; }
+.v2 .v2-evalplan-seeds .preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.v2 .v2-evalplan-stages { list-style: none; margin: 12px 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.v2 .v2-evalplan-stages > li { display: flex; gap: 10px; align-items: baseline; font-size: 14px; color: var(--v2-ink-3); }
+.v2 .v2-evalplan-stages > li.on { color: var(--v2-heading); font-weight: 700; }
+.v2 .v2-evalplan-stages > li.done { color: var(--v2-ink-2); }
+.v2 .v2-evalplan-stages .mark { flex: none; width: 16px; text-align: center; }
+.v2 .v2-evalplan-stages .extra { font-weight: 400; color: var(--v2-ink-3); font-size: 12px; }
+.v2 .v2-evalplan-ack { display: flex; gap: 8px; align-items: baseline; margin-top: 12px; font-size: 14px; }
+.v2 .v2-evalplan-question { font-size: 14px; line-height: 20px; color: var(--v2-ink); overflow-wrap: anywhere; }

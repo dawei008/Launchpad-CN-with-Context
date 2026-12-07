@@ -1,0 +1,106 @@
+packages:
+  - "libs/ts-shared"
+  - "packages/mcp-proxy"
+  - "infra"
+  - "smithy-generated/control-plane-typescript-client"
+  - "smithy-generated/data-layer-typescript-client"
+allowBuilds:
+  esbuild: true
+  nx: true
+  # Comes in through jest-haste-map. pnpm 10 skips an undecided install script with a
+  # warning, but pnpm 11 and later fail `pnpm install` on it, so every package with
+  # one must be listed here. The script is not needed: it compiles from source, and
+  # only when npm_config_build_from_source=true; the prebuilt binary arrives as an
+  # optional dependency.
+  '@parcel/watcher': false
+
+# Supply chain hardening — prevent exotic subdependency installs and silent downgrades.
+# All three are TOP-LEVEL pnpm-workspace.yaml settings. pnpm does not recognise
+# `packageManagerStrictness:` or `pnpm: auditConfig:` and ignores unknown keys
+# without warning, so a setting nested under either one has no effect.
+blockExoticSubdeps: true
+trustPolicy: no-downgrade
+# The committed lockfile pins these exact versions. pnpm 11+ audits frozen
+# lockfiles and reports them as trust downgrades because their registry evidence
+# is weaker than an earlier publish.
+# Keep the exceptions version-scoped so upgrades are evaluated normally.
+trustPolicyExclude:
+  - pnpm@10.34.5
+  - semver@6.3.1
+  - undici-types@6.21.0
+
+# Quarantine newly-published packages for 7 days before allowing install.
+# The unit is MINUTES as a number (7 * 24 * 60). A duration string like "7 days" is
+# Renovate's format (see renovate.json), not pnpm's: it parses to NaN here, which
+# fails closed and rejects every package including decade-old ones.
+minimumReleaseAge: 10080
+# zod 4.6.6 (the security advisory floor for an uncontrolled resource
+# consumption HIGH) was published 2026-10-11, within the 7-day quarantine window.
+# Excluded here so the security override above resolves; remove this entry once
+# 4.6.6 ages past the quarantine (after 2026-10-18).
+minimumReleaseAgeExclude:
+  - zod
+
+overrides:
+  # downlevel-dts depends on typescript@"next" — a dist-tag that resolves to
+  # whatever nightly was published that day. So `pnpm install` pulls a build that
+  # is hours old, and the minimumReleaseAge quarantine above then rejects the lockfile
+  # it just produced. This is not a stale lockfile: re-resolving reproduces it,
+  # because the tag keeps moving. A fresh clone fails `make setup` outright, with
+  # node_modules left empty and every TS target (CDK, the MCP proxy, Nx) unusable.
+  #
+  # Scoped to downlevel-dts rather than overriding typescript globally: the
+  # workspace packages pin real ranges (~5.7.0 for infra, ^5.6.0 for
+  # ts-shared, ^6.0.3 for mcp-proxy) and a blanket override would drag them all
+  # onto one version. downlevel-dts only rewrites .d.ts files for older
+  # consumers — a build-time tool inside the Smithy-generated clients, not
+  # something whose exact compiler version changes what ships.
+  "downlevel-dts>typescript": 6.0.3
+  # axios <1.20.0 — CVE (GHSA, HIGH). 1.20.0 is the patched floor; same major.
+  axios: 1.20.0
+  # brace-expansion stack-exhaustion DoS (GHSA, HIGH). Nested-brace recursion
+  # in parseCommaParts/expand_ (CVE-2026-14257 and its parsing-side counterpart).
+  # Patched floors: v1 >=1.1.21, v2 >=2.1.7, v5 >=5.0.12 (the later floors also
+  # fix quadratic-time expansion of `{a},b}`-style input). Range-scoped so each
+  # major stays on its own line (a blanket pin would cross majors).
+  "brace-expansion@<1.1.21": 1.1.21
+  "brace-expansion@>=2.0.0 <2.1.7": 2.1.7
+  "brace-expansion@>=4.0.0 <5.0.12": 5.0.12
+  # zod <4.6.6 — uncontrolled resource consumption / memory exhaustion on
+  # unbounded array schemas (GHSA, HIGH). 4.6.6 is the patched floor; same major.
+  "zod@<4.6.6": 4.6.6
+  fast-xml-builder: 1.1.7
+  form-data: 4.0.6
+  js-yaml: 3.15.2
+  minimatch@9.0.3: 9.0.7
+  postcss: 8.5.23
+  tmp: 0.2.7
+  # vite 6.4.4 — launch-editor command-injection / fs.allow bypass fixes in the
+  # dev server (GHSA, HIGH). Pulled in by vitest.
+  vite: 6.4.4
+  ws: 8.21.0
+  # Dependabot CVE transitive bumps (upgrade-only; scoped to avoid cross-major downgrades)
+  nanoid@3: 3.3.19
+  browserslist: 4.28.8
+  baseline-browser-mapping: 2.11.19
+  "@babel/core": 7.29.7
+  # nx 22.7.x pins smol-toml 1.6.1; 1.9.0 carries the malformed-TOML DoS and
+  # quadratic parseKey fixes (same major).
+  "smol-toml@<1.9.0": 1.9.0
+  # follow-redirects <1.16.2 — cross-origin credential/header leak on redirect
+  # (GHSA, HIGH). 1.16.1 still drops a sensitiveHeaders array built in another
+  # JS realm (instanceof Array check), GHSA-mrwp-f3q8-3g9p. Transitive via axios
+  # (^1.16.0) and nx 22.7.x, which pins 1.16.0 exactly. 1.16.2 is the patched
+  # floor; same major. Bump _FLOOR in tests/unit/test_pnpm_advisory_floors.py with it.
+  "follow-redirects@<1.16.2": 1.16.2
+  # source-map-js <1.2.2 — event-loop DoS (GHSA-68fv-2mgg-jv7q, HIGH). Transitive
+  # via vite/postcss (vitest). 1.2.2 is the patched floor; same major.
+  "source-map-js@<1.2.2": 1.2.2
+  # handlebars <4.7.10 — critical RCE (GHSA-p8wg-vrv2-v86f, GHSA-8r5x-fm3f-whwj); via ts-jest.
+  "handlebars@<4.7.10": 4.7.10
+  # sprintf-js <=1.1.3 — DoS via unbounded padding (GHSA-hp3w-g68c-fv3c), no patched
+  # release. Its only path is js-yaml 3 -> argparse 1, and js-yaml loads argparse
+  # solely from its CLI (bin/js-yaml.js), which nothing here runs; the library that
+  # jest/istanbul use never imports it. argparse 2 has no dependencies, so pinning it
+  # removes sprintf-js from the tree without touching js-yaml's library code.
+  "argparse@<2.0.0": 2.0.1

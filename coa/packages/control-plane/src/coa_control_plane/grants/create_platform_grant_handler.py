@@ -1,0 +1,190 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Modified from the upstream original. See NOTICE at the repository root.
+
+"""Create Platform Grant handler.
+
+POST /grants
+
+Binds a principal (user/group/agent) to a PLATFORM-scoped role such as
+``platform-admin`` or ``platform-viewer``. Platform roles live in the roles
+table under the synthetic ``GLOBAL`` partition. The grant is persisted under
+the ``Platform::GLOBAL`` resource so it applies across all namespaces,
+mirroring the record shape seeded by the authnz stack for IdP group mappings.
+
+A grant of ``namespace-creator`` may state ``maxNamespaces``, how many
+namespaces its holder may have created at one time (the default where it states
+none). Stating it for a principal that already holds the role sets that grant's
+limit: that is how an administrator changes it.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from datetime import UTC, datetime
+from typing import Any
+
+import structlog
+from botocore.exceptions import ClientError
+from coa_common import sanitize_principal_key
+from coa_common.authnz_types import NON_ASSIGNABLE_ROLE_IDS, ResourceType
+from coa_common.dao import DynamoDBDAO
+from coa_common.idempotency import idempotent
+from coa_common.logging import setup_logging
+from coa_common.response import api_response, get_caller_identity
+
+from coa_control_plane.authorization.cache_version import advance_cache_version
+
+from .contract import (
+    stated_max_namespaces,
+    validate_grant_item_keys,
+    validate_max_namespaces,
+    validate_principal_binding,
+)
+from .grant_id import encode_grant_id
+
+setup_logging(os.environ.get("LOG_LEVEL", "INFO"))
+logger = structlog.get_logger(__name__)
+
+_ROLE_SK_PREFIX = "ROLE#"
+# Platform roles are stored under PK=GLOBAL in the roles table.
+_PLATFORM_ROLE_PK = "GLOBAL"
+# Synthetic resource id used for the cross-namespace platform scope. Matches
+# the seed shape written by AuthnzStack (resourceId="GLOBAL").
+_PLATFORM_RESOURCE_ID = "GLOBAL"
+# NamespaceGrantsIndex partition key used for platform grants. Real namespace
+# grants use NS#<uuid>; platform grants share this sentinel so they can be
+# listed independently without a new GSI.
+_PLATFORM_NAMESPACE_KEY = "NS#GLOBAL"
+
+
+@idempotent(operation="CreatePlatformGrant")
+def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # noqa: ARG001
+    """Create a platform-scoped grant binding a principal to a platform role.
+
+    Validates the request body and identifier bounds, confirms the platform
+    role exists, and writes the cross-namespace grant with a
+    duplicate-prevention condition. Retry-safe when the body carries a
+    ``clientToken`` (see ``coa_common.idempotency``).
+    """
+    try:
+        body = json.loads(event.get("body") or "null")
+    except (json.JSONDecodeError, TypeError):
+        return api_response(400, {"message": "Invalid JSON in request body"})
+
+    if not body:
+        return api_response(400, {"message": "Request body is required"})
+    if not isinstance(body, dict):
+        return api_response(400, {"message": "Request body must be a JSON object"})
+
+    binding_error = validate_principal_binding(body)
+    if binding_error is not None:
+        return api_response(400, {"message": binding_error})
+    limit_error = validate_max_namespaces(body)
+    if limit_error is not None:
+        return api_response(400, {"message": limit_error})
+    principal_type = body["principalType"]
+    principal_id = body["principalId"]
+    role = body["role"]
+    max_namespaces: int | None = body.get("maxNamespaces")
+
+    if role in NON_ASSIGNABLE_ROLE_IDS:
+        # ``default`` exists under PK=GLOBAL as the baseline policy bundle, so
+        # the existence check below would accept it; granting it hands the
+        # principal a GLOBAL role row that filtering code treats as
+        # cross-namespace.
+        return api_response(400, {"message": "Role is not assignable"})
+
+    region = os.environ.get("AWS_REGION")
+    roles_table = os.environ.get("ROLES_TABLE")
+    mappings_table = os.environ.get("RESOURCE_ROLE_MAPPINGS_TABLE")
+
+    if not region or not roles_table or not mappings_table:
+        logger.error("missing_env_vars")
+        return api_response(500, {"message": "Internal server error"})
+
+    try:
+        roles_dao = DynamoDBDAO(roles_table, region=region)
+        mappings_dao = DynamoDBDAO(mappings_table, region=region)
+
+        role_item = roles_dao.get({"PK": _PLATFORM_ROLE_PK, "SK": f"{_ROLE_SK_PREFIX}{role}"})
+        if not role_item:
+            return api_response(404, {"message": "Platform role not found"})
+
+        caller = get_caller_identity(event)
+        now = datetime.now(UTC).isoformat()
+
+        # URL-encode the principal_id to match what the authorizer queries with
+        sanitized_principal = sanitize_principal_key(principal_id)
+
+        pk = f"{ResourceType.PLATFORM}::{_PLATFORM_RESOURCE_ID}#{principal_type}::{sanitized_principal}"
+        sk = f"{_ROLE_SK_PREFIX}{role}"
+
+        item: dict[str, Any] = {
+            "PK": pk,
+            "SK": sk,
+            "resourceType": ResourceType.PLATFORM,
+            "resourceId": _PLATFORM_RESOURCE_ID,
+            "principalType": principal_type,
+            "principalId": principal_id,
+            "role": role,
+            "principalKey": f"{principal_type}::{sanitized_principal}",
+            "resourceRoleKey": f"{ResourceType.PLATFORM}::{_PLATFORM_RESOURCE_ID}#{_ROLE_SK_PREFIX}{role}",
+            "namespaceKey": _PLATFORM_NAMESPACE_KEY,
+            "principalRoleKey": f"{principal_type}::{sanitized_principal}#{_ROLE_SK_PREFIX}{role}",
+            "grantedBy": caller,
+            "grantedAt": now,
+        }
+        if max_namespaces is not None:
+            item["maxNamespaces"] = max_namespaces
+
+        key_error = validate_grant_item_keys(item, encode_grant_id(pk, sk))
+        if key_error:
+            return api_response(400, {"message": key_error})
+        try:
+            mappings_dao.put(
+                item, condition="attribute_not_exists(PK) AND attribute_not_exists(SK)", auto_timestamp=False
+            )
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] != "ConditionalCheckFailedException" or max_namespaces is None:
+                raise
+            # The principal holds the role already and the request states a
+            # limit: set it on the grant that exists. Nothing else of it changes.
+            mappings_dao.update(
+                {"PK": pk, "SK": sk},
+                {"maxNamespaces": max_namespaces},
+                condition="attribute_exists(PK)",
+                auto_timestamp=False,
+            )
+            existing = mappings_dao.get({"PK": pk, "SK": sk}, consistent_read=True) or item
+            return api_response(200, {"grant": _summary(existing)})
+
+        # In force on the principal's next request. (A limit set on a grant that
+        # exists, above, changes no role: the create handler reads it itself.)
+        advance_cache_version(after="CreatePlatformGrant", granted=pk)
+        return api_response(201, {"grant": _summary(item)})
+
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return api_response(409, {"message": "Platform grant already exists for this principal and role"})
+        logger.exception("create_platform_grant_error")
+        return api_response(500, {"message": "Internal server error"})
+    except Exception:
+        logger.exception("create_platform_grant_error")
+        return api_response(500, {"message": "Internal server error"})
+
+
+def _summary(item: dict[str, Any]) -> dict[str, Any]:
+    summary: dict[str, Any] = {
+        "grantId": encode_grant_id(item["PK"], item["SK"]),
+        "principalType": item["principalType"],
+        "principalId": item["principalId"],
+        "role": item["role"],
+        "grantedBy": item.get("grantedBy", ""),
+        "grantedAt": item.get("grantedAt", ""),
+    }
+    limit = stated_max_namespaces(item)
+    if limit is not None:
+        summary["maxNamespaces"] = limit
+    return summary

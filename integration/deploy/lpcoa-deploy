@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+"""一条命令的升级，和存在参数库里的部署输入。用法见 integration/deploy/README.md，或 ``lpcoa-deploy --help``。"""
+
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+from lpcoa_deploy.cli import main  # noqa: E402
+
+sys.exit(main())

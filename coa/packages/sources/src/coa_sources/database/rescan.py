@@ -1,0 +1,562 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Modified from the upstream original. See NOTICE at the repository root.
+
+"""Re-scan change detection for database sources.
+
+Pure, side-effect-free diff between the tables a source held at its last
+accepted scan (reconstructed from the stored metadata store assets) and the tables a
+fresh scan just discovered. The result drives the re-scan review: which tables
+are new, which disappeared, and — for tables present in both — every
+source-owned field that changed.
+
+"All changes" is the contract here: we compare every field a connector
+populates from the source, not just the column schema shape. Concretely, per
+table matched by ``table_id`` (``database.name``):
+
+  * table-level: description (source comment), database/schema description,
+    partition keys, format, location, primary key, foreign keys;
+  * per column matched by name: added / removed, and for a match — data type,
+    nullability, partition flag, and source description/comment.
+
+Only *source-owned* fields are compared (see ``_SOURCE_DERIVED_PROVENANCE``);
+synonyms, glossary and tags never appear in a scan and are never diffed.
+
+This module is pure: it never touches DataZone, DynamoDB, or the network.
+"""
+
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass, field, replace
+from typing import Any
+
+from coa_common.constants import VIEW_FORMATS
+from coa_common.domain_models import (
+    BusinessMetadata,
+    Column,
+    EnrichmentSource,
+    ForeignKey,
+    GeneratedField,
+    PrimaryKey,
+    ReviewStatus,
+    Table,
+)
+from coa_common.table_forms import deserialize_form
+from coa_control_plane_server.models.rescan_change_kind import RescanChangeKind
+from coa_control_plane_server.models.rescan_column_change_status import RescanColumnChangeStatus
+
+# RescanChangeKind members: SCHEMA (data type, nullability, partition flag, format,
+# location, partition keys), DESCRIPTION (table or column source comment,
+# source-derived only), CONSTRAINT (primary key / foreign keys), and SAMPLED_VALUES.
+#
+# SAMPLED_VALUES is reserved for distinct-value drift and no producer emits it:
+# sampled values are data churn, not a schema/metadata change, and treating them as
+# drift floods a no-op re-scan. The member is kept for a planned re-induction signal
+# that maps sampled-value drift to a context refresh.
+
+
+@dataclass
+class FieldChange:
+    """One source-owned field that differs between accepted and fresh."""
+
+    field: str
+    kind: RescanChangeKind
+    old: str
+    new: str
+
+
+@dataclass
+class ColumnChange:
+    """A column that was added, removed, or modified between scans.
+
+    ``fields`` is populated only for ``MODIFIED`` and lists each differing
+    source-owned column field.
+    """
+
+    name: str
+    status: RescanColumnChangeStatus
+    fields: list[FieldChange] = field(default_factory=list)
+
+
+@dataclass
+class TableChange:
+    """A table present in both scans with at least one source-owned change."""
+
+    table_id: str
+    table_fields: list[FieldChange] = field(default_factory=list)
+    columns: list[ColumnChange] = field(default_factory=list)
+
+
+@dataclass
+class RescanDiff:
+    """Full added / removed / modified / unchanged partition of a re-scan.
+
+    ``added`` / ``removed`` / ``unchanged`` hold ``table_id`` values;
+    ``modified`` carries the per-field / per-column breakdown for the review.
+    """
+
+    added: list[str] = field(default_factory=list)
+    removed: list[str] = field(default_factory=list)
+    modified: list[TableChange] = field(default_factory=list)
+    unchanged: list[str] = field(default_factory=list)
+
+    @property
+    def has_changes(self) -> bool:
+        """True when the fresh scan differs from the accepted state in any way."""
+        return bool(self.added or self.removed or self.modified)
+
+
+def _norm_list(values: list[str]) -> str:
+    """Order-independent string form of a list, for stable field comparison."""
+    return ",".join(sorted(values))
+
+
+def _fk_key(fk: ForeignKey) -> tuple[str, str, str]:
+    return (fk.column, fk.target_table, fk.target_column)
+
+
+def _norm_fks(fks: list[ForeignKey]) -> str:
+    return ";".join(f"{c}->{t}.{tc}" for (c, t, tc) in sorted(_fk_key(fk) for fk in fks))
+
+
+# Only *source-derived* provenance is diffed on a re-scan: a value the scan read
+# from the DB itself (DETERMINISTIC) or from a 3rd-party catalog (CATALOG_EXISTING).
+# Anything AI- or steward-authored — descriptions, and AI_INFERRED primary/foreign
+# keys — is not re-derivable from a scan, so a fresh scan won't reproduce it;
+# diffing it would flag every enriched table as "modified" on a no-op re-scan and
+# reset its curated review to PENDING. So a description or a key constraint is
+# compared only when its provenance is one of these.
+_SOURCE_DERIVED_PROVENANCE = frozenset({EnrichmentSource.DETERMINISTIC, EnrichmentSource.CATALOG_EXISTING})
+
+
+def _source_derived_pk(pk: PrimaryKey) -> list[str]:
+    """PK columns to diff — only when the source reported the key.
+
+    An ``AI_INFERRED`` primary key is a guess a fresh scan cannot reproduce, so it
+    is excluded (treated as "no PK") on both sides and never registers as drift.
+    """
+    return list(pk.columns) if pk.source in _SOURCE_DERIVED_PROVENANCE else []
+
+
+def _source_derived_fks(fks: list[ForeignKey]) -> list[ForeignKey]:
+    """Foreign keys to diff — only those the source reported (drop ``AI_INFERRED``)."""
+    return [fk for fk in fks if fk.source in _SOURCE_DERIVED_PROVENANCE]
+
+
+def _diff_description(stored: BusinessMetadata, fresh: BusinessMetadata) -> bool:
+    """Whether a description is worth diffing: either side is source-derived.
+
+    A source-derived fresh value catches a comment the source gained since the last
+    scan; neither side source-derived means the difference is not source drift.
+    """
+    return (
+        stored.enrichment_source in _SOURCE_DERIVED_PROVENANCE or fresh.enrichment_source in _SOURCE_DERIVED_PROVENANCE
+    )
+
+
+# What MySQL answers for the comment of a view (``information_schema.tables.table_comment``).
+_VIEW_COMMENT_PLACEHOLDER = "VIEW"
+
+
+def _is_view_comment_placeholder(stored: Table, fresh: Table) -> bool:
+    """Whether the stored description is the word MySQL puts where a view's comment would be.
+
+    A view has no comment of its own in MySQL; ``table_comment`` holds the word
+    ``VIEW`` for it, and a scan does not read that word as a description. A view
+    whose stored description is the placeholder ``VIEW`` would otherwise differ
+    from the fresh "no description" on every re-scan and go back to review each
+    time: the fresh side is no comment of the source, so it never replaces the word.
+
+    The word is no description: it is compared as none and dropped when the
+    view is written. Only the exact word, recorded as read from the source, on a
+    relation the fresh scan says is a view and gives no description of.
+    """
+    bm = stored.business_metadata
+    return (
+        bm.description == _VIEW_COMMENT_PLACEHOLDER
+        and bm.enrichment_source in _SOURCE_DERIVED_PROVENANCE
+        and not fresh.business_metadata.description
+        and str(fresh.technical_metadata.format or "").strip().upper() in VIEW_FORMATS
+    )
+
+
+def _diff_table_fields(stored: Table, fresh: Table) -> list[FieldChange]:
+    """Compare every source-owned table-level field."""
+    changes: list[FieldChange] = []
+
+    def add(field_name: str, kind: RescanChangeKind, old: str, new: str) -> None:
+        if old != new:
+            changes.append(FieldChange(field=field_name, kind=kind, old=old, new=new))
+
+    if _diff_description(stored.business_metadata, fresh.business_metadata) and not _is_view_comment_placeholder(
+        stored, fresh
+    ):
+        add(
+            "description",
+            RescanChangeKind.DESCRIPTION,
+            stored.business_metadata.description,
+            fresh.business_metadata.description,
+        )
+    add("database_description", RescanChangeKind.DESCRIPTION, stored.database_description, fresh.database_description)
+    add("format", RescanChangeKind.SCHEMA, stored.technical_metadata.format, fresh.technical_metadata.format)
+    add("location", RescanChangeKind.SCHEMA, stored.technical_metadata.location, fresh.technical_metadata.location)
+    add(
+        "partition_keys",
+        RescanChangeKind.SCHEMA,
+        _norm_list(stored.technical_metadata.partition_keys),
+        _norm_list(fresh.technical_metadata.partition_keys),
+    )
+    add(
+        "primary_key",
+        RescanChangeKind.CONSTRAINT,
+        _norm_list(_source_derived_pk(stored.primary_key)),
+        _norm_list(_source_derived_pk(fresh.primary_key)),
+    )
+    add(
+        "foreign_keys",
+        RescanChangeKind.CONSTRAINT,
+        _norm_fks(_source_derived_fks(stored.foreign_keys)),
+        _norm_fks(_source_derived_fks(fresh.foreign_keys)),
+    )
+    return changes
+
+
+def _diff_one_column(stored: Column, fresh: Column) -> list[FieldChange]:
+    """Compare every source-owned field of a column present in both scans."""
+    changes: list[FieldChange] = []
+
+    def add(field_name: str, kind: RescanChangeKind, old: str, new: str) -> None:
+        if old != new:
+            changes.append(FieldChange(field=field_name, kind=kind, old=old, new=new))
+
+    add("data_type", RescanChangeKind.SCHEMA, stored.data_type, fresh.data_type)
+    add("nullable", RescanChangeKind.SCHEMA, str(stored.nullable), str(fresh.nullable))
+    add("is_partition_key", RescanChangeKind.SCHEMA, str(stored.is_partition_key), str(fresh.is_partition_key))
+    if _diff_description(stored.business_metadata, fresh.business_metadata):
+        add(
+            "description",
+            RescanChangeKind.DESCRIPTION,
+            stored.business_metadata.description,
+            fresh.business_metadata.description,
+        )
+    # ``distinct_values`` is sampled data (not schema/metadata): it drifts as rows
+    # change and is not evidence the source definition changed. It is refreshed on
+    # merge but deliberately NOT diffed, so sampled-data churn never flags a column
+    # modified (which would reset its curation to PENDING). See RescanChangeKind.SAMPLED_VALUES.
+    return changes
+
+
+def _diff_columns(stored: Table, fresh: Table) -> list[ColumnChange]:
+    """Column-level add / remove / modify between two versions of a table."""
+    stored_by_name = {c.name: c for c in stored.columns}
+    fresh_by_name = {c.name: c for c in fresh.columns}
+    stored_names = set(stored_by_name)
+    fresh_names = set(fresh_by_name)
+
+    changes: list[ColumnChange] = []
+    for name in sorted(fresh_names - stored_names):
+        changes.append(ColumnChange(name=name, status=RescanColumnChangeStatus.ADDED))
+    for name in sorted(stored_names - fresh_names):
+        changes.append(ColumnChange(name=name, status=RescanColumnChangeStatus.REMOVED))
+    for name in sorted(stored_names & fresh_names):
+        field_changes = _diff_one_column(stored_by_name[name], fresh_by_name[name])
+        if field_changes:
+            changes.append(ColumnChange(name=name, status=RescanColumnChangeStatus.MODIFIED, fields=field_changes))
+    return changes
+
+
+def diff_tables(stored: list[Table], fresh: list[Table]) -> RescanDiff:
+    """Partition a re-scan into added / removed / modified / unchanged tables.
+
+    Args:
+        stored: tables reconstructed from the source's existing (accepted)
+            metadata store assets — the last-scanned state.
+        fresh: tables the current scan discovered.
+
+    Matching is by ``table_id`` (``database.name``); a rename therefore shows as
+    a removal plus an addition, never an in-place modification (a name-based
+    diff cannot prove two differently named tables are the same one). A table is
+    ``modified`` if ANY source-owned table-level field or ANY column changed.
+    """
+    stored_by_id = {t.table_id: t for t in stored}
+    fresh_by_id = {t.table_id: t for t in fresh}
+    stored_ids = set(stored_by_id)
+    fresh_ids = set(fresh_by_id)
+
+    modified: list[TableChange] = []
+    unchanged: list[str] = []
+    for table_id in sorted(stored_ids & fresh_ids):
+        stored_table = stored_by_id[table_id]
+        fresh_table = fresh_by_id[table_id]
+        table_fields = _diff_table_fields(stored_table, fresh_table)
+        column_changes = _diff_columns(stored_table, fresh_table)
+        if table_fields or column_changes:
+            modified.append(TableChange(table_id=table_id, table_fields=table_fields, columns=column_changes))
+        else:
+            unchanged.append(table_id)
+
+    return RescanDiff(
+        added=sorted(fresh_ids - stored_ids),
+        removed=sorted(stored_ids - fresh_ids),
+        modified=modified,
+        unchanged=unchanged,
+    )
+
+
+def _carry_curated_status(bm: BusinessMetadata, fresh: BusinessMetadata, *, changed: bool) -> BusinessMetadata:
+    """Carry curated business metadata over, clearing approval to PENDING iff changed.
+
+    Synonyms / glossary / tags / confidence are always preserved exactly — a
+    re-scan never drops steward or AI curation, it only decides whether the
+    *approval* still stands. A REJECTED item stays REJECTED (never resurrected);
+    an unchanged item keeps its status; a changed item drops back to
+    PENDING_REVIEW so the steward re-confirms it.
+
+    The description is the one field the fresh scan can win, when the source
+    itself documents the item: a comment the source supplied — newly added, or
+    edited since approval — becomes the value and carries its provenance. Without
+    this the description would only ever appear in the review diff and then be
+    discarded on approve, leaving the accepted asset stale.
+
+    Two guards bound it:
+
+    * **fresh must be source-derived.** A connector only stamps that provenance
+      when the source actually supplied a comment, so a scan of an undocumented
+      column cannot blank out accepted AI or steward text.
+    * **a ``STEWARD_EDITED`` description is never overwritten.** A human wrote it,
+      so it wins over the source. The difference is still detected and shown as
+      old -> new in the review diff, which lets the steward take the source
+      wording deliberately rather than having their own words replaced behind
+      their back.
+    """
+    take_fresh = (
+        fresh.enrichment_source in _SOURCE_DERIVED_PROVENANCE
+        and bm.enrichment_source != EnrichmentSource.STEWARD_EDITED
+    )
+    if changed and bm.review_status != ReviewStatus.REJECTED:
+        new_status: str = ReviewStatus.PENDING_REVIEW
+    else:
+        new_status = bm.review_status
+    # Generated-field markers survive only for values carried over unchanged. A
+    # description the source now supplies is source text, so its marker goes in
+    # the same revision; synonyms / glossary / tags are always carried as-is.
+    generated_fields = [f for f in bm.generated_fields if not (take_fresh and f == GeneratedField.DESCRIPTION)]
+    return BusinessMetadata(
+        description=fresh.description if take_fresh else bm.description,
+        synonyms=list(bm.synonyms),
+        glossary_terms=list(bm.glossary_terms),
+        tags=list(bm.tags),
+        enrichment_source=fresh.enrichment_source if take_fresh else bm.enrichment_source,
+        review_status=new_status,
+        confidence=fresh.confidence if take_fresh else bm.confidence,
+        generated_fields=generated_fields,
+    )
+
+
+def merge_rescan_table(accepted: Table, fresh: Table, *, changed_column_names: set[str]) -> Table:
+    """Merge a freshly-scanned CHANGED table onto its accepted (curated) version.
+
+    Used when re-scanning an approved source. The fresh scan is authoritative
+    for the source-owned *shape* (column set, data types, nullability, partition
+    flags, format / location / partition keys, database description); the
+    accepted asset is authoritative for *curated* business metadata (steward
+    edits, approved AI text, synonyms, glossary, tags). We refresh the shape,
+    carry the curation over, and reset review status only for the items that
+    actually changed — never dropping curated text, only clearing its approval
+    until the steward re-confirms it against the new shape.
+    ``changed_column_names`` is the *modified* set from :func:`diff_tables`.
+
+    Rules:
+      * table technical metadata and ``database_description`` come from ``fresh``;
+      * table business metadata is carried from ``accepted`` with review status
+        reset to PENDING_REVIEW (a changed table always needs re-review), unless
+        it was REJECTED (stays REJECTED). The one exception is the description:
+        a comment the source has newly supplied replaces AI-authored or absent
+        text, but never a steward's — see :func:`_carry_curated_status`;
+      * primary/foreign keys come from ``fresh`` when the scan reports them
+        (source-owned), otherwise the accepted (curated) keys are kept;
+      * a column present in both: fresh type / nullability / partition flag /
+        sampled distinct values, accepted business metadata (same description
+        rule), review status reset only if the column is in
+        ``changed_column_names``;
+      * a column only in ``fresh`` (added): taken as scanned (PENDING by default);
+      * a column only in ``accepted`` (removed from the source): carried over
+        unchanged. Discovery never deletes — flagging a removed column and
+        deleting it live at the approve step, not here.
+    """
+    accepted_cols = {c.name: c for c in accepted.columns}
+    fresh_names = {c.name for c in fresh.columns}
+    merged_columns: list[Column] = []
+    accepted_bm = accepted.business_metadata
+    if _is_view_comment_placeholder(accepted, fresh):
+        # MySQL's word for "this is a view" is no description: the written view has none.
+        accepted_bm = replace(accepted_bm, description="", enrichment_source=fresh.business_metadata.enrichment_source)
+
+    for fcol in fresh.columns:
+        acc = accepted_cols.get(fcol.name)
+        if acc is None:
+            merged_columns.append(fcol)  # added column — take as scanned
+            continue
+        merged_columns.append(
+            Column(
+                name=fcol.name,
+                data_type=fcol.data_type,
+                nullable=fcol.nullable,
+                is_partition_key=fcol.is_partition_key,
+                business_metadata=_carry_curated_status(
+                    acc.business_metadata,
+                    fcol.business_metadata,
+                    changed=fcol.name in changed_column_names,
+                ),
+                distinct_values=list(fcol.distinct_values),
+                unrepresentable_fk_target=fcol.unrepresentable_fk_target,
+            )
+        )
+
+    # Columns removed from the source: carry the accepted column over untouched
+    # (deletion is deferred to approve). Preserves curated metadata meanwhile.
+    for acc in accepted.columns:
+        if acc.name not in fresh_names:
+            merged_columns.append(acc)
+
+    return Table(
+        name=fresh.name,
+        database=fresh.database,
+        data_source_id=accepted.data_source_id or fresh.data_source_id,
+        namespace_id=accepted.namespace_id or fresh.namespace_id,
+        database_description=fresh.database_description,
+        technical_metadata=fresh.technical_metadata,
+        business_metadata=_carry_curated_status(accepted_bm, fresh.business_metadata, changed=True),
+        primary_key=fresh.primary_key if fresh.primary_key.columns else accepted.primary_key,
+        foreign_keys=fresh.foreign_keys if fresh.foreign_keys else accepted.foreign_keys,
+        columns=merged_columns,
+    )
+
+
+def merged_write_set(diff: RescanDiff, accepted: list[Table], fresh: list[Table]) -> list[Table]:
+    """The tables a re-scan should WRITE, given a computed ``diff``.
+
+    Returns the merged version of each *modified* table (curated metadata kept,
+    source shape refreshed — see :func:`merge_rescan_table`) plus each *added*
+    table as freshly scanned. *Unchanged* tables are omitted so their live asset
+    is left exactly as-is, and *removed* tables are omitted too — a re-scan never
+    deletes; a removed table's asset stays put until the steward approves the
+    removal. Match is by ``table_id``.
+    """
+    accepted_by_id = {t.table_id: t for t in accepted}
+    fresh_by_id = {t.table_id: t for t in fresh}
+
+    to_write: list[Table] = []
+    for change in diff.modified:
+        changed_columns = {c.name for c in change.columns if c.status == RescanColumnChangeStatus.MODIFIED}
+        to_write.append(
+            merge_rescan_table(
+                accepted_by_id[change.table_id],
+                fresh_by_id[change.table_id],
+                changed_column_names=changed_columns,
+            )
+        )
+    for table_id in diff.added:
+        to_write.append(fresh_by_id[table_id])
+    return to_write
+
+
+# A steward who saves an item, even with every field left empty, has decided
+# what it should say, so an empty steward-saved item is curated, not missing.
+_STEWARD_PROVENANCE = frozenset({EnrichmentSource.STEWARD_EDITED, EnrichmentSource.STEWARD_SPECIFIED})
+
+
+def _has_no_business_metadata(bm: BusinessMetadata) -> bool:
+    """True when an item has no description, synonyms, glossary terms or tags, and no steward saved it."""
+    return (
+        not bm.description
+        and not bm.synonyms
+        and not bm.glossary_terms
+        and not bm.tags
+        and bm.enrichment_source not in _STEWARD_PROVENANCE
+    )
+
+
+def needs_enrichment_backfill(table: Table) -> bool:
+    """Whether a re-scan should send an approved table back through enrichment.
+
+    WHY: a re-scan keeps approved metadata as it is (enrichment regenerates only
+    PENDING_REVIEW items), so a table that was approved with no metadata at all
+    stayed empty on every re-scan. That happens to tables approved while
+    enrichment was off, and to ones an earlier enrichment run failed on. Such a
+    table has nothing curated to protect.
+
+    A table qualifies only when ALL of these hold:
+
+      * its table-level item is APPROVED (a REJECTED table is never resurrected,
+        and a PENDING one is already regenerated by enrichment);
+      * the table-level item has no description, synonyms, glossary terms or tags,
+        and was not saved by a steward;
+      * it has no primary key other than one discovered from the database itself
+        (DETERMINISTIC). Enrichment keeps only such a key and replaces any other,
+        including a CATALOG_EXISTING one, with its own inference (see
+        ``table_enricher._apply_primary_key``), so enriching the table could
+        overwrite a key that was approved.
+
+    A table with any table-level metadata does not qualify, even when some of its
+    columns are empty: enriching it would regenerate the table's own approved AI
+    description. Inside a qualifying table only the columns that are themselves
+    empty are regenerated (see :func:`mark_for_enrichment_backfill`).
+    """
+    bm = table.business_metadata
+    if bm.review_status != ReviewStatus.APPROVED or not _has_no_business_metadata(bm):
+        return False
+    return not table.primary_key.columns or table.primary_key.source == EnrichmentSource.DETERMINISTIC
+
+
+def mark_for_enrichment_backfill(table: Table) -> Table:
+    """A copy of ``table`` with its empty approved items reset to PENDING_REVIEW.
+
+    The table-level item and every APPROVED column with no metadata go back to
+    PENDING_REVIEW, so enrichment fills them and the steward reviews the result
+    exactly as after a first scan. Columns that carry any metadata, and REJECTED
+    columns, keep their status, which enrichment preserves verbatim. A copy,
+    because the caller still backs up the unmarked table as the approved
+    pre-image that a reject restores.
+    """
+    marked = copy.deepcopy(table)
+    marked.business_metadata.review_status = ReviewStatus.PENDING_REVIEW
+    for col in marked.columns:
+        cbm = col.business_metadata
+        if cbm.review_status == ReviewStatus.APPROVED and _has_no_business_metadata(cbm):
+            cbm.review_status = ReviewStatus.PENDING_REVIEW
+    return marked
+
+
+def reconstruct_approved_baseline(live: list[Table], backup: dict[str, Any] | None, *, source_id: str) -> list[Table]:
+    """Reconstruct the last-APPROVED table set from the live assets + backup blob.
+
+    A re-scan review shows changes since the last approval. While a prior re-scan
+    sits un-approved in RESCAN_REVIEW the live assets are that interim merge, so
+    the backup blob's approved pre-image is overlaid back onto them.
+
+    Overlay rules:
+      * ``modified_backup`` — restore each table to its approved (pre-rescan)
+        form, undoing the interim merge;
+      * ``added_tables`` — drop tables the prior re-scan created; they did not
+        exist at approval;
+      * every other live table is kept as-is — a table unchanged since approval
+        is still approved, and a prior re-scan's ``removed_tables`` were left in
+        place and remain approved until the removal is confirmed.
+
+    Interim un-approved edits made during the open review are intentionally NOT
+    preserved: the baseline is the last approval, and a fresh re-scan re-derives
+    the change-set from there. An empty ``backup`` returns ``live`` unchanged.
+    """
+    if not backup:
+        return list(live)
+
+    modified_backup: dict[str, Any] = backup.get("modified_backup") or {}
+    added_tables = set(backup.get("added_tables") or [])
+
+    baseline: dict[str, Table] = {t.table_id: t for t in live if t.table_id not in added_tables}
+    for table_id, payload in modified_backup.items():
+        baseline[table_id] = deserialize_form(payload, data_source_id=source_id)
+
+    return list(baseline.values())

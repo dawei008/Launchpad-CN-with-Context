@@ -1,0 +1,502 @@
+{
+ "Changes": [
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "Details": [
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Dynamic",
+      "Target": {
+       "Attribute": "Properties",
+       "Name": "VpcId",
+       "RequiresRecreation": "Always"
+      }
+     },
+     {
+      "CausingEntity": "VpcId",
+      "ChangeSource": "ParameterReference",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "Properties",
+       "Name": "VpcId",
+       "RequiresRecreation": "Always"
+      }
+     }
+    ],
+    "LogicalResourceId": "ConsoleSecurityGroup",
+    "PhysicalResourceId": "sg-00000000000000001",
+    "PolicyAction": "ReplaceAndDelete",
+    "Replacement": "True",
+    "ResourceType": "AWS::EC2::SecurityGroup",
+    "Scope": [
+     "Properties"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Remove",
+    "Details": [],
+    "LogicalResourceId": "DefaultRoute",
+    "PhysicalResourceId": "rtb-00000000000000001|0.0.0.0/0",
+    "PolicyAction": "Retain",
+    "ResourceType": "AWS::EC2::Route",
+    "Scope": []
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "Details": [
+     {
+      "CausingEntity": "Instance",
+      "ChangeSource": "ResourceReference",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "Properties",
+       "Name": "InstanceId",
+       "RequiresRecreation": "Always"
+      }
+     }
+    ],
+    "LogicalResourceId": "ElasticIpAssociation",
+    "PhysicalResourceId": "eipassoc-00000000000000001",
+    "PolicyAction": "ReplaceAndDelete",
+    "Replacement": "True",
+    "ResourceType": "AWS::EC2::EIPAssociation",
+    "Scope": [
+     "Properties"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "Details": [
+     {
+      "CausingEntity": "InstanceGiven",
+      "ChangeSource": "ResourceReference",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "Properties",
+       "Name": "InstanceId",
+       "RequiresRecreation": "Always"
+      }
+     }
+    ],
+    "LogicalResourceId": "HostAddressAssociation",
+    "PhysicalResourceId": "eipassoc-00000000000000002",
+    "PolicyAction": "ReplaceAndDelete",
+    "Replacement": "True",
+    "ResourceType": "AWS::EC2::EIPAssociation",
+    "Scope": [
+     "Properties"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "Details": [
+     {
+      "CausingEntity": "PrivateSubnetIds",
+      "ChangeSource": "ParameterReference",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "Properties",
+       "Name": "PolicyDocument",
+       "RequiresRecreation": "Never"
+      }
+     },
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Dynamic",
+      "Target": {
+       "Attribute": "Properties",
+       "Name": "PolicyDocument",
+       "RequiresRecreation": "Never"
+      }
+     }
+    ],
+    "LogicalResourceId": "HostRoleRunsCode",
+    "PhysicalResourceId": "arn:aws-cn:iam::111122223333:policy/launchpad-cn-ec2-t1-host-HostRoleRunsCode-EXAMPLE00001",
+    "Replacement": "False",
+    "ResourceType": "AWS::IAM::ManagedPolicy",
+    "Scope": [
+     "Properties"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "Details": [
+     {
+      "CausingEntity": "ConsoleSecurityGroup",
+      "ChangeSource": "ResourceReference",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "Properties",
+       "Name": "GroupId",
+       "RequiresRecreation": "Always"
+      }
+     }
+    ],
+    "LogicalResourceId": "IdentityProviderIngress",
+    "PhysicalResourceId": "sgr-00000000000000001",
+    "PolicyAction": "ReplaceAndDelete",
+    "Replacement": "True",
+    "ResourceType": "AWS::EC2::SecurityGroupIngress",
+    "Scope": [
+     "Properties"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "Details": [
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Dynamic",
+      "Target": {
+       "Attribute": "Properties",
+       "Name": "NetworkInterfaces",
+       "RequiresRecreation": "Always"
+      }
+     },
+     {
+      "CausingEntity": "PublicSubnetId",
+      "ChangeSource": "ParameterReference",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "Properties",
+       "Name": "NetworkInterfaces",
+       "RequiresRecreation": "Always"
+      }
+     },
+     {
+      "CausingEntity": "ConsoleSecurityGroup",
+      "ChangeSource": "ResourceReference",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "Properties",
+       "Name": "NetworkInterfaces",
+       "RequiresRecreation": "Always"
+      }
+     }
+    ],
+    "LogicalResourceId": "InstanceGiven",
+    "PhysicalResourceId": "i-00000000000000001",
+    "PolicyAction": "ReplaceAndDelete",
+    "Replacement": "True",
+    "ResourceType": "AWS::EC2::Instance",
+    "Scope": [
+     "Properties"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "Details": [
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Dynamic",
+      "Target": {
+       "Attribute": "Properties",
+       "Name": "NetworkInterfaces",
+       "RequiresRecreation": "Always"
+      }
+     },
+     {
+      "CausingEntity": "PublicSubnetId",
+      "ChangeSource": "ParameterReference",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "Properties",
+       "Name": "NetworkInterfaces",
+       "RequiresRecreation": "Always"
+      }
+     },
+     {
+      "CausingEntity": "ConsoleSecurityGroup",
+      "ChangeSource": "ResourceReference",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "Properties",
+       "Name": "NetworkInterfaces",
+       "RequiresRecreation": "Always"
+      }
+     }
+    ],
+    "LogicalResourceId": "Instance",
+    "PhysicalResourceId": "i-00000000000000002",
+    "PolicyAction": "ReplaceAndDelete",
+    "Replacement": "True",
+    "ResourceType": "AWS::EC2::Instance",
+    "Scope": [
+     "Properties"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Remove",
+    "Details": [],
+    "LogicalResourceId": "InternetGatewayAttachment",
+    "PhysicalResourceId": "IGW|vpc-00000000000000001",
+    "PolicyAction": "Retain",
+    "ResourceType": "AWS::EC2::VPCGatewayAttachment",
+    "Scope": []
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Remove",
+    "Details": [],
+    "LogicalResourceId": "InternetGateway",
+    "PhysicalResourceId": "igw-00000000000000001",
+    "PolicyAction": "Retain",
+    "ResourceType": "AWS::EC2::InternetGateway",
+    "Scope": []
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "Details": [
+     {
+      "CausingEntity": "ConsoleSecurityGroup",
+      "ChangeSource": "ResourceReference",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "Properties",
+       "Name": "GroupId",
+       "RequiresRecreation": "Always"
+      }
+     },
+     {
+      "CausingEntity": "PolicyInterceptorSecurityGroup",
+      "ChangeSource": "ResourceReference",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "Properties",
+       "Name": "SourceSecurityGroupId",
+       "RequiresRecreation": "Always"
+      }
+     }
+    ],
+    "LogicalResourceId": "PolicyEngineFromInterceptorIngress",
+    "PhysicalResourceId": "sgr-00000000000000002",
+    "PolicyAction": "ReplaceAndDelete",
+    "Replacement": "True",
+    "ResourceType": "AWS::EC2::SecurityGroupIngress",
+    "Scope": [
+     "Properties"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "Details": [
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Dynamic",
+      "Target": {
+       "Attribute": "Properties",
+       "Name": "VpcId",
+       "RequiresRecreation": "Always"
+      }
+     },
+     {
+      "CausingEntity": "S3PrefixListId",
+      "ChangeSource": "ParameterReference",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "Properties",
+       "Name": "SecurityGroupEgress",
+       "RequiresRecreation": "Never"
+      }
+     },
+     {
+      "CausingEntity": "VpcId",
+      "ChangeSource": "ParameterReference",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "Properties",
+       "Name": "VpcId",
+       "RequiresRecreation": "Always"
+      }
+     },
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Dynamic",
+      "Target": {
+       "Attribute": "Properties",
+       "Name": "SecurityGroupEgress",
+       "RequiresRecreation": "Never"
+      }
+     }
+    ],
+    "LogicalResourceId": "PolicyInterceptorSecurityGroup",
+    "PhysicalResourceId": "sg-00000000000000002",
+    "PolicyAction": "ReplaceAndDelete",
+    "Replacement": "True",
+    "ResourceType": "AWS::EC2::SecurityGroup",
+    "Scope": [
+     "Properties"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "Details": [
+     {
+      "CausingEntity": "ConsoleSecurityGroup",
+      "ChangeSource": "ResourceReference",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "Properties",
+       "Name": "DestinationSecurityGroupId",
+       "RequiresRecreation": "Always"
+      }
+     },
+     {
+      "CausingEntity": "PolicyInterceptorSecurityGroup",
+      "ChangeSource": "ResourceReference",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "Properties",
+       "Name": "GroupId",
+       "RequiresRecreation": "Always"
+      }
+     }
+    ],
+    "LogicalResourceId": "PolicyInterceptorToEngineEgress",
+    "PhysicalResourceId": "sgr-00000000000000003",
+    "PolicyAction": "ReplaceAndDelete",
+    "Replacement": "True",
+    "ResourceType": "AWS::EC2::SecurityGroupEgress",
+    "Scope": [
+     "Properties"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Remove",
+    "Details": [],
+    "LogicalResourceId": "PolicyPrivateRouteTable",
+    "PhysicalResourceId": "rtb-00000000000000002",
+    "PolicyAction": "Retain",
+    "ResourceType": "AWS::EC2::RouteTable",
+    "Scope": []
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Remove",
+    "Details": [],
+    "LogicalResourceId": "PolicyPrivateSubnetARouteTableAssociation",
+    "PhysicalResourceId": "rtbassoc-00000000000000001",
+    "PolicyAction": "Retain",
+    "ResourceType": "AWS::EC2::SubnetRouteTableAssociation",
+    "Scope": []
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Remove",
+    "Details": [],
+    "LogicalResourceId": "PolicyPrivateSubnetA",
+    "PhysicalResourceId": "subnet-00000000000000001",
+    "PolicyAction": "Retain",
+    "ResourceType": "AWS::EC2::Subnet",
+    "Scope": []
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Remove",
+    "Details": [],
+    "LogicalResourceId": "PolicyS3GatewayEndpoint",
+    "PhysicalResourceId": "vpce-00000000000000001",
+    "PolicyAction": "Retain",
+    "ResourceType": "AWS::EC2::VPCEndpoint",
+    "Scope": []
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Remove",
+    "Details": [],
+    "LogicalResourceId": "PublicRouteTable",
+    "PhysicalResourceId": "rtb-00000000000000001",
+    "PolicyAction": "Retain",
+    "ResourceType": "AWS::EC2::RouteTable",
+    "Scope": []
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Remove",
+    "Details": [],
+    "LogicalResourceId": "PublicSubnetRouteTableAssociation",
+    "PhysicalResourceId": "rtbassoc-00000000000000002",
+    "PolicyAction": "Retain",
+    "ResourceType": "AWS::EC2::SubnetRouteTableAssociation",
+    "Scope": []
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Remove",
+    "Details": [],
+    "LogicalResourceId": "PublicSubnet",
+    "PhysicalResourceId": "subnet-00000000000000002",
+    "PolicyAction": "Retain",
+    "ResourceType": "AWS::EC2::Subnet",
+    "Scope": []
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Remove",
+    "Details": [],
+    "LogicalResourceId": "Vpc",
+    "PhysicalResourceId": "vpc-00000000000000001",
+    "PolicyAction": "Retain",
+    "ResourceType": "AWS::EC2::VPC",
+    "Scope": []
+   },
+   "Type": "Resource"
+  }
+ ],
+ "ExecutionStatus": "AVAILABLE",
+ "Status": "CREATE_COMPLETE",
+ "StatusReason": null
+}

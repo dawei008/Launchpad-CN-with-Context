@@ -1,0 +1,144 @@
+Induced Structured Ontology
+ 
+Back
+Refresh
+Save changes
+Cancel
+Validate
+Accept proposal
+Summary
+Proposal ID
+00000000-0000-4000-a000-000000000076
+Status
+Pending
+Type
+Structured Induction
+Namespace
+e2e-round-2-ns
+Created
+2026-11-28T04:21:08.047024+00:00
+Datasource(s)
+00000000-0000-4000-a000-00000000007f, 00000000-0000-4000-a000-000000000065
+Tables / columns
+6 / 34
+Novel classes
+6
+Proposal graph
+
+Each cluster is a group of related classes; dashed purple arrows show subclass relationships. Click a class to inspect it, zoom in to read relationship names.
+
+customer_id
+product_id
+product_id
+supplier_id
+warehouse_id
+warehouses
+customers
+products
+suppliers
+orders
+shipments
+⛶
+Full screen
+Novel class
+Relationship
+Attribute
+Proposed classes (6 classes)
+Edit selected
+
+Select a class to view its relationships, attributes, and mappings.
+
+	
+Class
+	
+Origin
+	
+Relationships
+	
+Attributes
+	
+Matches
+
+
+	
+customers
+	
+Novel
+	
+0
+	
+5
+	
+0
+
+
+	
+orders
+	
+Novel
+	
+2
+	
+5
+	
+0
+
+
+	
+products
+	
+Novel
+	
+0
+	
+4
+	
+0
+
+
+	
+shipments
+	
+Novel
+	
+3
+	
+6
+	
+0
+
+
+	
+suppliers
+	
+Novel
+	
+0
+	
+5
+	
+0
+
+
+	
+warehouses
+	
+Novel
+	
+0
+	
+4
+	
+0
+Prefixes (shared)
+R2RML Mapping
+ 
+Edit
+Ontology Source (Turtle)
+Edit
+SHACL Constraints (46 active)
+ 
+Beta
+Infer constraints
+Validate
+Export SHACL

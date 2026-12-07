@@ -1,0 +1,20 @@
+# The loop-engine round ledger.
+#
+# The discovery loop runs round after round with no fixed cap. After each round:
+#   * it found bugs (reproduced, classified, pinned — product, test and documentation findings
+#     all count) → the next round runs the same method;
+#   * it found none → the next round uses a different method (walks → cross-graph interleaving →
+#     fault-injected walks on the recorded seam error shapes → time-shifted walks with clock
+#     injection → role-swapped walks → concurrency pairs → …);
+#   * the loop stops only after three consecutive zero-yield rounds; any finding resets the streak.
+# Prime-path coverage and capture–recapture are reference metrics only (testing.md §6.8).
+#
+# Append-only, one entry per round:
+#   - round: <number>
+#     date: <YYYY-MM-DD>
+#     method: <what the round did>
+#     findings: [<finding id>, …]        # empty for a zero-yield round
+#     note: <free text>
+# `tests/graph/loop_report.py` renders the rounds into the graph coverage report
+# ("round N · method · findings · streak").
+rounds: []

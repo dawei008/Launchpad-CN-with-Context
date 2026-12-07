@@ -1,0 +1,910 @@
+// Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+// SPDX-License-Identifier: Apache-2.0
+// Modified from the upstream original. See NOTICE at the repository root.
+
+import * as cdk from "aws-cdk-lib";
+import * as apigw from "aws-cdk-lib/aws-apigateway";
+import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
+import * as ec2 from "aws-cdk-lib/aws-ec2";
+import * as iam from "aws-cdk-lib/aws-iam";
+import * as lambda from "aws-cdk-lib/aws-lambda";
+import * as lambdaEventSources from "aws-cdk-lib/aws-lambda-event-sources";
+import * as logs from "aws-cdk-lib/aws-logs";
+import * as sqs from "aws-cdk-lib/aws-sqs";
+import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
+import * as ssm from "aws-cdk-lib/aws-ssm";
+import * as wafv2 from "aws-cdk-lib/aws-wafv2";
+import { Construct } from "constructs";
+import { SCLStack } from "../../constructs/scl-stack";
+import { SclMonitoring } from "../../constructs";
+import type { IAlarmActionStrategy } from "cdk-monitoring-constructs/lib/common/alarm/action";
+import { resolveContext } from "../../context";
+import {
+  DEFAULT_THROTTLE_RATE_LIMIT,
+  DEFAULT_THROTTLE_BURST_LIMIT,
+  DEFAULT_EXPENSIVE_THROTTLE_RATE_LIMIT,
+  DEFAULT_EXPENSIVE_THROTTLE_BURST_LIMIT,
+  DEFAULT_WAF_RATE_LIMIT_PER_5MIN,
+  EXPENSIVE_API_OPERATIONS,
+} from "../../constants";
+import { Paths, fromRoot } from "../../paths";
+import { bundlePython } from "../../utils/python-bundling";
+import {
+  readOpenApiSpec,
+  mergeOpenApiPaths,
+  injectLambdaProxyIntegrations,
+  PathLambdaMap,
+  MethodLambdaMap,
+} from "../../utils/api-utils";
+import { resolveApiDataTrace } from "../../utils/environment-policy";
+import { partitionOf } from "../../utils/partition";
+import { apiAuthorizerOidcEnvironment } from "../../constructs/cn/idp";
+import {
+  entryApiInvokeStatements,
+  entryAuthorizerInvokeStatements,
+  registerEntryBackends,
+} from "../../constructs/cn/entry";
+import { EntryRole, grantToEntryRole } from "../entry-wiring";
+
+/**
+ * Smithy spec paths deliberately excluded from the 501-stub guard in
+ * `ApiStack`'s constructor. Exported so the test suite can assert its own
+ * allowlist actually matches this one, instead of relying on a comment to
+ * keep them in sync — an allowlist that drifts silently defeats the guard.
+ */
+export const INTENTIONALLY_STUBBED = new Set([
+  "/health", // liveness probe answered by API Gateway's mock integration
+]);
+
+export interface ApiStackProps extends cdk.StackProps {
+  /**
+   * Shared platform Lambda security group, used by the cache-invalidation
+   * Lambda instead of a per-function auto SG: each new SG combination costs a
+   * ~228 s Hyperplane ENI create on first deploy.
+   */
+  readonly lambdaSecurityGroup: ec2.ISecurityGroup;
+
+  /**
+   * Security group for the authorizer Lambda, created in NetworkStack so its
+   * network interface can be pre-warmed.
+   */
+  readonly authorizerSecurityGroup: ec2.ISecurityGroup;
+
+  /** CORS allowed origin for the API (e.g. `https://app.example.com`). */
+  readonly allowedOrigin: string;
+
+  /**
+   * Map of API path → Lambda ARN(s) that handle requests for that path.
+   * A string routes all methods to one Lambda. An object routes per-method.
+   * Paths not in this map are served by a default 501 "Not Implemented" Lambda.
+   */
+  readonly pathHandlers?: PathLambdaMap;
+
+  /**
+   * Map of API path → SSM parameter name storing the Lambda ARN.
+   * Resolved at deploy time to avoid cross-stack CF exports.
+   * Multiple paths can point to the same SSM parameter.
+   */
+  readonly ssmPathHandlers?: Record<string, string>;
+  /**
+   * Spec paths that have no backend in THIS deployment and answer 501, beside
+   * the fixed `INTENTIONALLY_STUBBED`: a route whose function exists only
+   * with an optional part of the deployment (the agent-access route without a
+   * service identity). A path listed here must not also be wired.
+   */
+  readonly stubbedInThisDeployment?: readonly string[];
+
+  /** VPC for Lambda authorizer placement. */
+  readonly vpc: ec2.IVpc;
+
+  /** JWKS URI (optional — auto-discovered from issuer if not set). */
+  readonly jwksUri?: string;
+
+  /**
+   * Private DNS namespace the JWKS host lives under, for a plain-HTTP
+   * `jwksUri` inside the VPC (the self-hosted identity provider's JWKS-only
+   * listener): the authorizer refuses plain HTTP to any other name.
+   */
+  readonly internalJwksDomain?: string;
+
+  /** DynamoDB tables from AuthnzStack. */
+  readonly rolesTable: dynamodb.ITable;
+  readonly resourceRoleMappingsTable: dynamodb.ITable;
+  readonly cacheInvalidationTable: dynamodb.ITable;
+
+  /**
+   * API Gateway stage-wide throttling (steady-state rps / burst bucket).
+   * Applied to every method via the stage-level default. Soft limit —
+   * see {@link DEFAULT_THROTTLE_RATE_LIMIT} / {@link DEFAULT_THROTTLE_BURST_LIMIT}.
+   */
+  readonly throttleRateLimit?: number;
+  readonly throttleBurstLimit?: number;
+
+  /**
+   * Tighter per-operation throttle for expensive, job-launching operations
+   * (see {@link EXPENSIVE_API_OPERATIONS}). Applied per-method so one caller
+   * hammering an expensive route cannot exhaust the whole stage budget. Soft —
+   * see {@link DEFAULT_EXPENSIVE_THROTTLE_RATE_LIMIT} / `...BURST_LIMIT`.
+   */
+  readonly expensiveThrottleRateLimit?: number;
+  readonly expensiveThrottleBurstLimit?: number;
+
+  /**
+   * WAF WebACL ARN (REGIONAL scope) to associate with the API stage. When
+   * omitted, a REGIONAL WebACL with `AWSManagedRulesCommonRuleSet` is created
+   * and associated automatically.
+   */
+  readonly webAclId?: string;
+
+  /** Alarm action strategy for OE monitoring (SNS topic, etc.). */
+  readonly alarmAction?: IAlarmActionStrategy;
+
+  /**
+   * ID of the VPC's `execute-api` interface endpoint
+   * (`NetworkStack.executeApiVpcEndpointId`). Required: the API is private,
+   * associated with this endpoint, and its resource policy refuses every call
+   * that arrives another way.
+   */
+  readonly executeApiVpcEndpointId?: string;
+
+  /**
+   * The entry's task role. Required: it is the only principal the API admits,
+   * and it is granted what it needs to authorize and forward a request.
+   */
+  readonly entryRole?: EntryRole;
+}
+
+/**
+ * REST API stack for the Context Ontology Accelerator.
+ *
+ * Provisions an API Gateway REST API from the Smithy-generated OpenAPI spec with:
+ * - **Spec-driven routes** — paths, models, and request validation from Smithy.
+ * - **Lambda proxy integration** — one Lambda per API path (unmapped paths get a 501 stub).
+ * - **Authentication through the entry** — every method is AWS_IAM and admits only the
+ *   entry's role; the entry asks the authorizer Lambda (validates JWTs, resolves roles,
+ *   evaluates Cedar policies) about each request and signs it.
+ * - **Private endpoint** — reachable only through the VPC's `execute-api` interface endpoint.
+ * - **CORS** — configured via the Smithy `@cors` trait; origin injected at synth time.
+ * - **CloudWatch logging** — access logs in JSON format with one-month retention.
+ * - **Security headers** — gateway responses include HSTS and X-Content-Type-Options.
+ */
+export class ApiStack extends SCLStack {
+  public readonly api: apigw.SpecRestApi;
+
+  constructor(scope: Construct, id: string, props: ApiStackProps) {
+    super(scope, id, props);
+
+    // Resolve the Namespaces table name from SSM (avoids a cross-stack export).
+    // The authorizer reads namespace status to enforce the ARCHIVED mutation guard.
+    const { ssmPrefix } = resolveContext(this.node);
+    const region = cdk.Stack.of(this).region;
+    const account = cdk.Stack.of(this).account;
+
+    // IdP issuer/client ID via SSM (avoids a cross-stack export on the auth
+    // stack — see idp-authentication-stack.ts for the writer).
+    const issuerUrl = ssm.StringParameter.valueForStringParameter(
+      this,
+      `${ssmPrefix}/issuer`,
+    );
+    const clientId = ssm.StringParameter.valueForStringParameter(
+      this,
+      `${ssmPrefix}/userpool-client-id`,
+    );
+    // JWT group claim name: read from SSM, where the auth stack writes the
+    // identity provider's own claim name.
+    const groupClaimName = ssm.StringParameter.valueForStringParameter(
+      this,
+      `${ssmPrefix}/authentication-group-token-name`,
+    );
+
+    const namespacesTableName = ssm.StringParameter.valueForStringParameter(
+      this,
+      `${ssmPrefix}/namespace/namespaces-table-name`,
+    );
+    const namespacesTableArn = `arn:${partitionOf(this)}:dynamodb:${region}:${account}:table/${namespacesTableName}`;
+
+    // ── Custom Lambda Authorizer ───────────────────────────────────
+    const authorizerFn = new lambda.Function(this, "AuthorizerFn", {
+      functionName: this.prefixed("authorizer"),
+      runtime: lambda.Runtime.PYTHON_3_12,
+      handler: "coa_control_plane.authorization.handler.handler",
+      code: bundlePython({
+        srcDirs: [Paths.controlPlaneSrc, Paths.commonLib],
+        requirementsFile: fromRoot(
+          "packages/control-plane/requirements.lock.txt",
+        ),
+      }),
+      timeout: cdk.Duration.seconds(10),
+      memorySize: 256,
+      vpc: props.vpc,
+      vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
+      securityGroups: [props.authorizerSecurityGroup],
+      environment: {
+        JWKS_ISSUER: issuerUrl,
+        // JWKS_URI, and for an internal plain-HTTP address the namespace it
+        // may be fetched from. Empty when no jwksUri is given.
+        ...apiAuthorizerOidcEnvironment({
+          jwksUri: props.jwksUri,
+          internalJwksDomain: props.internalJwksDomain,
+        }),
+        CLIENT_ID: clientId,
+        GROUP_CLAIM_NAME: groupClaimName,
+        ROLES_TABLE_NAME: props.rolesTable.tableName,
+        RESOURCE_ROLE_MAPPINGS_TABLE_NAME:
+          props.resourceRoleMappingsTable.tableName,
+        CACHE_INVALIDATION_TABLE_NAME: props.cacheInvalidationTable.tableName,
+        NAMESPACES_TABLE_NAME: namespacesTableName,
+      },
+    });
+
+    props.rolesTable.grantReadData(authorizerFn);
+    props.resourceRoleMappingsTable.grantReadData(authorizerFn);
+    props.cacheInvalidationTable.grantReadData(authorizerFn);
+
+    // Least-privilege read of namespace status for the ARCHIVED mutation guard.
+    authorizerFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["dynamodb:GetItem"],
+        resources: [namespacesTableArn],
+      }),
+    );
+
+    // ── Cache Invalidation Stream Handler ──────────────────────────
+    // Triggered by DynamoDB Streams on Roles and ResourceRoleMappings
+    // tables. On any change, bumps the version counter in the
+    // CacheInvalidation table so the authorizer clears its local cache.
+    const cacheInvalidationFn = new lambda.Function(
+      this,
+      "CacheInvalidationFn",
+      {
+        functionName: this.prefixed("cache-invalidation"),
+        runtime: lambda.Runtime.PYTHON_3_12,
+        handler: "coa_control_plane.authorization.stream_handler.handler",
+        code: bundlePython({
+          srcDirs: [Paths.controlPlaneSrc, Paths.commonLib],
+          requirementsFile: fromRoot(
+            "packages/control-plane/requirements.lock.txt",
+          ),
+        }),
+        timeout: cdk.Duration.seconds(10),
+        memorySize: 128,
+        // Same subnets as the authorizer, but on the shared Lambda SG: DynamoDB
+        // is reached over the VPC's gateway endpoint, no public egress needed.
+        vpc: props.vpc,
+        vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
+        securityGroups: [props.lambdaSecurityGroup],
+        logRetention: logs.RetentionDays.ONE_MONTH,
+        environment: {
+          CACHE_INVALIDATION_TABLE_NAME: props.cacheInvalidationTable.tableName,
+        },
+      },
+    );
+
+    // Grant write to the CacheInvalidation table (atomic_increment).
+    props.cacheInvalidationTable.grantReadWriteData(cacheInvalidationFn);
+
+    // A dropped stream record means the authorizer's version counter never
+    // moves for that grant change, so a revoked role stays cached until the
+    // container recycles — the exact gap this wiring exists to close. So:
+    // retry indefinitely within the records' 24h stream retention, and park
+    // anything still failing at the end of it in a DLQ for replay instead of
+    // discarding it silently.
+    const cacheInvalidationDlq = new sqs.Queue(this, "CacheInvalidationDlq", {
+      queueName: this.prefixed("cache-invalidation-dlq"),
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+      enforceSSL: true,
+      retentionPeriod: cdk.Duration.days(14),
+    });
+
+    // Wire DynamoDB Streams from Roles and ResourceRoleMappings tables.
+    const streamSourceProps = {
+      startingPosition: lambda.StartingPosition.LATEST,
+      batchSize: 10,
+      maxBatchingWindow: cdk.Duration.seconds(5),
+      // -1 = retry until the record ages out of the 24h stream retention.
+      retryAttempts: -1,
+      onFailure: new lambdaEventSources.SqsDlq(cacheInvalidationDlq),
+      // No partial-batch reporting: the handler collapses a whole batch into a
+      // single version-counter bump (that bump clears the authorizer's entire
+      // local cache, so the exact count is irrelevant — only that it moved).
+      // There are no per-record operations to fail independently, so a whole-
+      // batch retry on error is both correct and cheap.
+    };
+    cacheInvalidationFn.addEventSource(
+      new lambdaEventSources.DynamoEventSource(
+        props.rolesTable,
+        streamSourceProps,
+      ),
+    );
+    cacheInvalidationFn.addEventSource(
+      new lambdaEventSources.DynamoEventSource(
+        props.resourceRoleMappingsTable,
+        streamSourceProps,
+      ),
+    );
+
+    new cloudwatch.Alarm(this, "CacheInvalidationDlqAlarm", {
+      alarmName: this.prefixed("cache-invalidation-dlq"),
+      alarmDescription:
+        "Cache-invalidation records landed in the DLQ — authorizer role cache may be serving revoked roles until TTL expiry",
+      metric: cacheInvalidationDlq.metricApproximateNumberOfMessagesVisible({
+        statistic: "Maximum",
+        period: cdk.Duration.minutes(5),
+      }),
+      threshold: 0,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+
+    // ── Default stub for unmapped paths ─────────────────────────────
+    // Placeholder Lambda that returns 501 for any Smithy-defined path
+    // not yet wired to a real handler via `pathHandlers`. This ensures
+    // every route in the OpenAPI spec has a valid integration target.
+    // These routes are AWS_IAM like every other.
+    const stubFn = new lambda.Function(this, "NotImplementedFn", {
+      functionName: this.prefixed("api-not-implemented"),
+      runtime: lambda.Runtime.PYTHON_3_12,
+      handler: "index.handler",
+      code: lambda.Code.fromInline(
+        'import json\ndef handler(event, context):\n    return {"statusCode": 501, "headers": {"Content-Type": "application/json"}, "body": json.dumps({"message": "Not implemented"})}',
+      ),
+      timeout: cdk.Duration.seconds(5),
+    });
+
+    // ── Build unified OpenAPI spec ─────────────────────────────────
+    // The API Gateway serves two Smithy services (control-plane + data-layer)
+    // via one REST API. Merge their generated specs at deploy time.
+    // The merge is per method, so a path may take methods from both specs; it
+    // throws if both define the SAME path+method (see mergeOpenApiPaths).
+    const spec = readOpenApiSpec(Paths.controlPlaneOpenApiSpec, {
+      CorsOrigin: props.allowedOrigin,
+    });
+    const dataLayerSpec = readOpenApiSpec(Paths.dataLayerOpenApiSpec, {
+      CorsOrigin: props.allowedOrigin,
+    });
+    mergeOpenApiPaths(spec, dataLayerSpec);
+    if (dataLayerSpec.components?.schemas) {
+      spec.components = spec.components ?? {};
+      spec.components.schemas = {
+        ...(spec.components.schemas ?? {}),
+        ...dataLayerSpec.components.schemas,
+      };
+    }
+    spec.info.description =
+      "Context Ontology Accelerator REST API — namespace, ingestion, and query management.";
+
+    // Resolve Lambda ARNs from SSM (avoids cross-stack CF exports)
+    const handlers: PathLambdaMap = { ...(props.pathHandlers ?? {}) };
+    const resolvedSsmArns = new Map<string, string>();
+    for (const [apiPath, ssmPath] of Object.entries(
+      props.ssmPathHandlers ?? {},
+    )) {
+      if (!resolvedSsmArns.has(ssmPath)) {
+        resolvedSsmArns.set(
+          ssmPath,
+          new cdk.CfnDynamicReference(
+            cdk.CfnDynamicReferenceService.SSM,
+            ssmPath,
+          ).toString(),
+        );
+      }
+      handlers[apiPath] = resolvedSsmArns.get(ssmPath)!;
+    }
+
+    const pathLambdaMap: PathLambdaMap = {};
+    const stubbed: string[] = [];
+    const wiredButAllowlisted: string[] = [];
+    const allowedStubs = new Set([
+      ...INTENTIONALLY_STUBBED,
+      ...(props.stubbedInThisDeployment ?? []),
+    ]);
+    for (const apiPath of Object.keys(spec.paths ?? {})) {
+      const handler = handlers[apiPath];
+      if (handler === undefined) {
+        stubbed.push(apiPath);
+      } else if (allowedStubs.has(apiPath)) {
+        wiredButAllowlisted.push(apiPath);
+      }
+      pathLambdaMap[apiPath] = handler ?? stubFn.functionArn;
+    }
+
+    // A spec path with no ssmPathHandlers entry silently becomes a 501 stub. The set of
+    // stubbed paths is pinned (INTENTIONALLY_STUBBED, module-level above), so adding an
+    // operation to the Smithy model without wiring it breaks synth. Wiring a path that is
+    // still on the allowlist is itself an error. Checks only run when handler wiring was
+    // supplied: tests that construct this stack to assert on the authorizer or the WAF
+    // pass neither map, and for them every path stubs.
+    const wiringSupplied =
+      Object.keys(props.ssmPathHandlers ?? {}).length > 0 ||
+      Object.keys(props.pathHandlers ?? {}).length > 0;
+    const unexpected = wiringSupplied
+      ? stubbed.filter((p) => !allowedStubs.has(p))
+      : [];
+    if (unexpected.length > 0) {
+      throw new Error(
+        `API paths would fall through to the 501 stub: ${unexpected.join(", ")}. ` +
+          "Add an ssmPathHandlers entry in infra/bin/app.ts, or list the path in " +
+          "INTENTIONALLY_STUBBED if it is deliberately unimplemented.",
+      );
+    }
+    if (wiringSupplied && wiredButAllowlisted.length > 0) {
+      throw new Error(
+        `API paths are wired to a handler but still listed in INTENTIONALLY_STUBBED: ${wiredButAllowlisted.join(", ")}. ` +
+          "Remove the allowlist entry now that the backend has landed.",
+      );
+    }
+
+    injectLambdaProxyIntegrations(spec, {
+      pathLambdaMap,
+      region: this.region,
+    });
+
+    // GET /health: answered by API Gateway itself (mock integration). HealthCheck is
+    // @optionalAuth in the Smithy model: the entry signs and forwards it without asking
+    // the authorizer. It returns a bare ``status``: a caller without a token should not learn
+    // which backend is degraded; callers wanting that use the authenticated ``GET /system-health``.
+    // Must run after injectLambdaProxyIntegrations (it replaces the aws_proxy integration
+    // that loop installed).
+    const healthGet = spec.paths?.["/health"]?.get;
+    if (!healthGet) {
+      throw new Error(
+        "GET /health is missing from the merged API spec, so the health mock " +
+          "cannot be attached. The Smithy HealthCheck operation was probably " +
+          "renamed or removed — update this block or drop it.",
+      );
+    }
+    healthGet["x-amazon-apigateway-integration"] = {
+      type: "mock",
+      passthroughBehavior: "when_no_match",
+      requestTemplates: { "application/json": '{"statusCode": 200}' },
+      responses: {
+        default: {
+          statusCode: "200",
+          // injectLambdaProxyIntegrations declared the security headers on
+          // the method response, and Smithy's @cors declared
+          // Access-Control-Allow-Origin; a mock has no Lambda to populate
+          // them, so they are supplied statically. Cache-Control is the one
+          // that matters functionally: an intermediary caching "ok" would
+          // keep reporting a healthy API after it stopped being one.
+          responseParameters: {
+            "method.response.header.Access-Control-Allow-Origin": `'${props.allowedOrigin}'`,
+            "method.response.header.Cache-Control": "'no-store'",
+            "method.response.header.Strict-Transport-Security":
+              "'max-age=63072000; includeSubDomains; preload'",
+            "method.response.header.X-Content-Type-Options": "'nosniff'",
+          },
+          responseTemplates: { "application/json": '{"status":"ok"}' },
+        },
+      },
+    };
+
+    // Who authenticates a request: the entry. It asks the authorizer itself and
+    // signs the request, so every method is AWS_IAM and none carries an
+    // authorizer (docs/cn/interfaces/api-auth.md §6.2).
+    if (!props.entryRole) {
+      throw new Error(
+        "API authentication through the entry needs the entry's task role (entryRole)",
+      );
+    }
+    const entryRole = props.entryRole;
+    const SIGV4 = "sigv4";
+    spec.components = spec.components ?? {};
+    spec.components.securitySchemes = {
+      [SIGV4]: {
+        type: "apiKey",
+        name: "Authorization",
+        in: "header",
+        "x-amazon-apigateway-authtype": "awsSigv4",
+      },
+    };
+    for (const methods of Object.values<Record<string, any>>(
+      spec.paths ?? {},
+    )) {
+      for (const method of [
+        "get",
+        "put",
+        "post",
+        "delete",
+        "patch",
+        "options",
+        "head",
+      ]) {
+        if (methods[method]) methods[method].security = [{ [SIGV4]: [] }];
+      }
+    }
+
+    // ── Access logs ────────────────────────────────────────────────
+    const logGroup = new logs.LogGroup(this, "ApiAccessLogs", {
+      logGroupName: this.prefixed("api-access-logs"),
+      retention: logs.RetentionDays.ONE_MONTH,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+
+    // ── Per-operation throttling ───────────────────────────────────
+    // Expensive, job-launching operations get a tighter per-method throttle so
+    // a single caller hammering (e.g.) POST /induce cannot consume the whole
+    // stage-wide budget and starve cheap reads. Keyed by `{path}/{METHOD}`,
+    // which CDK renders into stage MethodSettings. Only wire routes that the
+    // served OpenAPI spec actually defines — a stale entry would otherwise
+    // create a MethodSetting for a non-existent method.
+    const expensiveRateLimit =
+      props.expensiveThrottleRateLimit ?? DEFAULT_EXPENSIVE_THROTTLE_RATE_LIMIT;
+    const expensiveBurstLimit =
+      props.expensiveThrottleBurstLimit ??
+      DEFAULT_EXPENSIVE_THROTTLE_BURST_LIMIT;
+    const specPaths = spec.paths ?? {};
+    const methodOptions: Record<string, apigw.MethodDeploymentOptions> = {};
+    for (const op of EXPENSIVE_API_OPERATIONS) {
+      const methodsForPath = specPaths[op.path];
+      if (!methodsForPath || !(op.method.toLowerCase() in methodsForPath)) {
+        continue; // route not served — skip rather than throttle a phantom method
+      }
+      methodOptions[`${op.path}/${op.method}`] = {
+        throttlingRateLimit: expensiveRateLimit,
+        throttlingBurstLimit: expensiveBurstLimit,
+      };
+    }
+
+    // The API has no public address. It is associated with the VPC's
+    // execute-api interface endpoint, and its resource policy denies every call
+    // that does not arrive through that endpoint.
+    if (!props.executeApiVpcEndpointId) {
+      throw new Error(
+        "The private API needs the VPC's execute-api interface endpoint: " +
+          "pass executeApiVpcEndpointId (NetworkStack.executeApiVpcEndpointId).",
+      );
+    }
+    const executeApiVpcEndpointId = props.executeApiVpcEndpointId;
+
+    // ── SpecRestApi from the enriched OpenAPI spec ─────────────────
+    this.api = new apigw.SpecRestApi(this, "RestApi", {
+      restApiName: this.prefixed("api"),
+      description: "Context Ontology Accelerator REST API",
+      apiDefinition: apigw.ApiDefinition.fromInline(spec),
+      // Setting it would repoint the region's account-wide API Gateway logging
+      // role, which every REST API in the region shares. The stack leaves that
+      // role alone; stage logging needs one to be configured already.
+      cloudWatchRole: false,
+      endpointConfiguration: {
+        types: [apigw.EndpointType.PRIVATE],
+        vpcEndpoints: [
+          ec2.InterfaceVpcEndpoint.fromInterfaceVpcEndpointAttributes(
+            this,
+            "ExecuteApiEndpoint",
+            { vpcEndpointId: executeApiVpcEndpointId, port: 443 },
+          ),
+        ],
+      },
+      policy: new iam.PolicyDocument({
+        statements: [
+          // The entry's role is the one principal named.
+          new iam.PolicyStatement({
+            effect: iam.Effect.ALLOW,
+            principals: [new iam.ArnPrincipal(entryRole.roleArn)],
+            actions: ["execute-api:Invoke"],
+            resources: ["execute-api:/*"],
+          }),
+          // An Allow with a condition would not keep out a caller whose own
+          // identity policy allows execute-api:Invoke; the Deny does.
+          new iam.PolicyStatement({
+            sid: "DenyCallsOutsideTheVpcEndpoint",
+            effect: iam.Effect.DENY,
+            principals: [new iam.AnyPrincipal()],
+            actions: ["execute-api:Invoke"],
+            resources: ["execute-api:/*"],
+            conditions: {
+              StringNotEquals: {
+                "aws:SourceVpce": executeApiVpcEndpointId,
+              },
+            },
+          }),
+          // In one account an identity policy alone admits a caller, so an
+          // Allow that names the entry role excludes nobody: every other
+          // principal is denied explicitly.
+          new iam.PolicyStatement({
+            sid: "DenyEveryPrincipalButTheEntry",
+            effect: iam.Effect.DENY,
+            principals: [new iam.AnyPrincipal()],
+            actions: ["execute-api:Invoke"],
+            resources: ["execute-api:/*"],
+            conditions: {
+              ArnNotEquals: {
+                "aws:PrincipalArn": entryRole.roleArn,
+              },
+            },
+          }),
+        ],
+      }),
+      deployOptions: {
+        accessLogDestination: new apigw.LogGroupLogDestination(logGroup),
+        // Custom format (not jsonWithStandardFields) so the caller's identity
+        // fields are logged. Every method is AWS_IAM, so there is no
+        // authorizer principal ($context.authorizer.principalId is "-"): the
+        // caller is the signing role (the entry), and the user is in the
+        // entry's own access log.
+        accessLogFormat: apigw.AccessLogFormat.custom(
+          JSON.stringify({
+            requestId: apigw.AccessLogField.contextRequestId(),
+            ip: apigw.AccessLogField.contextIdentitySourceIp(),
+            requestTime: apigw.AccessLogField.contextRequestTime(),
+            httpMethod: apigw.AccessLogField.contextHttpMethod(),
+            resourcePath: apigw.AccessLogField.contextResourcePath(),
+            status: apigw.AccessLogField.contextStatus(),
+            protocol: apigw.AccessLogField.contextProtocol(),
+            responseLength: apigw.AccessLogField.contextResponseLength(),
+            principalId: apigw.AccessLogField.contextAuthorizer("principalId"),
+            userArn: apigw.AccessLogField.contextIdentityUserArn(),
+            caller: apigw.AccessLogField.contextIdentityCaller(),
+            user: apigw.AccessLogField.contextIdentityUser(),
+          }),
+        ),
+        loggingLevel: apigw.MethodLoggingLevel.INFO,
+        // Logs full request/response payloads (tokens included). Off unless
+        // `api_data_trace` asks for it; the environment's name decides nothing.
+        dataTraceEnabled: resolveApiDataTrace(this.node),
+        tracingEnabled: true,
+        // Stage-wide default throttle (renders as the wildcard MethodSetting).
+        throttlingRateLimit:
+          props.throttleRateLimit ?? DEFAULT_THROTTLE_RATE_LIMIT,
+        throttlingBurstLimit:
+          props.throttleBurstLimit ?? DEFAULT_THROTTLE_BURST_LIMIT,
+        // Per-operation overrides for expensive routes (empty → no extra settings).
+        ...(Object.keys(methodOptions).length > 0 ? { methodOptions } : {}),
+      },
+    });
+
+    // ── Grant API Gateway invoke permission on each unique Lambda ───
+    // Use CfnPermission directly (not fn.addPermission) to keep the
+    // permission resource in *this* stack, avoiding cross-stack cycles
+    // when the Lambda is defined in another stack.
+    const apiArn = this.api.arnForExecuteApi();
+    const grantedArns = new Set<string>();
+
+    // Collect all unique Lambda ARNs from pathHandlers
+    const allArns: string[] = [stubFn.functionArn];
+    for (const mapping of Object.values(handlers)) {
+      if (typeof mapping === "string") {
+        allArns.push(mapping);
+      } else {
+        const methodMap = mapping as MethodLambdaMap;
+        if (methodMap._default) allArns.push(methodMap._default);
+        for (const key of Object.keys(methodMap)) {
+          if (key !== "_default" && methodMap[key as keyof MethodLambdaMap]) {
+            allArns.push(methodMap[key as keyof MethodLambdaMap] as string);
+          }
+        }
+      }
+    }
+
+    let permIdx = 0;
+    for (const arn of allArns) {
+      if (grantedArns.has(arn)) continue;
+      grantedArns.add(arn);
+      new lambda.CfnPermission(this, `ApiGwInvoke${permIdx++}`, {
+        action: "lambda:InvokeFunction",
+        functionName: arn,
+        principal: "apigateway.amazonaws.com",
+        sourceArn: apiArn,
+      });
+    }
+
+    // ── Gateway responses with security headers ────────────────────
+    const gatewayResponseHeaders = {
+      "gatewayresponse.header.Access-Control-Allow-Origin": `'${props.allowedOrigin}'`,
+      "gatewayresponse.header.Strict-Transport-Security":
+        "'max-age=63072000; includeSubDomains; preload'",
+      "gatewayresponse.header.X-Content-Type-Options": "'nosniff'",
+    };
+
+    this.api.addGatewayResponse("Default4XX", {
+      type: apigw.ResponseType.DEFAULT_4XX,
+      responseHeaders: gatewayResponseHeaders,
+    });
+
+    this.api.addGatewayResponse("Default5XX", {
+      type: apigw.ResponseType.DEFAULT_5XX,
+      responseHeaders: gatewayResponseHeaders,
+    });
+
+    // ── WAF WebACL association (REGIONAL) ──────────────────────────
+    // Associate the API stage with a WAF WebACL. Use the caller-provided ARN
+    // when set; otherwise auto-create a REGIONAL WebACL with the AWS-managed
+    // Common Rule Set. REST API stages require a REGIONAL-scope WebACL in the
+    // API's own region (associated via CfnWebACLAssociation on the stage ARN).
+    //
+    // NOTE: SizeRestrictions_QUERYSTRING is excluded from the managed rule set
+    // because DataZone's SearchAssets pagination tokens (~2.8KB) exceed the
+    // rule's 2,048-byte limit, causing false-positive blocks on paginated
+    // ListSourceTables requests. A custom size-restriction rule (priority 0)
+    // re-applies the query-string size limit to all OTHER paths, so only the
+    // paginated /tables endpoint is exempt.
+    let apiWebAclArn: string;
+    if (props.webAclId) {
+      apiWebAclArn = props.webAclId;
+    } else {
+      const wafName = this.prefixed("api-waf");
+      const webAcl = new wafv2.CfnWebACL(this, "ApiWafResource", {
+        // Name intentionally omitted — let CloudFormation generate a unique
+        // name to avoid collision during replacement of the prior WebACL.
+        scope: "REGIONAL",
+        defaultAction: { allow: {} },
+        visibilityConfig: {
+          cloudWatchMetricsEnabled: true,
+          metricName: wafName,
+          sampledRequestsEnabled: true,
+        },
+        rules: [
+          // Rule 0: Block oversized query strings (>4096 bytes) EXCEPT on
+          // paginated paths that carry DataZone tokens (/sources/*/tables).
+          {
+            name: "SizeRestrictions-QueryString-ExceptPaginatedTables",
+            priority: 0,
+            action: { block: {} },
+            statement: {
+              andStatement: {
+                statements: [
+                  // Query string > 4096 bytes (generous limit for DataZone tokens)
+                  {
+                    sizeConstraintStatement: {
+                      fieldToMatch: { queryString: {} },
+                      comparisonOperator: "GT",
+                      size: 4096,
+                      textTransformations: [{ priority: 0, type: "NONE" }],
+                    },
+                  },
+                  // AND NOT a paginated tables/sources path
+                  {
+                    notStatement: {
+                      statement: {
+                        byteMatchStatement: {
+                          fieldToMatch: { uriPath: {} },
+                          positionalConstraint: "CONTAINS",
+                          searchString: "/tables",
+                          textTransformations: [
+                            { priority: 0, type: "LOWERCASE" },
+                          ],
+                        },
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+            visibilityConfig: {
+              cloudWatchMetricsEnabled: true,
+              metricName: `${wafName}-size-qs-custom`,
+              sampledRequestsEnabled: true,
+            },
+          },
+          // Rule 1: AWS Managed Common Rule Set with SizeRestrictions_QUERYSTRING
+          // excluded (set to COUNT). The custom rule above re-applies the
+          // restriction to non-paginated paths.
+          {
+            name: "AWS-AWSManagedRulesCommonRuleSet",
+            priority: 1,
+            statement: {
+              managedRuleGroupStatement: {
+                vendorName: "AWS",
+                name: "AWSManagedRulesCommonRuleSet",
+                excludedRules: [
+                  { name: "SizeRestrictions_QUERYSTRING" },
+                  ...this.additionalWafExcludedRules().map((name) => ({
+                    name,
+                  })),
+                ],
+              },
+            },
+            overrideAction: { none: {} },
+            visibilityConfig: {
+              cloudWatchMetricsEnabled: true,
+              metricName: `${wafName}-common-rule-set`,
+              sampledRequestsEnabled: true,
+            },
+          },
+          // Rule 2: Per-IP rate limit — blocks any single IP exceeding
+          // DEFAULT_WAF_RATE_LIMIT_PER_5MIN requests per rolling 5-minute
+          // window. Complements the signature-based Common Rule Set with a
+          // volumetric guard against scraping / brute-force from one source.
+          {
+            name: "RateLimitPerIp",
+            priority: 2,
+            action: { block: {} },
+            statement: {
+              rateBasedStatement: {
+                limit: DEFAULT_WAF_RATE_LIMIT_PER_5MIN,
+                // Behind the entry every request has the entry's address as its
+                // source, so all users would share one budget. The entry writes
+                // the caller's address into X-Forwarded-For (a client's copy is
+                // dropped); a request whose header is not an address is treated
+                // as over the limit.
+                aggregateKeyType: "FORWARDED_IP",
+                forwardedIpConfig: {
+                  headerName: "X-Forwarded-For",
+                  fallbackBehavior: "MATCH",
+                },
+              },
+            },
+            visibilityConfig: {
+              cloudWatchMetricsEnabled: true,
+              metricName: `${wafName}-rate-limit-per-ip`,
+              sampledRequestsEnabled: true,
+            },
+          },
+        ],
+      });
+      apiWebAclArn = webAcl.attrArn;
+    }
+
+    new wafv2.CfnWebACLAssociation(this, "ApiWafAssociation", {
+      resourceArn: this.api.deploymentStage.stageArn,
+      webAclArn: apiWebAclArn,
+    });
+
+    // ================================================================
+    // OE monitoring (cdk-monitoring-constructs)
+    // ================================================================
+    new SclMonitoring(this, "Monitoring", {
+      alarmNamePrefix: this.prefixed("api"),
+      alarmAction: props.alarmAction,
+    }).monitorApi(this.api);
+
+    // ── The entry's side of the API ─────────────────────────────────
+    // The entry forwards /api/ to this API: it reads the invoke URL (the API's
+    // own host name, which the execute-api endpoint's private DNS resolves) and
+    // the authorizer's ARN from SSM, asks the authorizer about each request and
+    // signs the call (docs/cn/interfaces/api-auth.md §3, §6.2, §7.4).
+    // Both parameters come from the entry construct, which also lets the
+    // entry's role read them; given together, the invoke URL is held to the
+    // host form the entry takes the API id and the stage from.
+    registerEntryBackends(this, "EntryBackends", {
+      apiInvokeUrl: this.api.url,
+      authorizerFunctionArn: authorizerFn.functionArn,
+    });
+    // The entry's permissions on this stack's resources live here, attached
+    // to its role, so the entry's stack never refers to this one.
+    grantToEntryRole(this, "EntryApiAccess", entryRole, [
+      ...entryAuthorizerInvokeStatements(authorizerFn.functionArn),
+      ...entryApiInvokeStatements(
+        cdk.Stack.of(this).formatArn({
+          service: "execute-api",
+          resource: this.api.restApiId,
+        }),
+      ),
+    ]);
+
+    new cdk.CfnOutput(this, "ApiEndpoint", {
+      value: this.api.url,
+      description: "REST API endpoint URL",
+    });
+  }
+
+  /**
+   * Further rules of the managed Common Rule Set to put in count mode, from
+   * context `api_waf_excluded_rules` (`SCL_API_WAF_EXCLUDED_RULES`), a
+   * comma-separated list of rule names such as `GenericRFI_BODY`. Empty by
+   * default, so the web ACL is unchanged. It exists so that a deployment
+   * whose legitimate requests a rule blocks (for example a body that holds a
+   * URL with an IPv4 address, where the deployment's own origin is one) can
+   * exclude that rule without a code change. The built-in exclusion is always
+   * kept and never listed twice.
+   */
+  private additionalWafExcludedRules(): string[] {
+    const raw: unknown = this.node.tryGetContext("api_waf_excluded_rules");
+    const names = String(raw ?? "")
+      .split(",")
+      .map((name) => name.trim())
+      .filter((name) => name.length > 0);
+    for (const name of names) {
+      if (!/^[A-Za-z][A-Za-z0-9]*_[A-Za-z]+$/.test(name)) {
+        throw new Error(
+          "api_waf_excluded_rules must be a comma-separated list of rule names of " +
+            `AWSManagedRulesCommonRuleSet, such as GenericRFI_BODY, got "${name}"`,
+        );
+      }
+    }
+    return [...new Set(names)].filter(
+      (name) => name !== "SizeRestrictions_QUERYSTRING",
+    );
+  }
+}

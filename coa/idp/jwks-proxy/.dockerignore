@@ -1,0 +1,6 @@
+# Build context filter for the JWKS-only listener's image (context: this directory).
+# Ignore everything, then admit only what the Dockerfile copies, so that nothing
+# else put into this directory changes the image's asset hash.
+# CDK adds the Dockerfile it builds from by itself.
+*
+!default.conf.template

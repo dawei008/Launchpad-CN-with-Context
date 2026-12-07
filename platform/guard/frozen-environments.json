@@ -1,0 +1,30 @@
+{
+  "//": [
+    "Names no tool of this repository acts on: the names a default deployment of the two products uses.",
+    "A COA deployed with upstream's default resource prefix, and a Launchpad deployed without an",
+    "environment suffix, may already be in the account and region an operator deploys into. They are",
+    "told apart from an environment deployed from here by name only, so these names are refused",
+    "everywhere and an environment deployed from here always has a prefix and a name of its own.",
+    "An operator who has other environments to protect lists them in a file of their own, outside the",
+    "repository: frozen-environments.example.json shows its form, README.md says where it goes.",
+    "Read through platform/guard/frozen_guard.py (Python) or directly (the CDK app). The rules",
+    "the names stand for are in that module's docstring.",
+    "coa.prefixes: upstream's default resource prefix. A prefix is frozen with every environment",
+    "name, and so is its whole family <prefix>-... and <prefix>_...: the roles of such a deployment",
+    "hold wildcard permissions on <prefix>-*, and names derived from the prefix would collide with",
+    "its own (stacks <prefix>-<env>-..., runtimes <prefix>_<env>_..., SSM /<prefix>/...).",
+    "launchpad.env_names: the empty name IS the default environment; the word is listed so that",
+    "typing it is refused with the same reason.",
+    "launchpad.stack_names / gateway_names / gateway_role_base: this product's names without an",
+    "environment suffix."
+  ],
+  "coa": {
+    "prefixes": ["coa"]
+  },
+  "launchpad": {
+    "env_names": ["", "default"],
+    "stack_names": ["launchpad-base", "launchpad-cn-console-nlb", "launchpad-cn-ec2", "launchpad-memory", "launchpad-memory-domain"],
+    "gateway_names": ["launchpad-gw"],
+    "gateway_role_base": "launchpad-gateway-role"
+  }
+}

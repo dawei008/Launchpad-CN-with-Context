@@ -1,0 +1,54 @@
+{
+ "version": 1,
+ "calibrations": [
+  {
+   "fingerprint": "91e211af223f6f3a",
+   "model": "litellm.global.openai.gpt-6.2-sol",
+   "recorded_fingerprint": "512fc6f0b6bfc98a",
+   "tiers": {
+    "easy": {
+     "record": "v2-litellm-gpt-6.2-sol-20261201",
+     "generated_at": "2026-12-01T20:30:56+00:00",
+     "pairs": 96,
+     "reps": 3,
+     "kappa": {
+      "Builtin.Coherence": 0.75,
+      "Builtin.Conciseness": 1.0,
+      "Builtin.Correctness": 0.9722,
+      "Builtin.Faithfulness": 1.0,
+      "Builtin.GoalSuccessRate": 1.0,
+      "Builtin.Helpfulness": 1.0,
+      "Builtin.Refusal": 1.0,
+      "Builtin.ResponseRelevance": 0.8902,
+      "Builtin.ToolSelectionAccuracy": 1.0
+     }
+    },
+    "hard": {
+     "record": "v2-litellm-gpt-6.2-sol-20261201-hard",
+     "generated_at": "2026-12-01T20:32:04+00:00",
+     "pairs": 54,
+     "reps": 3,
+     "kappa": {
+      "Builtin.Coherence": 0.6452,
+      "Builtin.Conciseness": 1.0,
+      "Builtin.Correctness": 0.9308,
+      "Builtin.Faithfulness": 0.9143,
+      "Builtin.GoalSuccessRate": 1.0,
+      "Builtin.Helpfulness": 1.0
+     }
+    }
+   },
+   "below_bar": [
+    {
+     "tier": "hard",
+     "evaluator": "Builtin.Coherence",
+     "kappa": 0.6452,
+     "false_pass_rate": 0.0,
+     "false_fail_rate": 0.2857,
+     "decision": "accepted",
+     "note": "Hard tier, 11 first-repetition items (7 coherent answers, 4 incoherent). The judge never passed an incoherent answer (false pass 0, P(bad < good) 1.0, no verdict flipped across the 3 repetitions), but it gave 2 of the 7 coherent ones `Generally Yes` instead of `Completely Yes`, and Coherence passes on `Completely Yes` only. For a user: on long or multi-part answers between a quarter and a third of the coherent ones are shown as not passing Coherence (score 0.75), so a Coherence pass rate reads lower than the truth and a failed Coherence row is worth reading before acting on it; nothing incoherent is let through. Accepted as measured, not fixed: the pass bar stays 1.0 (at 0.7 this same judge passes half of the incoherent answers of the easy tier) and the kappa bar stays 0.7 (one coherent answer fewer misjudged is kappa 0.81 on a set this small). To close it: a larger hard Coherence set, a prompt change (a new fingerprint, calibrated again) or another judge model."
+    }
+   ]
+  }
+ ]
+}

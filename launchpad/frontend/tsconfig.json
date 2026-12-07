@@ -1,0 +1,83 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "useDefineForClassFields": true,
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "module": "ESNext",
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedSideEffectImports": true,
+    "types": [
+      "vite/client"
+    ],
+    "paths": {
+      "@cloudscape-glyphs": [
+        "./node_modules/@cloudscape-design/components/icon/generated/icons.d.ts"
+      ],
+      "@coa/shared": [
+        "./vendor/coa-shared/index.ts"
+      ],
+      "@auth": [
+        "./src/coa/auth/index.ts"
+      ],
+      "@auth/*": [
+        "./src/coa/auth/*"
+      ],
+      "@app-types": [
+        "./src/coa/app-types/index.ts"
+      ],
+      "@app-types/*": [
+        "./src/coa/app-types/*"
+      ],
+      "@api-hooks": [
+        "./src/coa/api-hooks/index.ts"
+      ],
+      "@api-hooks/*": [
+        "./src/coa/api-hooks/*"
+      ],
+      "@components": [
+        "./src/coa/components/index.ts"
+      ],
+      "@components/*": [
+        "./src/coa/components/*"
+      ],
+      "@pages": [
+        "./src/coa/pages/index.ts"
+      ],
+      "@pages/*": [
+        "./src/coa/pages/*"
+      ],
+      "@utils": [
+        "./src/coa/utils/index.ts"
+      ],
+      "@utils/*": [
+        "./src/coa/utils/*"
+      ]
+    }
+  },
+  "include": [
+    "src",
+    "vite.config.ts",
+    "coa.vite.ts",
+    "vitest.coa.config.ts"
+  ],
+  "exclude": [
+    "src/coa/**/*.test.ts",
+    "src/coa/**/*.test.tsx",
+    "src/coa/__tests__",
+    "src/coa/vitest-setup.ts"
+  ]
+}

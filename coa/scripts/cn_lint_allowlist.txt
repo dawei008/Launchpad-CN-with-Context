@@ -1,0 +1,72 @@
+# Allowlist for scripts/cn_lint.sh.
+#
+# One rule per line:   <path glob> :: <extended regex>
+#
+# An occurrence of `arn:aws:` or `amazonaws.com` is allowed when the file's
+# repo-relative path matches the glob (a shell pattern; `*` also matches `/`) AND
+# the line matches the regex. Keep both as narrow as the case allows, and say why
+# in a comment above the rule. A rule that no longer matches anything is reported
+# as stale; delete it.
+#
+# Do not add a rule to make new code pass. New code derives the partition:
+# see docs/cn/interfaces/partition.md.
+
+# ── 1. The lookup tables themselves, and text that explains them ─────────────
+# The region -> partition / DNS suffix tables. These four files are the only
+# places allowed to hold the literals; everything else calls them.
+libs/common/src/coa_common/partition.py :: .
+libs/ts-shared/src/partition.ts :: .
+scripts/lib/partition.sh :: .
+infra/lib/utils/partition.ts :: .
+# mcp-proxy ships without the workspace's @coa/shared, so it carries a copy of
+# awsDnsSuffix; packages/mcp-proxy/tests/config.test.ts pins it to the shared table.
+packages/mcp-proxy/src/config.ts :: "amazonaws\.com(\.cn)?"|amazonaws\.com\.cn in the China partition
+
+# ── 2. IAM service principals and service names in policy conditions ─────────
+# `"<service>.amazonaws.com"` as a whole string is an IAM identifier, not a DNS
+# host: a role trust principal, iam:PassedToService, aws:CalledVia,
+# or ec2:AuthorizedService. CDK's ServicePrincipal
+# writes this same form in every partition (it normalizes `.amazonaws.com.cn`
+# back to `.amazonaws.com`), so it is not partition-derived. Whether aws-cn IAM
+# accepts each one is checked at deploy time.
+# Each rule names the construct or condition key that makes the string a principal,
+# so a quoted host such as "s3.amazonaws.com" elsewhere under infra/lib is NOT allowed.
+infra/lib/* :: ServicePrincipal\("[a-z0-9-]+\.amazonaws\.com"
+infra/lib/* :: (principal|"iam:PassedToService"|"aws:CalledVia"|"ec2:AuthorizedService"): "[a-z0-9-]+\.amazonaws\.com"
+# The acceptance run's test-data template (a plain CloudFormation template, no CDK): the
+# trust principal of its loader function's role.
+e2e-cn/fixtures/jdbc/jdbc-postgres.yaml :: Principal: \{Service: lambda\.amazonaws\.com\}
+# A multi-line list whose items stand alone on a line: the federated-catalog
+# role's iam:PassedToService values (sources stack).
+infra/lib/stacks/services/sources-stack.ts :: ^ +"(glue|lakeformation)\.amazonaws\.com",$
+
+# ── 3. Validators and redactors that name every partition they accept ────────
+# Neptune cluster endpoint check: the pattern names both suffixes and the caller
+# then requires the deployment's own (aws_dns_suffix()).
+libs/common/src/coa_common/sparql_config.py :: neptune\\\.\(\?P<suffix>amazonaws\\\.com\(\\\.cn\)\?\)
+# Log redaction of AWS hosts: `(?:\.cn)?` covers both suffixes.
+packages/sources/src/coa_sources/client_errors.py :: amazonaws\\\.com\(\?:\\\.cn\)\?
+# Build-host tooling: shape check of an optional CodeArtifact Maven mirror URL
+# (CODEARTIFACT_MAVEN_URL), unrelated to the deploy partition.
+scripts/smithy-generate.sh :: codeartifact
+
+# ── 4. Text shown to people: messages, placeholders, docstrings, comments ────
+# No ARN or host is built from these. Their wording is upstream's and is kept so
+# the commercial UI and API messages do not change; in a China deployment the
+# examples still read `arn:aws:` (cosmetic).
+infra/lib/aspects/reserved-role-prefix.ts :: \* with no account restriction
+infra/lib/utils/ecr-utils.ts :: my-repo:latest|host must be <account>\.dkr\.ecr\.<region>
+libs/common/src/coa_common/s3.py :: Expected: arn:aws:iam::<account-id>|S3 ARN format: ``arn:aws:s3:::bucket-name``
+libs/common/src/coa_common/sparql_config.py :: <name>\.cluster\[-ro\|-custom\]-<id>\.<region>\.neptune|accepts `\.amazonaws\.com` hosts only
+packages/ontology-engine/src/coa_ontology/stores/neptune_db_graph.py :: os\.getenv\("NDB_ENDPOINT", ""\)  #
+packages/ontology-engine/src/coa_ontology/stores/opensearch_vector.py :: os\.getenv\("OSS_ENDPOINT", ""\)  #
+packages/sources/src/coa_sources/api/document_routes.py :: sourceBucketArn is malformed: expected
+packages/sources/src/coa_sources/database/pipeline/reaper_handler.py :: "(executionArn|stateMachineArn)": "arn:aws:states:\.\.\.
+
+# ── 5. Outside the partition contract: allowed for now, each with its owner ──
+# ECR image URI check in the vkg-reload Lambda: `(?:\.cn)?` accepts both suffixes.
+infra/lambda/vkg-reload/index.py :: <registry>\.dkr\.ecr\.<region>\.amazonaws\.com\[\.cn\]|amazonaws\\\.com\(\?:\\\.cn\)\?
+# Example values in the Smithy models (they become examples in the API document)
+# and one documentation comment. No request is validated against them.
+models/src/main/smithy/*-examples.smithy :: amazonaws\.com
+models/src/main/smithy/unified-sources.smithy :: ^ *///

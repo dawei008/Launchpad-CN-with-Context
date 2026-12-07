@@ -1,0 +1,16 @@
+line-length = 120
+target-version = "py312"
+# workshop/ is MIT-0 content re-synced from Workshop Studio; not ours to lint or reformat.
+extend-exclude = ["workshop"]
+[lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "D"]
+
+[lint.pydocstyle]
+convention = "google"
+
+[lint.per-file-ignores]
+# Docstrings (D) are required only on distributed library/service code under src/
+# and deployed handlers. Tests and dev scripts are exempt.
+"**/tests/**" = ["E402", "D"]
+"**/test/**" = ["D"]
+"**/scripts/**" = ["D"]

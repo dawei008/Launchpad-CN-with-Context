@@ -1,0 +1,130 @@
+# Launchpad overlay for the DeepSeek Harness template (dsh SDK runtime, `sdk` profile).
+# Passed to the runtime as `--patch`; every value that differs per agent or per session comes
+# from the environment of the dsh subprocess, set by launchpad_dsh_engine (never on disk).
+# Patch grammar: an `id` entry replaces that row's `config` (restate every key you keep) and
+# may set `disabled`; `insert` appends rows. Verified against deepseek-harness-sdk 0.2.2rc2
+# (`--profile sdk --dump-default-config`). Contract: docs/cn/interfaces/harness-template.md.
+
+# -- model: the agent's catalog model on its OpenAI-compatible provider (LiteLLM) -----------
+- id: agent-default-model
+  config:
+    provider: launchpad
+    model: !!js process.env.LAUNCHPAD_DSH_MODEL
+- id: llm-pi-ai
+  config:
+    providers:
+      launchpad:
+        displayName: Launchpad model provider
+        apiKeyEnv: LAUNCHPAD_DSH_MODEL_API_KEY
+        api: openai-completions
+        baseURL: !!js process.env.LAUNCHPAD_DSH_MODEL_BASE_URL
+        # an OpenAI-compatible gateway is not OpenAI itself: no `developer` role, `max_tokens`
+        compat:
+          supportsDeveloperRole: false
+          maxTokensField: max_tokens
+        models:
+          - id: !!js process.env.LAUNCHPAD_DSH_MODEL
+            contextWindow: !!js Number(process.env.LAUNCHPAD_DSH_CONTEXT_WINDOW || 128000)
+            maxTokens: !!js Number(process.env.LAUNCHPAD_DSH_MAX_TOKENS || 8192)
+
+# -- prompt: the platform owns it (system prompt + KB / A2A sections, config bundle) ---------
+- id: system-prompt
+  config:
+    includeHarnessIdentity: false
+    personaPrefix: !!js process.env.LAUNCHPAD_DSH_SYSTEM_PROMPT ?? ''
+
+# -- session log: microVM-local (the backend publishes with link(2)); the engine mirrors it --
+- id: session-persistence-jsonl
+  config:
+    root: !!js process.env.LAUNCHPAD_DSH_SESSION_ROOT
+
+# -- skills: the agent's S3 skill bundles, fetched by the engine into these directories ------
+- id: skill-filesystem
+  config:
+    customSkillDirs: !!js JSON.parse(process.env.LAUNCHPAD_DSH_SKILL_DIRS || '[]')
+    watch: false
+
+# -- files: `workspace-write` so the runtime's own `write` / `edit` tools work. Writable = the
+#    session workspace (cwd) and the temp directory, both microVM-local and gone with the
+#    microVM; every other path (the platform code under /var/task included) stays read-only
+#    and a write there fails in the sandbox. `approval: never` = nothing to ask. Verified live
+#    on 0.2.2rc2: `read-only` leaves write/edit offered to the model but failing every call.
+- id: sandbox-policy
+  config:
+    mode: workspace-write
+    workspaceRoot: !!js process.cwd()
+- id: approval
+  config:
+    policy: never
+- id: permission
+  disabled: true
+
+# -- no outbound telemetry to the vendor; traces are emitted by the engine (OTel, in-region) --
+- id: session-telemetry-otel
+  disabled: true
+- id: otel
+  disabled: true
+
+# -- off: everything the AgentSpec does not declare. The agent's tools are the platform's -----
+#    (Gateway, knowledge bases, builtins, A2A peers), served over the loopback MCP bridge.
+- id: tool-bash
+  disabled: true
+- id: tool-pwsh
+  disabled: true
+- id: bash-sandbox
+  disabled: true
+- id: pwsh-sandbox
+  disabled: true
+- id: tool-jobs
+  disabled: true
+- id: tool-fs-search
+  disabled: true
+- id: tool-web
+  disabled: true
+- id: tool-subagent
+  disabled: true
+- id: tool-subagent-fork
+  disabled: true
+- id: tool-subagent-control
+  disabled: true
+- id: tool-agent-team
+  disabled: true
+- id: tool-workflow
+  disabled: true
+- id: tool-goal
+  disabled: true
+- id: tool-todo
+  disabled: true
+- id: tool-schedule
+  disabled: true
+- id: tool-ask-user
+  disabled: true
+- id: tool-office
+  disabled: true
+- id: tool-plugin-manager
+  disabled: true
+- id: tool-working-directory
+  disabled: true
+- id: present
+  disabled: true
+- id: mcp-resources
+  disabled: true
+- id: plan-mode
+  disabled: true
+- id: agent-instructions
+  disabled: true
+- id: remote-access
+  disabled: true
+
+# -- the platform's tools ---------------------------------------------------------------------
+- insert:
+    - id: launchpad-tools
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: launchpad
+        transport: streamable-http
+        url: !!js process.env.LAUNCHPAD_DSH_MCP_URL
+        headers:
+          Authorization: !!js "'Bearer ' + process.env.LAUNCHPAD_DSH_MCP_TOKEN"
+        toolCallTimeoutMs: !!js Number(process.env.LAUNCHPAD_DSH_TOOL_TIMEOUT_MS || 600000)
+        failOnStartupError: true

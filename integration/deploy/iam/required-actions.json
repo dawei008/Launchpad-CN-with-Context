@@ -1,0 +1,4015 @@
+{
+ "actions": {
+  "apigateway:GET": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/snapshot.py"
+   ]
+  },
+  "athena:DeleteWorkGroup": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "athena:ListTagsForResource": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "athena:ListWorkGroups": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "bedrock-agentcore:CreateGatewayTarget": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "integration/scripts/coa_wiring/steps.py"
+   ]
+  },
+  "bedrock-agentcore:DeleteAgentRuntime": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "launchpad/backend/app/services/agentcore/runtime.py"
+   ]
+  },
+  "bedrock-agentcore:DeleteAgentRuntimeEndpoint": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "随 bedrock-agentcore:DeleteAgentRuntime（AWS::BedrockAgentCore::Runtime 的删除阶段）"
+   ]
+  },
+  "bedrock-agentcore:DeleteApiKeyCredentialProvider": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "launchpad/scripts/teardown.py"
+   ]
+  },
+  "bedrock-agentcore:DeleteGateway": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "launchpad/scripts/teardown.py"
+   ]
+  },
+  "bedrock-agentcore:DeleteGatewayTarget": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "integration/scripts/coa_wiring/steps.py",
+    "launchpad/scripts/teardown.py"
+   ]
+  },
+  "bedrock-agentcore:DeleteOauth2CredentialProvider": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "launchpad/scripts/teardown.py"
+   ]
+  },
+  "bedrock-agentcore:DeleteResourcePolicy": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "coa/scripts/cn_service_runtime_policy.py"
+   ]
+  },
+  "bedrock-agentcore:DeleteWorkloadIdentity": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "随 bedrock-agentcore:DeleteAgentRuntime（真实部署的 CloudTrail）",
+    "随 bedrock-agentcore:DeleteGateway（真实部署的 CloudTrail）"
+   ]
+  },
+  "bedrock-agentcore:GetAgentRuntime": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "integration/scripts/coa_wiring/steps.py",
+    "launchpad/backend/app/services/agentcore/runtime.py"
+   ]
+  },
+  "bedrock-agentcore:GetGateway": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/scripts/coa_wiring/gateway.py"
+   ]
+  },
+  "bedrock-agentcore:GetGatewayTarget": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "integration/scripts/coa_wiring/gateway.py",
+    "integration/scripts/coa_wiring/steps.py"
+   ]
+  },
+  "bedrock-agentcore:GetResourcePolicy": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "coa/scripts/cn_service_runtime_policy.py",
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/scripts/coa_wiring/coa.py"
+   ]
+  },
+  "bedrock-agentcore:InvokeAgentRuntime": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "coa/scripts/cn_service_runtime_policy.py"
+   ]
+  },
+  "bedrock-agentcore:InvokeGateway": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "integration/scripts/coa_wiring/mcp.py 手写签名的请求"
+   ]
+  },
+  "bedrock-agentcore:ListAgentRuntimes": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "docs/deployment-guide/faq.md",
+    "docs/deployment-guide/uninstall.md",
+    "integration/deploy/lpcoa_preflight/aws.py"
+   ]
+  },
+  "bedrock-agentcore:ListApiKeyCredentialProviders": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "launchpad/scripts/teardown.py"
+   ]
+  },
+  "bedrock-agentcore:ListGatewayTargets": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/scripts/coa_wiring/gateway.py",
+    "launchpad/backend/app/services/agentcore/gateway.py"
+   ]
+  },
+  "bedrock-agentcore:ListGateways": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/scripts/coa_wiring/gateway.py",
+    "launchpad/backend/app/services/agentcore/gateway.py"
+   ]
+  },
+  "bedrock-agentcore:ListOauth2CredentialProviders": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "launchpad/scripts/teardown.py"
+   ]
+  },
+  "bedrock-agentcore:ListWorkloadIdentities": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "integration/deploy/lpcoa_preflight/aws.py"
+   ]
+  },
+  "bedrock-agentcore:PutResourcePolicy": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "coa/scripts/cn_service_runtime_policy.py"
+   ]
+  },
+  "bedrock-agentcore:SynchronizeGatewayTargets": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "integration/scripts/coa_wiring/steps.py"
+   ]
+  },
+  "cloudformation:CreateChangeSet": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/scripts/host_stack_update.py",
+    "platform/addresses/addresses.py"
+   ]
+  },
+  "cloudformation:CreateStack": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/scripts/deploy_cn.py",
+    "launchpad/scripts/deploy_cn_host_state.py",
+    "platform/addresses/addresses.py",
+    "platform/buildhost/buildhost.py",
+    "platform/network/network.py"
+   ]
+  },
+  "cloudformation:DeleteChangeSet": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/scripts/host_stack_update.py",
+    "platform/addresses/addresses.py"
+   ]
+  },
+  "cloudformation:DeleteStack": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "docs/deployment-guide/uninstall.md",
+    "launchpad/scripts/delete_console_nlb.py",
+    "launchpad/scripts/teardown.py"
+   ]
+  },
+  "cloudformation:DescribeChangeSet": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/scripts/host_stack_update.py",
+    "platform/addresses/addresses.py"
+   ]
+  },
+  "cloudformation:DescribeStackEvents": {
+   "tasks": [
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "launchpad/scripts/host_stack_update.py"
+   ]
+  },
+  "cloudformation:DescribeStackResource": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/scripts/deploy_cn.py",
+    "launchpad/scripts/host_stack_update.py",
+    "launchpad/scripts/teardown.py"
+   ]
+  },
+  "cloudformation:DescribeStackResources": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "docs/deployment-guide/uninstall.md",
+    "launchpad/scripts/teardown.py"
+   ]
+  },
+  "cloudformation:DescribeStacks": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "coa/scripts/cn_deploy_config.py",
+    "coa/scripts/destroy.sh",
+    "coa/scripts/lib/cdk-context.sh",
+    "coa/scripts/lib/retained_resources.py",
+    "docs/deployment-guide/faq.md",
+    "docs/deployment-guide/install.md",
+    "docs/deployment-guide/uninstall.md",
+    "integration/acceptance/lpcoa_acceptance/backups.py",
+    "integration/acceptance/lpcoa_acceptance/items_more.py",
+    "integration/deploy/lpcoa_deploy/up.py",
+    "integration/deploy/lpcoa_deploy/upgrade.py",
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/snapshot.py",
+    "integration/deploy/lpcoa_preflight/steps.py",
+    "launchpad/backend/app/services/bootstrap.py",
+    "launchpad/scripts/delete_console_nlb.py",
+    "launchpad/scripts/deploy_cn.py",
+    "launchpad/scripts/deploy_cn_host_state.py",
+    "launchpad/scripts/host_interceptor_network.py",
+    "launchpad/scripts/host_stack_update.py",
+    "launchpad/scripts/teardown.py",
+    "platform/addresses/addresses.py",
+    "platform/buildhost/buildhost.py",
+    "platform/network/network.py"
+   ]
+  },
+  "cloudformation:ExecuteChangeSet": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/scripts/host_stack_update.py",
+    "platform/addresses/addresses.py"
+   ]
+  },
+  "cloudformation:GetStackPolicy": {
+   "tasks": [
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/scripts/host_stack_update.py"
+   ]
+  },
+  "cloudformation:GetTemplate": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "coa/scripts/cn_data_protection.py",
+    "coa/scripts/lib/retained_resources.py",
+    "integration/acceptance/lpcoa_acceptance/items_more.py",
+    "launchpad/scripts/host_stack_update.py"
+   ]
+  },
+  "cloudformation:GetTemplateSummary": {
+   "tasks": [
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/scripts/host_stack_update.py"
+   ]
+  },
+  "cloudformation:ListStackResources": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "coa/scripts/cn_data_protection.py",
+    "coa/scripts/cn_deploy_config.py",
+    "coa/scripts/destroy.sh",
+    "coa/scripts/lib/deployment-switches.sh",
+    "coa/scripts/lib/retained_resources.py",
+    "coa/scripts/lib/teardown_failures.py",
+    "docs/deployment-guide/uninstall.md",
+    "integration/acceptance/lpcoa_acceptance/backups.py",
+    "integration/acceptance/lpcoa_acceptance/items_more.py",
+    "integration/deploy/lpcoa_deploy/down.py",
+    "integration/deploy/lpcoa_deploy/up.py",
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/steps.py",
+    "launchpad/scripts/host_stack_update.py"
+   ]
+  },
+  "cloudformation:ListStacks": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "docs/deployment-guide/uninstall.md",
+    "integration/acceptance/lpcoa_acceptance/backups.py DescribeStacks 不带 StackName",
+    "integration/deploy/lpcoa_deploy/up.py DescribeStacks 不带 StackName",
+    "integration/deploy/lpcoa_preflight/aws.py DescribeStacks 不带 StackName",
+    "integration/deploy/lpcoa_preflight/snapshot.py DescribeStacks 不带 StackName",
+    "integration/deploy/lpcoa_preflight/steps.py DescribeStacks 不带 StackName"
+   ]
+  },
+  "cloudformation:SetStackPolicy": {
+   "tasks": [
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/scripts/host_stack_update.py"
+   ]
+  },
+  "cloudformation:UpdateStack": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/scripts/deploy_cn.py"
+   ]
+  },
+  "cloudformation:UpdateTerminationProtection": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "docs/deployment-guide/faq.md",
+    "docs/deployment-guide/uninstall.md",
+    "launchpad/scripts/deploy_cn_host_state.py",
+    "platform/addresses/addresses.py",
+    "platform/buildhost/buildhost.py",
+    "platform/network/network.py"
+   ]
+  },
+  "cloudtrail:LookupEvents": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "docs/deployment-guide/faq.md"
+   ]
+  },
+  "cloudwatch:DescribeAlarms": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/snapshot.py",
+    "integration/deploy/lpcoa_preflight/steps.py"
+   ]
+  },
+  "cognito-idp:DescribeUserPoolClient": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::Listener"
+   ]
+  },
+  "dynamodb:DeleteTable": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "coa/scripts/lib/kept_resources.py"
+   ]
+  },
+  "dynamodb:DescribeContinuousBackups": {
+   "tasks": [
+    "acceptance"
+   ],
+   "from": [
+    "integration/acceptance/lpcoa_acceptance/backups.py"
+   ]
+  },
+  "dynamodb:DescribeTable": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "coa/scripts/cn_data_protection.py",
+    "coa/scripts/destroy.sh",
+    "coa/scripts/lib/deployment-switches.sh",
+    "coa/scripts/lib/retained_resources.py",
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/steps.py"
+   ]
+  },
+  "dynamodb:GetItem": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "coa/scripts/cn_service_runtime_policy.py",
+    "integration/scripts/coa_wiring/coa.py"
+   ]
+  },
+  "dynamodb:UpdateItem": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "coa/scripts/cn_service_runtime_policy.py"
+   ]
+  },
+  "dynamodb:UpdateTable": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "coa/scripts/cn_data_protection.py",
+    "coa/scripts/destroy.sh",
+    "coa/scripts/lib/kept_resources.py",
+    "docs/deployment-guide/faq.md"
+   ]
+  },
+  "ec2:AcceptAddressTransfer": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::EIP",
+    "platform/addresses/addresses.yaml AWS::EC2::EIP",
+    "platform/network/network.yaml AWS::EC2::EIP"
+   ]
+  },
+  "ec2:AllocateAddress": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::EIP",
+    "platform/addresses/addresses.yaml AWS::EC2::EIP",
+    "platform/network/network.yaml AWS::EC2::EIP"
+   ]
+  },
+  "ec2:AssignPrivateNatGatewayAddress": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::NatGateway"
+   ]
+  },
+  "ec2:AssociateAddress": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::EIP",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::EIPAssociation",
+    "platform/addresses/addresses.yaml AWS::EC2::EIP",
+    "platform/network/network.yaml AWS::EC2::EIP"
+   ]
+  },
+  "ec2:AssociateIamInstanceProfile": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:AssociateNatGatewayAddress": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::NatGateway"
+   ]
+  },
+  "ec2:AssociateRouteTable": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::SubnetRouteTableAssociation"
+   ]
+  },
+  "ec2:AssociateSubnetCidrBlock": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::Subnet"
+   ]
+  },
+  "ec2:AttachInternetGateway": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::VPCGatewayAttachment"
+   ]
+  },
+  "ec2:AttachVolume": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:AttachVpnGateway": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::VPCGatewayAttachment"
+   ]
+  },
+  "ec2:AuthorizeSecurityGroupEgress": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::SecurityGroup",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::SecurityGroupEgress",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::EC2::SecurityGroup",
+    "platform/buildhost/buildhost.yaml AWS::EC2::SecurityGroup",
+    "platform/network/network.yaml AWS::EC2::SecurityGroup"
+   ]
+  },
+  "ec2:AuthorizeSecurityGroupIngress": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::SecurityGroup",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::SecurityGroupIngress",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::EC2::SecurityGroup",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::EC2::SecurityGroupIngress",
+    "platform/buildhost/buildhost.yaml AWS::EC2::SecurityGroup",
+    "platform/network/network.yaml AWS::EC2::SecurityGroup"
+   ]
+  },
+  "ec2:CopyVolumes": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::EC2::Volume"
+   ]
+  },
+  "ec2:CreateInternetGateway": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::InternetGateway"
+   ]
+  },
+  "ec2:CreateNatGateway": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::NatGateway"
+   ]
+  },
+  "ec2:CreateRoute": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::Route"
+   ]
+  },
+  "ec2:CreateRouteTable": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::RouteTable"
+   ]
+  },
+  "ec2:CreateSecurityGroup": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::SecurityGroup",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::EC2::SecurityGroup",
+    "platform/buildhost/buildhost.yaml AWS::EC2::SecurityGroup",
+    "platform/network/network.yaml AWS::EC2::SecurityGroup"
+   ]
+  },
+  "ec2:CreateSnapshot": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::EC2::Volume"
+   ]
+  },
+  "ec2:CreateSubnet": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::Subnet"
+   ]
+  },
+  "ec2:CreateTags": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::EIP",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::SecurityGroup",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::EC2::SecurityGroup",
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::EC2::Volume",
+    "platform/addresses/addresses.yaml AWS::EC2::EIP",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::SecurityGroup",
+    "platform/network/network.yaml AWS::EC2::EIP",
+    "platform/network/network.yaml AWS::EC2::InternetGateway",
+    "platform/network/network.yaml AWS::EC2::NatGateway",
+    "platform/network/network.yaml AWS::EC2::RouteTable",
+    "platform/network/network.yaml AWS::EC2::SecurityGroup",
+    "platform/network/network.yaml AWS::EC2::Subnet",
+    "platform/network/network.yaml AWS::EC2::VPC",
+    "platform/network/network.yaml AWS::EC2::VPCEndpoint"
+   ]
+  },
+  "ec2:CreateVolume": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::EC2::Volume"
+   ]
+  },
+  "ec2:CreateVpc": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::VPC"
+   ]
+  },
+  "ec2:CreateVpcEncryptionControl": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::VPC"
+   ]
+  },
+  "ec2:CreateVpcEndpoint": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::VPCEndpoint"
+   ]
+  },
+  "ec2:DeleteInternetGateway": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::InternetGateway"
+   ]
+  },
+  "ec2:DeleteNatGateway": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::NatGateway"
+   ]
+  },
+  "ec2:DeleteNetworkInterface": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "docs/deployment-guide/faq.md",
+    "launchpad/scripts/teardown.py"
+   ]
+  },
+  "ec2:DeleteRoute": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::Route"
+   ]
+  },
+  "ec2:DeleteRouteTable": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::RouteTable"
+   ]
+  },
+  "ec2:DeleteSecurityGroup": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::SecurityGroup",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::EC2::SecurityGroup",
+    "platform/buildhost/buildhost.yaml AWS::EC2::SecurityGroup",
+    "platform/network/network.yaml AWS::EC2::SecurityGroup"
+   ]
+  },
+  "ec2:DeleteSubnet": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::Subnet"
+   ]
+  },
+  "ec2:DeleteTags": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::EIP",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::SecurityGroup",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::EC2::SecurityGroup",
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::EC2::Volume",
+    "platform/addresses/addresses.yaml AWS::EC2::EIP",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::SecurityGroup",
+    "platform/network/network.yaml AWS::EC2::EIP",
+    "platform/network/network.yaml AWS::EC2::InternetGateway",
+    "platform/network/network.yaml AWS::EC2::NatGateway",
+    "platform/network/network.yaml AWS::EC2::RouteTable",
+    "platform/network/network.yaml AWS::EC2::SecurityGroup",
+    "platform/network/network.yaml AWS::EC2::Subnet",
+    "platform/network/network.yaml AWS::EC2::VPC",
+    "platform/network/network.yaml AWS::EC2::VPCEndpoint"
+   ]
+  },
+  "ec2:DeleteVolume": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "docs/deployment-guide/uninstall.md",
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::EC2::Volume"
+   ]
+  },
+  "ec2:DeleteVpc": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::VPC"
+   ]
+  },
+  "ec2:DeleteVpcEndpoints": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "platform/network/network.yaml AWS::EC2::VPCEndpoint"
+   ]
+  },
+  "ec2:DescribeAddresses": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "integration/acceptance/lpcoa_acceptance/items_more.py",
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/snapshot.py",
+    "integration/deploy/lpcoa_preflight/steps.py",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::EIP",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::EIPAssociation",
+    "launchpad/scripts/deploy_cn.py",
+    "launchpad/scripts/host_stack_update.py",
+    "platform/addresses/addresses.py",
+    "platform/addresses/addresses.yaml AWS::EC2::EIP",
+    "platform/network/network.yaml AWS::EC2::EIP"
+   ]
+  },
+  "ec2:DescribeAvailabilityZones": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/network/network.yaml GetAZs",
+    "随 elasticloadbalancing:CreateLoadBalancer（真实部署的 CloudTrail）"
+   ]
+  },
+  "ec2:DescribeIamInstanceProfileAssociations": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:DescribeImages": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::EC2::Image::Id"
+   ]
+  },
+  "ec2:DescribeInstanceAttribute": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "integration/acceptance/lpcoa_acceptance/items_more.py",
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/steps.py",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "launchpad/scripts/deploy_cn_host_state.py",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:DescribeInstanceCreditSpecifications": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:DescribeInstanceStatus": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:DescribeInstances": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "integration/acceptance/lpcoa_acceptance/items_more.py",
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/steps.py",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::SecurityGroup",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::EC2::SecurityGroup",
+    "launchpad/scripts/host_stack_update.py",
+    "platform/buildhost/buildhost.py",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::SecurityGroup",
+    "platform/network/network.yaml AWS::EC2::SecurityGroup"
+   ]
+  },
+  "ec2:DescribeInternetGateways": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/scripts/host_stack_update.py",
+    "platform/network/network.yaml AWS::EC2::InternetGateway",
+    "platform/network/network.yaml AWS::EC2::VPCGatewayAttachment"
+   ]
+  },
+  "ec2:DescribeIpamPools": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::LoadBalancer"
+   ]
+  },
+  "ec2:DescribeKeyPairs": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:DescribeLaunchTemplateVersions": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:DescribeLaunchTemplates": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:DescribeNatGateways": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/network/network.py",
+    "platform/network/network.yaml AWS::EC2::NatGateway"
+   ]
+  },
+  "ec2:DescribeNetworkAcls": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::Subnet",
+    "platform/network/network.yaml AWS::EC2::VPC"
+   ]
+  },
+  "ec2:DescribeNetworkInterfaces": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "docs/deployment-guide/faq.md",
+    "docs/deployment-guide/uninstall.md",
+    "integration/deploy/lpcoa_deploy/down.py",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "launchpad/scripts/teardown.py",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance",
+    "platform/network/network.yaml AWS::EC2::Route"
+   ]
+  },
+  "ec2:DescribePrefixLists": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/scripts/deploy_cn.py",
+    "launchpad/scripts/host_stack_update.py",
+    "platform/network/network.py"
+   ]
+  },
+  "ec2:DescribeRouteTables": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/scripts/host_stack_update.py",
+    "platform/network/network.py",
+    "platform/network/network.yaml AWS::EC2::Route",
+    "platform/network/network.yaml AWS::EC2::RouteTable",
+    "platform/network/network.yaml AWS::EC2::SubnetRouteTableAssociation"
+   ]
+  },
+  "ec2:DescribeSecurityGroupRules": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::SecurityGroupEgress",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::SecurityGroupIngress",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::EC2::SecurityGroupIngress"
+   ]
+  },
+  "ec2:DescribeSecurityGroups": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "docs/deployment-guide/uninstall.md",
+    "integration/acceptance/lpcoa_acceptance/items_more.py",
+    "integration/deploy/lpcoa_deploy/down.py",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::SecurityGroup",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::SecurityGroupIngress",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::EC2::SecurityGroup",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::EC2::SecurityGroupIngress",
+    "platform/buildhost/buildhost.py",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::SecurityGroup",
+    "platform/network/network.py",
+    "platform/network/network.yaml AWS::EC2::SecurityGroup",
+    "platform/network/network.yaml AWS::EC2::VPC",
+    "platform/network/network.yaml AWS::EC2::VPCEndpoint"
+   ]
+  },
+  "ec2:DescribeSnapshots": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::EC2::Volume"
+   ]
+  },
+  "ec2:DescribeSubnets": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/steps.py",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::EC2::Subnet::Id",
+    "launchpad/scripts/deploy_cn.py",
+    "launchpad/scripts/host_stack_update.py",
+    "platform/buildhost/buildhost.py",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Subnet::Id",
+    "platform/network/network.py",
+    "platform/network/network.yaml AWS::EC2::Subnet",
+    "platform/network/network.yaml AWS::EC2::SubnetRouteTableAssociation",
+    "platform/network/network.yaml AWS::EC2::VPCEndpoint"
+   ]
+  },
+  "ec2:DescribeTags": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::EC2::Volume"
+   ]
+  },
+  "ec2:DescribeVolumeAttribute": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::EC2::Volume"
+   ]
+  },
+  "ec2:DescribeVolumes": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/steps.py",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::EC2::Volume",
+    "launchpad/scripts/deploy_cn_host_state.py",
+    "platform/buildhost/buildhost.py",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:DescribeVolumesModifications": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::EC2::Volume"
+   ]
+  },
+  "ec2:DescribeVpcAttribute": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/steps.py",
+    "platform/network/network.py",
+    "platform/network/network.yaml AWS::EC2::VPC"
+   ]
+  },
+  "ec2:DescribeVpcEncryptionControls": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::VPC"
+   ]
+  },
+  "ec2:DescribeVpcEndpoints": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/steps.py",
+    "launchpad/scripts/host_stack_update.py",
+    "platform/network/network.py",
+    "platform/network/network.yaml AWS::EC2::VPCEndpoint"
+   ]
+  },
+  "ec2:DescribeVpcs": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "integration/deploy/lpcoa_deploy/up.py",
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/snapshot.py",
+    "integration/deploy/lpcoa_preflight/steps.py",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::EC2::VPC::Id",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::TargetGroup",
+    "launchpad/scripts/host_stack_update.py",
+    "platform/buildhost/buildhost.py",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::VPC::Id",
+    "platform/network/network.py",
+    "platform/network/network.yaml AWS::EC2::VPC",
+    "platform/network/network.yaml AWS::EC2::VPCEndpoint"
+   ]
+  },
+  "ec2:DescribeVpnGateways": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::VPCGatewayAttachment"
+   ]
+  },
+  "ec2:DetachInternetGateway": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::VPCGatewayAttachment"
+   ]
+  },
+  "ec2:DetachVolume": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:DetachVpnGateway": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::VPCGatewayAttachment"
+   ]
+  },
+  "ec2:DisassociateAddress": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::EIP",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::EIPAssociation",
+    "platform/addresses/addresses.yaml AWS::EC2::EIP",
+    "platform/network/network.yaml AWS::EC2::EIP"
+   ]
+  },
+  "ec2:DisassociateIamInstanceProfile": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:DisassociateNatGatewayAddress": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::NatGateway"
+   ]
+  },
+  "ec2:DisassociateRouteTable": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::SubnetRouteTableAssociation"
+   ]
+  },
+  "ec2:DisassociateSubnetCidrBlock": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::Subnet"
+   ]
+  },
+  "ec2:GetSecurityGroupsForVpc": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "随 elasticloadbalancing:CreateLoadBalancer（真实部署的 CloudTrail）"
+   ]
+  },
+  "ec2:ModifyInstanceAttribute": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "docs/deployment-guide/uninstall.md",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "launchpad/scripts/deploy_cn_host_state.py",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:ModifyInstanceCreditSpecification": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:ModifyInstanceMaintenanceOptions": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:ModifyInstanceMetadataOptions": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:ModifyInstancePlacement": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:ModifyPrivateDnsNameOptions": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:ModifySubnetAttribute": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::Subnet"
+   ]
+  },
+  "ec2:ModifyVolume": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::EC2::Volume"
+   ]
+  },
+  "ec2:ModifyVolumeAttribute": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::EC2::Volume"
+   ]
+  },
+  "ec2:ModifyVpcAttribute": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::VPC"
+   ]
+  },
+  "ec2:ModifyVpcEndpoint": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::VPCEndpoint"
+   ]
+  },
+  "ec2:ModifyVpcTenancy": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::VPC"
+   ]
+  },
+  "ec2:MonitorInstances": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:ReleaseAddress": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "docs/deployment-guide/uninstall.md",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::EIP",
+    "platform/addresses/addresses.yaml AWS::EC2::EIP",
+    "platform/network/network.yaml AWS::EC2::EIP"
+   ]
+  },
+  "ec2:ReplaceIamInstanceProfileAssociation": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:ReplaceRoute": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::Route"
+   ]
+  },
+  "ec2:ReplaceRouteTableAssociation": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::SubnetRouteTableAssociation"
+   ]
+  },
+  "ec2:RevokeSecurityGroupEgress": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::SecurityGroup",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::SecurityGroupEgress",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::EC2::SecurityGroup",
+    "platform/buildhost/buildhost.yaml AWS::EC2::SecurityGroup",
+    "platform/network/network.yaml AWS::EC2::SecurityGroup"
+   ]
+  },
+  "ec2:RevokeSecurityGroupIngress": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::SecurityGroup",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::SecurityGroupIngress",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::EC2::SecurityGroup",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::EC2::SecurityGroupIngress",
+    "platform/buildhost/buildhost.yaml AWS::EC2::SecurityGroup",
+    "platform/network/network.yaml AWS::EC2::SecurityGroup"
+   ]
+  },
+  "ec2:RunInstances": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:StartInstances": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.py",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:StopInstances": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.py",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:TerminateInstances": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:UnassignPrivateNatGatewayAddress": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/network/network.yaml AWS::EC2::NatGateway"
+   ]
+  },
+  "ec2:UnmonitorInstances": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ec2:UpdateSecurityGroupRuleDescriptionsEgress": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::SecurityGroup",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::SecurityGroupEgress",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::EC2::SecurityGroup",
+    "platform/buildhost/buildhost.yaml AWS::EC2::SecurityGroup",
+    "platform/network/network.yaml AWS::EC2::SecurityGroup"
+   ]
+  },
+  "ec2:UpdateSecurityGroupRuleDescriptionsIngress": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::SecurityGroup",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::SecurityGroupIngress",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::EC2::SecurityGroup",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::EC2::SecurityGroupIngress",
+    "platform/buildhost/buildhost.yaml AWS::EC2::SecurityGroup",
+    "platform/network/network.yaml AWS::EC2::SecurityGroup"
+   ]
+  },
+  "ecs:DeleteService": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "ecs:DeregisterTaskDefinition": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "ecs:DescribeServices": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/steps.py"
+   ]
+  },
+  "ecs:ListServices": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "ecs:ListTaskDefinitionFamilies": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "ecs:ListTaskDefinitions": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "ecs:UpdateService": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "elasticloadbalancing:AddTags": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::Listener",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::LoadBalancer",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::TargetGroup"
+   ]
+  },
+  "elasticloadbalancing:CreateListener": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::Listener"
+   ]
+  },
+  "elasticloadbalancing:CreateLoadBalancer": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::LoadBalancer"
+   ]
+  },
+  "elasticloadbalancing:CreateTargetGroup": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::TargetGroup"
+   ]
+  },
+  "elasticloadbalancing:DeleteListener": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::Listener"
+   ]
+  },
+  "elasticloadbalancing:DeleteLoadBalancer": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::LoadBalancer"
+   ]
+  },
+  "elasticloadbalancing:DeleteTargetGroup": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::TargetGroup"
+   ]
+  },
+  "elasticloadbalancing:DeregisterTargets": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::TargetGroup"
+   ]
+  },
+  "elasticloadbalancing:DescribeCapacityReservation": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::LoadBalancer"
+   ]
+  },
+  "elasticloadbalancing:DescribeListenerAttributes": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::Listener"
+   ]
+  },
+  "elasticloadbalancing:DescribeListeners": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::Listener"
+   ]
+  },
+  "elasticloadbalancing:DescribeLoadBalancerAttributes": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::LoadBalancer"
+   ]
+  },
+  "elasticloadbalancing:DescribeLoadBalancers": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::LoadBalancer"
+   ]
+  },
+  "elasticloadbalancing:DescribeTags": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::Listener",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::LoadBalancer",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::TargetGroup"
+   ]
+  },
+  "elasticloadbalancing:DescribeTargetGroupAttributes": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::TargetGroup"
+   ]
+  },
+  "elasticloadbalancing:DescribeTargetGroups": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::TargetGroup"
+   ]
+  },
+  "elasticloadbalancing:DescribeTargetHealth": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::TargetGroup",
+    "launchpad/scripts/deploy_cn.py"
+   ]
+  },
+  "elasticloadbalancing:ModifyCapacityReservation": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::LoadBalancer"
+   ]
+  },
+  "elasticloadbalancing:ModifyIpPools": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::LoadBalancer"
+   ]
+  },
+  "elasticloadbalancing:ModifyListener": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::Listener"
+   ]
+  },
+  "elasticloadbalancing:ModifyListenerAttributes": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::Listener"
+   ]
+  },
+  "elasticloadbalancing:ModifyLoadBalancerAttributes": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::LoadBalancer"
+   ]
+  },
+  "elasticloadbalancing:ModifyTargetGroup": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::TargetGroup"
+   ]
+  },
+  "elasticloadbalancing:ModifyTargetGroupAttributes": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::TargetGroup"
+   ]
+  },
+  "elasticloadbalancing:RegisterTargets": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::TargetGroup"
+   ]
+  },
+  "elasticloadbalancing:RemoveTags": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::Listener",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::LoadBalancer",
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::TargetGroup"
+   ]
+  },
+  "elasticloadbalancing:SetIpAddressType": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::LoadBalancer"
+   ]
+  },
+  "elasticloadbalancing:SetSecurityGroups": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::LoadBalancer"
+   ]
+  },
+  "elasticloadbalancing:SetSubnets": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-console-nlb.yaml AWS::ElasticLoadBalancingV2::LoadBalancer"
+   ]
+  },
+  "es:DeleteDomain": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/lib/kept_resources.py"
+   ]
+  },
+  "es:DescribeDomain": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/lib/retained_resources.py"
+   ]
+  },
+  "events:DeleteRule": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "events:ListRules": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "events:ListTargetsByRule": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "events:RemoveTargets": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "glue:DeleteCatalog": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "glue:DeleteConnection": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "glue:GetCatalogs": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "glue:GetConnection": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "glue:GetConnections": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "iam:AddRoleToInstanceProfile": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::InstanceProfile",
+    "platform/buildhost/buildhost.yaml AWS::IAM::InstanceProfile"
+   ]
+  },
+  "iam:AttachRolePolicy": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::ManagedPolicy",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::Role",
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::IAM::ManagedPolicy",
+    "platform/buildhost/buildhost.yaml AWS::IAM::Role"
+   ]
+  },
+  "iam:CreateInstanceProfile": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::InstanceProfile",
+    "platform/buildhost/buildhost.yaml AWS::IAM::InstanceProfile"
+   ]
+  },
+  "iam:CreatePolicy": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::ManagedPolicy",
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::IAM::ManagedPolicy"
+   ]
+  },
+  "iam:CreatePolicyVersion": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::ManagedPolicy",
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::IAM::ManagedPolicy"
+   ]
+  },
+  "iam:CreateRole": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::Role",
+    "platform/buildhost/buildhost.yaml AWS::IAM::Role"
+   ]
+  },
+  "iam:CreateServiceLinkedRole": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "docs/deployment-guide/install.md"
+   ]
+  },
+  "iam:DeleteInstanceProfile": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::InstanceProfile",
+    "platform/buildhost/buildhost.yaml AWS::IAM::InstanceProfile"
+   ]
+  },
+  "iam:DeletePolicy": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "docs/deployment-guide/uninstall.md",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::ManagedPolicy",
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::IAM::ManagedPolicy"
+   ]
+  },
+  "iam:DeletePolicyVersion": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::ManagedPolicy",
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::IAM::ManagedPolicy"
+   ]
+  },
+  "iam:DeleteRole": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::Role",
+    "launchpad/scripts/teardown.py",
+    "platform/buildhost/buildhost.yaml AWS::IAM::Role"
+   ]
+  },
+  "iam:DeleteRolePermissionsBoundary": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::Role",
+    "platform/buildhost/buildhost.yaml AWS::IAM::Role"
+   ]
+  },
+  "iam:DeleteRolePolicy": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::Policy",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::Role",
+    "launchpad/scripts/host_stack_update.py",
+    "launchpad/scripts/teardown.py",
+    "platform/buildhost/buildhost.yaml AWS::IAM::Role"
+   ]
+  },
+  "iam:DetachRolePolicy": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::ManagedPolicy",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::Role",
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::IAM::ManagedPolicy",
+    "launchpad/scripts/teardown.py",
+    "platform/buildhost/buildhost.yaml AWS::IAM::Role"
+   ]
+  },
+  "iam:GetGroupPolicy": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::Policy"
+   ]
+  },
+  "iam:GetInstanceProfile": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "integration/acceptance/lpcoa_acceptance/items_more.py",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::InstanceProfile",
+    "platform/buildhost/buildhost.yaml AWS::IAM::InstanceProfile"
+   ]
+  },
+  "iam:GetPolicy": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::ManagedPolicy",
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::IAM::ManagedPolicy"
+   ]
+  },
+  "iam:GetPolicyVersion": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::ManagedPolicy",
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::IAM::ManagedPolicy"
+   ]
+  },
+  "iam:GetRole": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/steps.py",
+    "integration/scripts/coa_wiring/steps.py",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::Role",
+    "platform/buildhost/buildhost.yaml AWS::IAM::Role"
+   ]
+  },
+  "iam:GetRolePolicy": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::Policy",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::Role",
+    "launchpad/scripts/host_stack_update.py",
+    "platform/buildhost/buildhost.yaml AWS::IAM::Role"
+   ]
+  },
+  "iam:GetUserPolicy": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::Policy"
+   ]
+  },
+  "iam:ListAttachedRolePolicies": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "integration/acceptance/lpcoa_acceptance/items_more.py",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::Role",
+    "launchpad/scripts/teardown.py",
+    "platform/buildhost/buildhost.py",
+    "platform/buildhost/buildhost.yaml AWS::IAM::Role"
+   ]
+  },
+  "iam:ListEntitiesForPolicy": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::ManagedPolicy",
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::IAM::ManagedPolicy"
+   ]
+  },
+  "iam:ListInstanceProfiles": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::InstanceProfile",
+    "platform/buildhost/buildhost.yaml AWS::IAM::InstanceProfile"
+   ]
+  },
+  "iam:ListPolicies": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::ManagedPolicy",
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::IAM::ManagedPolicy"
+   ]
+  },
+  "iam:ListPolicyVersions": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::ManagedPolicy",
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::IAM::ManagedPolicy"
+   ]
+  },
+  "iam:ListRolePolicies": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::Role",
+    "launchpad/scripts/teardown.py",
+    "platform/buildhost/buildhost.yaml AWS::IAM::Role"
+   ]
+  },
+  "iam:ListRoleTags": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "launchpad/scripts/teardown.py"
+   ]
+  },
+  "iam:ListRoles": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::Role",
+    "launchpad/scripts/teardown.py",
+    "platform/buildhost/buildhost.yaml AWS::IAM::Role"
+   ]
+  },
+  "iam:PassRole": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::InstanceProfile",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::IAM::InstanceProfile",
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "iam:PutRolePermissionsBoundary": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::Role",
+    "platform/buildhost/buildhost.yaml AWS::IAM::Role"
+   ]
+  },
+  "iam:PutRolePolicy": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::Policy",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::Role",
+    "launchpad/scripts/host_stack_update.py",
+    "platform/buildhost/buildhost.yaml AWS::IAM::Role"
+   ]
+  },
+  "iam:RemoveRoleFromInstanceProfile": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::InstanceProfile",
+    "platform/buildhost/buildhost.yaml AWS::IAM::InstanceProfile"
+   ]
+  },
+  "iam:TagRole": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::Role",
+    "platform/buildhost/buildhost.yaml AWS::IAM::Role"
+   ]
+  },
+  "iam:UntagRole": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::Role",
+    "platform/buildhost/buildhost.yaml AWS::IAM::Role"
+   ]
+  },
+  "iam:UpdateAssumeRolePolicy": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::Role",
+    "platform/buildhost/buildhost.yaml AWS::IAM::Role"
+   ]
+  },
+  "iam:UpdateRole": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::Role",
+    "platform/buildhost/buildhost.yaml AWS::IAM::Role"
+   ]
+  },
+  "iam:UpdateRoleDescription": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::IAM::Role",
+    "platform/buildhost/buildhost.yaml AWS::IAM::Role"
+   ]
+  },
+  "kms:CreateAlias": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::KMS::Alias"
+   ]
+  },
+  "kms:CreateGrant": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::EC2::Volume"
+   ]
+  },
+  "kms:CreateKey": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::KMS::Key"
+   ]
+  },
+  "kms:DeleteAlias": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::KMS::Alias"
+   ]
+  },
+  "kms:DescribeKey": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::KMS::Key",
+    "launchpad/scripts/teardown.py"
+   ]
+  },
+  "kms:DisableKey": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::KMS::Key"
+   ]
+  },
+  "kms:DisableKeyRotation": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::KMS::Key"
+   ]
+  },
+  "kms:EnableKey": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::KMS::Key"
+   ]
+  },
+  "kms:EnableKeyRotation": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::KMS::Key"
+   ]
+  },
+  "kms:GenerateDataKeyWithoutPlaintext": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::EC2::Volume"
+   ]
+  },
+  "kms:GetKeyPolicy": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::KMS::Key"
+   ]
+  },
+  "kms:GetKeyRotationStatus": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::KMS::Key"
+   ]
+  },
+  "kms:ListAliases": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::KMS::Alias"
+   ]
+  },
+  "kms:ListKeys": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::KMS::Key"
+   ]
+  },
+  "kms:ListResourceTags": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::KMS::Key"
+   ]
+  },
+  "kms:PutKeyPolicy": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::KMS::Key"
+   ]
+  },
+  "kms:ReEncryptFrom": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::EC2::Volume"
+   ]
+  },
+  "kms:ReEncryptTo": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-host-state.yaml AWS::EC2::Volume"
+   ]
+  },
+  "kms:ScheduleKeyDeletion": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "docs/deployment-guide/uninstall.md",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::KMS::Key",
+    "launchpad/scripts/teardown.py"
+   ]
+  },
+  "kms:TagResource": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::KMS::Key"
+   ]
+  },
+  "kms:UntagResource": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::KMS::Key"
+   ]
+  },
+  "kms:UpdateAlias": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::KMS::Alias"
+   ]
+  },
+  "kms:UpdateKeyDescription": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::KMS::Key"
+   ]
+  },
+  "lakeformation:DeregisterResource": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "lakeformation:GetDataLakeSettings": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/snapshot.py"
+   ]
+  },
+  "lakeformation:GrantPermissions": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "lakeformation:ListResources": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "lakeformation:RevokePermissions": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "lambda:DeleteFunction": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "launchpad/scripts/teardown.py"
+   ]
+  },
+  "lambda:GetAccountSettings": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "docs/deployment-guide/install.md"
+   ]
+  },
+  "lambda:GetFunction": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "launchpad/scripts/teardown.py"
+   ]
+  },
+  "lambda:InvokeFunction": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "docs/deployment-guide/faq.md",
+    "docs/deployment-guide/uninstall.md",
+    "integration/acceptance/lpcoa_acceptance/aws.py",
+    "integration/deploy/lpcoa_deploy/up.py",
+    "integration/scripts/coa_wiring/coa.py"
+   ]
+  },
+  "lambda:ListFunctions": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "launchpad/scripts/teardown.py"
+   ]
+  },
+  "lambda:ListTags": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "launchpad/scripts/teardown.py"
+   ]
+  },
+  "logs:CreateLogGroup": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "integration/deploy/lpcoa_deploy/up.py"
+   ]
+  },
+  "logs:DeleteLogGroup": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "coa/scripts/lib/kept_resources.py",
+    "docs/deployment-guide/uninstall.md",
+    "launchpad/backend/app/deployer/teardown.py",
+    "launchpad/scripts/teardown.py"
+   ]
+  },
+  "logs:DeleteResourcePolicy": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "docs/deployment-guide/faq.md"
+   ]
+  },
+  "logs:DescribeLogGroups": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "coa/scripts/lib/retained_resources.py",
+    "docs/deployment-guide/uninstall.md",
+    "integration/acceptance/lpcoa_acceptance/items_more.py",
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/steps.py",
+    "launchpad/backend/app/deployer/teardown.py",
+    "launchpad/backend/app/services/policy_audit.py",
+    "launchpad/scripts/teardown.py"
+   ]
+  },
+  "logs:DescribeResourcePolicies": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "docs/deployment-guide/faq.md",
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/snapshot.py",
+    "integration/deploy/lpcoa_preflight/steps.py"
+   ]
+  },
+  "logs:FilterLogEvents": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "integration/scripts/coa_wiring/coa.py"
+   ]
+  },
+  "logs:ListTagsForResource": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "launchpad/scripts/teardown.py"
+   ]
+  },
+  "logs:PutRetentionPolicy": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "integration/deploy/lpcoa_deploy/up.py"
+   ]
+  },
+  "ram:ListResources": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "rds:DeleteDBCluster": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/lib/kept_resources.py"
+   ]
+  },
+  "rds:DeleteDBInstance": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/lib/kept_resources.py"
+   ]
+  },
+  "rds:DeleteDBSubnetGroup": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/lib/kept_resources.py"
+   ]
+  },
+  "rds:DescribeDBClusters": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "coa/scripts/cn_data_protection.py",
+    "coa/scripts/lib/retained_resources.py",
+    "integration/acceptance/lpcoa_acceptance/backups.py",
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/steps.py"
+   ]
+  },
+  "rds:DescribeDBInstances": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "coa/scripts/cn_data_protection.py",
+    "coa/scripts/lib/retained_resources.py",
+    "integration/acceptance/lpcoa_acceptance/backups.py",
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/steps.py"
+   ]
+  },
+  "rds:DescribeDBSubnetGroups": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/lib/retained_resources.py"
+   ]
+  },
+  "rds:ModifyDBCluster": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "coa/scripts/cn_data_protection.py",
+    "coa/scripts/lib/kept_resources.py"
+   ]
+  },
+  "rds:ModifyDBInstance": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "coa/scripts/cn_data_protection.py",
+    "coa/scripts/lib/kept_resources.py"
+   ]
+  },
+  "route53:ChangeResourceRecordSets": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "随 servicediscovery:DeleteService（真实部署的 CloudTrail）",
+    "随 servicediscovery:DeregisterInstance（真实部署的 CloudTrail）"
+   ]
+  },
+  "route53:ListHostedZonesByVPC": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "docs/deployment-guide/uninstall.md",
+    "integration/deploy/lpcoa_deploy/down.py"
+   ]
+  },
+  "route53:ListResourceRecordSets": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "随 servicediscovery:DeleteService（真实部署的 CloudTrail）",
+    "随 servicediscovery:DeregisterInstance（真实部署的 CloudTrail）"
+   ]
+  },
+  "s3:AbortMultipartUpload": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "integration/deploy/lpcoa_deploy/up.py",
+    "integration/deploy/lpcoa_deploy/upgrade.py",
+    "platform/buildhost/buildhost.py"
+   ]
+  },
+  "s3:CreateBucket": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "integration/deploy/lpcoa_deploy/up.py",
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:DeleteBucket": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "coa/scripts/lib/kept_resources.py",
+    "docs/deployment-guide/uninstall.md",
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:DeleteBucketPolicy": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::BucketPolicy"
+   ]
+  },
+  "s3:DeleteBucketWebsite": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:DeleteObject": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "coa/scripts/lib/kept_resources.py",
+    "docs/deployment-guide/uninstall.md",
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:DeleteObjectVersion": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "docs/deployment-guide/uninstall.md"
+   ]
+  },
+  "s3:GetAccelerateConfiguration": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:GetAnalyticsConfiguration": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:GetBucketAbac": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:GetBucketAcl": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:GetBucketCORS": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:GetBucketDefaultStorageClass": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:GetBucketLocation": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/steps.py"
+   ]
+  },
+  "s3:GetBucketLogging": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:GetBucketMetadataTableConfiguration": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:GetBucketNotification": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:GetBucketObjectLockConfiguration": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:GetBucketOwnershipControls": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:GetBucketPolicy": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::BucketPolicy"
+   ]
+  },
+  "s3:GetBucketPublicAccessBlock": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:GetBucketTagging": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:GetBucketVersioning": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:GetBucketWebsite": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:GetEncryptionConfiguration": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:GetIntelligentTieringConfiguration": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:GetInventoryConfiguration": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:GetLifecycleConfiguration": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:GetMetricsConfiguration": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:GetObject": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "integration/deploy/lpcoa_deploy/up.py",
+    "integration/deploy/lpcoa_deploy/upgrade.py",
+    "launchpad/scripts/deploy_cn.py",
+    "platform/buildhost/buildhost.py"
+   ]
+  },
+  "s3:GetReplicationConfiguration": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:ListAllMyBuckets": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket",
+    "platform/buildhost/buildhost.yaml AWS::S3::BucketPolicy"
+   ]
+  },
+  "s3:ListBucket": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "coa/scripts/lib/kept_resources.py",
+    "coa/scripts/lib/retained_resources.py",
+    "integration/deploy/lpcoa_deploy/up.py",
+    "integration/deploy/lpcoa_deploy/upgrade.py",
+    "launchpad/scripts/deploy_cn.py",
+    "platform/buildhost/buildhost.py",
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:ListBucketVersions": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "docs/deployment-guide/uninstall.md"
+   ]
+  },
+  "s3:ListTagsForResource": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:PutAccelerateConfiguration": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:PutAnalyticsConfiguration": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:PutBucketAbac": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:PutBucketAcl": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:PutBucketCORS": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:PutBucketLogging": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:PutBucketNotification": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:PutBucketObjectLockConfiguration": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:PutBucketOwnershipControls": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:PutBucketPolicy": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::BucketPolicy"
+   ]
+  },
+  "s3:PutBucketPublicAccessBlock": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "integration/deploy/lpcoa_deploy/up.py",
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:PutBucketTagging": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:PutBucketVersioning": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:PutBucketWebsite": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:PutEncryptionConfiguration": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:PutIntelligentTieringConfiguration": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:PutInventoryConfiguration": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:PutLifecycleConfiguration": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:PutMetricsConfiguration": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:PutObject": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "integration/deploy/lpcoa_deploy/up.py",
+    "integration/deploy/lpcoa_deploy/upgrade.py",
+    "launchpad/scripts/deploy_cn.py",
+    "launchpad/scripts/host_stack_update.py",
+    "platform/buildhost/buildhost.py"
+   ]
+  },
+  "s3:PutObjectAcl": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:PutReplicationConfiguration": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:TagResource": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3:UntagResource": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3tables:GetTable": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "s3tables:GetTableMetadataLocation": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "platform/buildhost/buildhost.yaml AWS::S3::Bucket"
+   ]
+  },
+  "secretsmanager:CreateSecret": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "docs/deployment-guide/install.md"
+   ]
+  },
+  "secretsmanager:DeleteSecret": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "coa/scripts/lib/kept_resources.py",
+    "docs/deployment-guide/uninstall.md",
+    "随 bedrock-agentcore:DeleteApiKeyCredentialProvider（AWS::BedrockAgentCore::ApiKeyCredentialProvider 的删除阶段）",
+    "随 bedrock-agentcore:DeleteOauth2CredentialProvider（AWS::BedrockAgentCore::OAuth2CredentialProvider 的删除阶段）"
+   ]
+  },
+  "secretsmanager:DescribeSecret": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "coa/scripts/lib/retained_resources.py",
+    "integration/deploy/lpcoa_deploy/up.py",
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/steps.py",
+    "launchpad/scripts/deploy_cn.py"
+   ]
+  },
+  "secretsmanager:GetSecretValue": {
+   "tasks": [
+    "acceptance"
+   ],
+   "from": [
+    "integration/acceptance/lpcoa_acceptance/aws.py"
+   ]
+  },
+  "secretsmanager:ListSecrets": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "secretsmanager:PutSecretValue": {
+   "tasks": [
+    "up"
+   ],
+   "from": [
+    "docs/deployment-guide/faq.md"
+   ]
+  },
+  "servicediscovery:DeleteService": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "servicediscovery:DeregisterInstance": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "servicediscovery:GetService": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "servicediscovery:ListInstances": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "servicediscovery:ListNamespaces": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "servicediscovery:ListServices": {
+   "tasks": [
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "servicequotas:GetServiceQuota": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "integration/deploy/lpcoa_deploy/up.py",
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/steps.py",
+    "platform/addresses/addresses.py"
+   ]
+  },
+  "ssm:AddTagsToResource": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::SSM::Parameter"
+   ]
+  },
+  "ssm:DeleteParameter": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "docs/deployment-guide/uninstall.md",
+    "integration/deploy/lpcoa_deploy/store.py",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::SSM::Parameter",
+    "launchpad/scripts/teardown.py"
+   ]
+  },
+  "ssm:DescribeAssociation": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ssm:DescribeInstanceInformation": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/steps.py",
+    "platform/buildhost/buildhost.py"
+   ]
+  },
+  "ssm:DescribeParameters": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "integration/acceptance/lpcoa_acceptance/aws.py",
+    "integration/deploy/lpcoa_deploy/up.py",
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/snapshot.py",
+    "integration/deploy/lpcoa_preflight/steps.py",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::SSM::Parameter",
+    "launchpad/scripts/deploy_cn.py",
+    "launchpad/scripts/teardown.py"
+   ]
+  },
+  "ssm:GetCommandInvocation": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "integration/deploy/lpcoa_deploy/remote.py",
+    "launchpad/scripts/deploy_cn.py"
+   ]
+  },
+  "ssm:GetParameter": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "coa/scripts/cn_deploy_config.py",
+    "coa/scripts/cn_service_runtime_policy.py",
+    "coa/scripts/destroy.sh",
+    "docs/deployment-guide/faq.md",
+    "docs/deployment-guide/uninstall.md",
+    "integration/acceptance/lpcoa_acceptance/aws.py",
+    "integration/deploy/lpcoa_deploy/up.py",
+    "integration/deploy/lpcoa_deploy/upgrade.py",
+    "integration/scripts/coa_wiring/steps.py",
+    "launchpad/scripts/deploy_cn.py",
+    "launchpad/scripts/deploy_cn_host_state.py"
+   ]
+  },
+  "ssm:GetParameters": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::SSM::Parameter"
+   ]
+  },
+  "ssm:GetParametersByPath": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "coa/scripts/destroy.sh",
+    "integration/deploy/lpcoa_deploy/store.py"
+   ]
+  },
+  "ssm:ListAssociations": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
+    "platform/buildhost/buildhost.yaml AWS::EC2::Instance"
+   ]
+  },
+  "ssm:ListTagsForResource": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::SSM::Parameter",
+    "launchpad/scripts/teardown.py"
+   ]
+  },
+  "ssm:PutParameter": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "coa/scripts/cn_deploy_config.py",
+    "docs/deployment-guide/install.md",
+    "integration/deploy/lpcoa_deploy/store.py",
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::SSM::Parameter"
+   ]
+  },
+  "ssm:RemoveTagsFromResource": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::SSM::Parameter"
+   ]
+  },
+  "ssm:SendCommand": {
+   "tasks": [
+    "up",
+    "upgrade"
+   ],
+   "from": [
+    "integration/deploy/lpcoa_deploy/remote.py",
+    "launchpad/scripts/deploy_cn.py",
+    "launchpad/scripts/host_interceptor_network.py"
+   ]
+  },
+  "ssm:StartSession": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "docs/deployment-guide/faq.md",
+    "docs/deployment-guide/uninstall.md"
+   ]
+  },
+  "sts:AssumeRole": {
+   "tasks": [
+    "up",
+    "down"
+   ],
+   "from": [
+    "coa/scripts/cn_service_runtime_policy.py",
+    "coa/scripts/destroy.sh"
+   ]
+  },
+  "sts:GetCallerIdentity": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down",
+    "acceptance"
+   ],
+   "from": [
+    "coa/scripts/cn_service_runtime_policy.py",
+    "coa/scripts/destroy.sh",
+    "coa/scripts/lib/retained_resources.py",
+    "docs/deployment-guide/faq.md",
+    "docs/deployment-guide/install.md",
+    "integration/deploy/lpcoa_deploy/up.py",
+    "integration/deploy/lpcoa_deploy/upgrade.py",
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/cli.py",
+    "integration/scripts/coa_wiring/steps.py",
+    "launchpad/scripts/deploy_cn.py",
+    "launchpad/scripts/host_interceptor_network.py",
+    "launchpad/scripts/host_stack_update.py",
+    "platform/addresses/addresses.py",
+    "platform/buildhost/buildhost.py",
+    "platform/network/network.py"
+   ]
+  }
+ },
+ "excluded": {
+  "iam:AttachGroupPolicy": "模板里的策略只挂在角色上，没有用户和用户组",
+  "iam:AttachUserPolicy": "模板里的策略只挂在角色上，没有用户和用户组",
+  "iam:DeleteGroupPolicy": "模板里的策略只挂在角色上，没有用户和用户组",
+  "iam:DeleteUserPolicy": "模板里的策略只挂在角色上，没有用户和用户组",
+  "iam:DetachGroupPolicy": "模板里的策略只挂在角色上，没有用户和用户组",
+  "iam:DetachUserPolicy": "模板里的策略只挂在角色上，没有用户和用户组",
+  "iam:PutGroupPolicy": "模板里的策略只挂在角色上，没有用户和用户组",
+  "iam:PutUserPolicy": "模板里的策略只挂在角色上，没有用户和用户组",
+  "s3:CreateBucketMetadataTableConfiguration": "模板里的桶没有元数据表",
+  "s3:DeleteBucketAnalyticsConfiguration": "资源类型定义里写的是接口名，不是 IAM 动作",
+  "s3:DeleteBucketCors": "资源类型定义里写的是接口名，不是 IAM 动作",
+  "s3:DeleteBucketEncryption": "资源类型定义里写的是接口名，不是 IAM 动作",
+  "s3:DeleteBucketLifecycle": "资源类型定义里写的是接口名，不是 IAM 动作",
+  "s3:DeleteBucketMetadataTableConfiguration": "模板里的桶没有元数据表",
+  "s3:DeleteBucketMetricsConfiguration": "资源类型定义里写的是接口名，不是 IAM 动作",
+  "s3:DeleteBucketReplication": "资源类型定义里写的是接口名，不是 IAM 动作",
+  "s3:PutBucketDefaultStorageClass": "IAM 的策略校验说中国区没有这个动作，模板也用不到",
+  "s3:PutBucketReplication": "资源类型定义里写的是接口名，不是 IAM 动作",
+  "s3:PutObjectLockConfiguration": "资源类型定义里写的是接口名，不是 IAM 动作",
+  "s3:UpdateBucketMetadataAnnotationTableConfiguration": "模板里的桶没有元数据表",
+  "s3:UpdateBucketMetadataInventoryTableConfiguration": "模板里的桶没有元数据表",
+  "s3:UpdateBucketMetadataJournalTableConfiguration": "模板里的桶没有元数据表",
+  "s3tables:CreateNamespace": "模板里的桶没有元数据表",
+  "s3tables:CreateTable": "模板里的桶没有元数据表",
+  "s3tables:CreateTableBucket": "模板里的桶没有元数据表",
+  "s3tables:PutTableBucketPolicy": "模板里的桶没有元数据表",
+  "s3tables:PutTableEncryption": "模板里的桶没有元数据表",
+  "s3tables:PutTablePolicy": "模板里的桶没有元数据表",
+  "s3tables:UpdateTableMetadataLocation": "模板里的桶没有元数据表",
+  "ssm:CreateAssociation": "模板里的实例没有 SSM 关联",
+  "ssm:DeleteAssociation": "模板里的实例没有 SSM 关联",
+  "vpc-lattice:CreateServiceNetworkVpcEndpointAssociation": "模板里的 VPC 端点不接服务网络、不跨区域",
+  "vpc-lattice:DescribeServiceNetworkVpcEndpointAssociation": "资源类型定义里写的是接口名，不是 IAM 动作",
+  "vpce:AllowMultiRegion": "模板里的 VPC 端点不接服务网络、不跨区域"
+ }
+}

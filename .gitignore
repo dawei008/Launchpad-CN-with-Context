@@ -1,0 +1,17 @@
+node_modules/
+.venv/
+__pycache__/
+.coverage
+.worktrees/
+*.log
+
+# scratch directory; nothing here is committed
+.work/
+
+# 门禁在 coa/ 下留下的缓存目录，有几处不在 COA 自己的忽略规则里
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+
+# 顶层门禁（make verify）的结果汇总和日志
+.gates/

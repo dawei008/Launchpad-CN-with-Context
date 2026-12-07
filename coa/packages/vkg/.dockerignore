@@ -1,0 +1,13 @@
+# Build context filter for the VKG image (context: this directory).
+# Ignore everything, then admit only what the Dockerfile copies. The tests, the
+# README and what a test run writes here (.coverage, coverage.xml, junit.xml,
+# caches) are no part of the image, and so no part of its asset hash.
+# CDK adds the Dockerfile it builds from by itself.
+*
+!requirements.txt
+!ontop-lib-overrides.sh
+!ontop-lib-overrides.txt
+!entrypoint.sh
+!load-schema.sh
+!translate-server.py
+!sql_parse_limits.py

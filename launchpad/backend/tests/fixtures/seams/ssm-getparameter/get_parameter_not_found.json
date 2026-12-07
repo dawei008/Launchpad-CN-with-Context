@@ -1,0 +1,30 @@
+{
+ "seam": "ssm-getparameter",
+ "case": "get_parameter_not_found",
+ "captured_at": "2026-10-19T09:10:15Z",
+ "notes": "",
+ "response_or_error": {
+  "exception": "botocore.exceptions.ClientError",
+  "Error": {
+   "Message": "",
+   "Code": "ParameterNotFound"
+  },
+  "ResponseMetadata": {
+   "RequestId": "00000000-0000-4000-a000-00000000006d",
+   "HTTPStatusCode": 400,
+   "HTTPHeaders": {
+    "server": "Server",
+    "date": "Mon, 19 Oct 2026 09:10:15 GMT",
+    "content-type": "application/x-amz-json-1.1",
+    "content-length": "30",
+    "connection": "keep-alive",
+    "x-amzn-requestid": "00000000-0000-4000-a000-00000000006d"
+   }
+  },
+  "extra_top_level_keys": [],
+  "str": "An error occurred (ParameterNotFound) when calling the GetParameter operation: "
+ },
+ "status": 400,
+ "elapsed_s": 0.056,
+ "source": "a console host, its instance role (boto3 1.43.109)"
+}

@@ -1,0 +1,269 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AnyEc2",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DeleteNetworkInterface"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "AnyEcs",
+      "Effect": "Allow",
+      "Action": [
+        "ecs:DeregisterTaskDefinition"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "AnyEs",
+      "Effect": "Allow",
+      "Action": [
+        "es:DeleteDomain"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "AnyGlue",
+      "Effect": "Allow",
+      "Action": [
+        "glue:DeleteCatalog",
+        "glue:DeleteConnection"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "AnyLakeformation",
+      "Effect": "Allow",
+      "Action": [
+        "lakeformation:DeregisterResource",
+        "lakeformation:GrantPermissions",
+        "lakeformation:RevokePermissions"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "AnyRoute53",
+      "Effect": "Allow",
+      "Action": [
+        "route53:ChangeResourceRecordSets"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "AnyServicediscovery",
+      "Effect": "Allow",
+      "Action": [
+        "servicediscovery:DeleteService",
+        "servicediscovery:DeregisterInstance"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "Athena",
+      "Effect": "Allow",
+      "Action": [
+        "athena:DeleteWorkGroup"
+      ],
+      "Resource": [
+        "arn:aws-cn:athena:cn-northwest-1:*:workgroup/COA_PREFIX-ENV_NAME-*"
+      ]
+    },
+    {
+      "Sid": "BedrockAgentcore",
+      "Effect": "Allow",
+      "Action": [
+        "bedrock-agentcore:DeleteAgentRuntime",
+        "bedrock-agentcore:DeleteAgentRuntimeEndpoint",
+        "bedrock-agentcore:DeleteApiKeyCredentialProvider",
+        "bedrock-agentcore:DeleteGateway",
+        "bedrock-agentcore:DeleteOauth2CredentialProvider",
+        "bedrock-agentcore:DeleteWorkloadIdentity"
+      ],
+      "Resource": [
+        "arn:aws-cn:bedrock-agentcore:cn-northwest-1:*:gateway/launchpad-gw-ENV_NAME-*",
+        "arn:aws-cn:bedrock-agentcore:cn-northwest-1:*:runtime/COA_PREFIX_ENV_NAME_*",
+        "arn:aws-cn:bedrock-agentcore:cn-northwest-1:*:runtime/launchpad_*",
+        "arn:aws-cn:bedrock-agentcore:cn-northwest-1:*:token-vault/*",
+        "arn:aws-cn:bedrock-agentcore:cn-northwest-1:*:workload-identity-directory/*"
+      ]
+    },
+    {
+      "Sid": "Cloudformation",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:DeleteStack"
+      ],
+      "Resource": [
+        "arn:aws-cn:cloudformation:cn-northwest-1:*:stack/lpcoa-ENV_NAME-*/*",
+        "arn:aws-cn:cloudformation:cn-northwest-1:*:stack/launchpad-*-ENV_NAME/*",
+        "arn:aws-cn:cloudformation:cn-northwest-1:*:stack/COA_PREFIX-ENV_NAME-*/*"
+      ]
+    },
+    {
+      "Sid": "Dynamodb",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:DeleteTable"
+      ],
+      "Resource": [
+        "arn:aws-cn:dynamodb:cn-northwest-1:*:table/COA_PREFIX-ENV_NAME-*"
+      ]
+    },
+    {
+      "Sid": "Ecs",
+      "Effect": "Allow",
+      "Action": [
+        "ecs:DeleteService",
+        "ecs:UpdateService"
+      ],
+      "Resource": [
+        "arn:aws-cn:ecs:cn-northwest-1:*:service/COA_PREFIX-ENV_NAME-*/*"
+      ]
+    },
+    {
+      "Sid": "Events",
+      "Effect": "Allow",
+      "Action": [
+        "events:DeleteRule",
+        "events:RemoveTargets"
+      ],
+      "Resource": [
+        "arn:aws-cn:events:cn-northwest-1:*:rule/COA_PREFIX-ENV_NAME-glue-rescan-*"
+      ]
+    },
+    {
+      "Sid": "IamWider",
+      "Effect": "Allow",
+      "Action": [
+        "iam:DeleteRole",
+        "iam:DeleteRolePolicy",
+        "iam:DetachRolePolicy"
+      ],
+      "Resource": [
+        "arn:aws-cn:iam::*:role/launchpad-agent-*",
+        "arn:aws-cn:iam::*:role/launchpad-evalfn-*"
+      ]
+    },
+    {
+      "Sid": "Lambda",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:DeleteFunction",
+        "lambda:GetFunction"
+      ],
+      "Resource": [
+        "arn:aws-cn:lambda:cn-northwest-1:*:function:COA_PREFIX-ENV_NAME-*",
+        "arn:aws-cn:lambda:cn-northwest-1:*:function:launchpad-*"
+      ]
+    },
+    {
+      "Sid": "Logs",
+      "Effect": "Allow",
+      "Action": [
+        "logs:DeleteLogGroup"
+      ],
+      "Resource": [
+        "arn:aws-cn:logs:cn-northwest-1:*:log-group:/aws/bedrock-agentcore/runtimes/COA_PREFIX_ENV_NAME_*",
+        "arn:aws-cn:logs:cn-northwest-1:*:log-group:/aws/lambda/COA_PREFIX-ENV_NAME-*",
+        "arn:aws-cn:logs:cn-northwest-1:*:log-group:/aws/lambda/launchpad-*",
+        "arn:aws-cn:logs:cn-northwest-1:*:log-group:/launchpad/*",
+        "arn:aws-cn:logs:cn-northwest-1:*:log-group:/aws/bedrock-agentcore/runtimes/launchpad_*",
+        "arn:aws-cn:logs:cn-northwest-1:*:log-group:/ecs/COA_PREFIX-ENV_NAME-*",
+        "arn:aws-cn:logs:cn-northwest-1:*:log-group:/aws/ecs/containerinsights/COA_PREFIX-ENV_NAME-*",
+        "arn:aws-cn:logs:cn-northwest-1:*:log-group:/aws/events/COA_PREFIX-ENV_NAME-*",
+        "arn:aws-cn:logs:cn-northwest-1:*:log-group:COA_PREFIX-ENV_NAME-*"
+      ]
+    },
+    {
+      "Sid": "Rds",
+      "Effect": "Allow",
+      "Action": [
+        "rds:DeleteDBCluster",
+        "rds:DeleteDBInstance",
+        "rds:DeleteDBSubnetGroup"
+      ],
+      "Resource": [
+        "arn:aws-cn:rds:cn-northwest-1:*:db:COA_PREFIX-ENV_NAME-*",
+        "arn:aws-cn:rds:cn-northwest-1:*:cluster:COA_PREFIX-ENV_NAME-*",
+        "arn:aws-cn:rds:cn-northwest-1:*:subgrp:COA_PREFIX-ENV_NAME-*"
+      ]
+    },
+    {
+      "Sid": "Read",
+      "Effect": "Allow",
+      "Action": [
+        "athena:ListTagsForResource",
+        "athena:ListWorkGroups",
+        "bedrock-agentcore:ListOauth2CredentialProviders",
+        "cloudformation:DescribeStackResources",
+        "ecs:ListServices",
+        "ecs:ListTaskDefinitionFamilies",
+        "ecs:ListTaskDefinitions",
+        "es:DescribeDomain",
+        "events:ListRules",
+        "events:ListTargetsByRule",
+        "glue:GetCatalogs",
+        "glue:GetConnection",
+        "glue:GetConnections",
+        "iam:ListRoleTags",
+        "lakeformation:ListResources",
+        "lambda:ListFunctions",
+        "lambda:ListTags",
+        "logs:ListTagsForResource",
+        "ram:ListResources",
+        "rds:DescribeDBSubnetGroups",
+        "route53:ListResourceRecordSets",
+        "secretsmanager:ListSecrets",
+        "servicediscovery:GetService",
+        "servicediscovery:ListInstances",
+        "servicediscovery:ListNamespaces",
+        "servicediscovery:ListServices"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "S3",
+      "Effect": "Allow",
+      "Action": [
+        "s3:DeleteObjectVersion",
+        "s3:ListBucketVersions"
+      ],
+      "Resource": [
+        "arn:aws-cn:s3:::lpcoa-ENV_NAME-*",
+        "arn:aws-cn:s3:::launchpad-artifacts-*-cn-northwest-1-ENV_NAME/*",
+        "arn:aws-cn:s3:::COA_PREFIX-ENV_NAME-*"
+      ]
+    },
+    {
+      "Sid": "S3Wider",
+      "Effect": "Allow",
+      "Action": [
+        "s3:DeleteBucket",
+        "s3:DeleteBucketPolicy",
+        "s3:DeleteObject",
+        "s3:ListBucket",
+        "s3:PutBucketTagging"
+      ],
+      "Resource": [
+        "arn:aws-cn:s3:::COA_PREFIX-ENV_NAME-*"
+      ]
+    },
+    {
+      "Sid": "Secretsmanager",
+      "Effect": "Allow",
+      "Action": [
+        "secretsmanager:DeleteSecret"
+      ],
+      "Resource": [
+        "arn:aws-cn:secretsmanager:cn-northwest-1:*:secret:COA_PREFIX-ENV_NAME-*",
+        "arn:aws-cn:secretsmanager:cn-northwest-1:*:secret:bedrock-agentcore-identity!default/apikey/launchpad-*-ENV_NAME-*",
+        "arn:aws-cn:secretsmanager:cn-northwest-1:*:secret:bedrock-agentcore-identity!default/apikey/lpconn-ENV_NAME-*",
+        "arn:aws-cn:secretsmanager:cn-northwest-1:*:secret:bedrock-agentcore-identity!default/oauth2/lpconn-ENV_NAME-*",
+        "arn:aws-cn:secretsmanager:cn-northwest-1:*:secret:bedrock-agentcore-identity!default/oauth2/launchpad-gw-m2m-ENV_NAME-*"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+"""总验收：预检的 post 检查、COA 的 12 项、Launchpad 与整合层的二十三项，一份总的 summary。用法见 integration/acceptance/README.md。"""
+
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+try:
+    from lpcoa_acceptance.total import main  # noqa: E402
+except (OSError, ValueError) as error:  # platform/guard 的名单读不了：不知道什么是冻结的，就不运行
+    print(f"lpcoa-round: 拒绝运行：冻结环境的名单或结果格式的来源读不了（{error}）", file=sys.stderr)
+    sys.exit(2)
+
+sys.exit(main())

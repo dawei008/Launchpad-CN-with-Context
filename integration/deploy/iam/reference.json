@@ -1,0 +1,4100 @@
+{
+ "sources": [
+  "https://schema.cloudformation.cn-northwest-1.amazonaws.com.cn/CloudformationSchema.zip",
+  "https://servicereference.us-east-1.amazonaws.com/v1/{service}/{service}.json"
+ ],
+ "handlers": {
+  "AWS::BedrockAgentCore::ApiKeyCredentialProvider": {
+   "create": [
+    "bedrock-agentcore:CreateApiKeyCredentialProvider",
+    "bedrock-agentcore:CreateTokenVault",
+    "bedrock-agentcore:GetApiKeyCredentialProvider",
+    "bedrock-agentcore:TagResource",
+    "secretsmanager:CreateSecret",
+    "secretsmanager:DescribeSecret",
+    "secretsmanager:GetSecretValue"
+   ],
+   "delete": [
+    "bedrock-agentcore:DeleteApiKeyCredentialProvider",
+    "bedrock-agentcore:GetApiKeyCredentialProvider",
+    "secretsmanager:DeleteSecret"
+   ],
+   "list": [
+    "bedrock-agentcore:ListApiKeyCredentialProviders"
+   ],
+   "read": [
+    "bedrock-agentcore:GetApiKeyCredentialProvider",
+    "bedrock-agentcore:ListTagsForResource"
+   ],
+   "update": [
+    "bedrock-agentcore:GetApiKeyCredentialProvider",
+    "bedrock-agentcore:ListTagsForResource",
+    "bedrock-agentcore:TagResource",
+    "bedrock-agentcore:UntagResource",
+    "bedrock-agentcore:UpdateApiKeyCredentialProvider",
+    "secretsmanager:DescribeSecret",
+    "secretsmanager:GetSecretValue",
+    "secretsmanager:PutSecretValue"
+   ]
+  },
+  "AWS::BedrockAgentCore::OAuth2CredentialProvider": {
+   "create": [
+    "bedrock-agentcore:CreateOauth2CredentialProvider",
+    "bedrock-agentcore:CreateTokenVault",
+    "bedrock-agentcore:GetOauth2CredentialProvider",
+    "bedrock-agentcore:ListTagsForResource",
+    "bedrock-agentcore:TagResource",
+    "ec2:CreateNetworkInterface",
+    "iam:CreateServiceLinkedRole",
+    "kms:DescribeKey",
+    "kms:GetPublicKey",
+    "kms:Sign",
+    "s3:GetObject",
+    "secretsmanager:CreateSecret",
+    "secretsmanager:DescribeSecret",
+    "secretsmanager:GetSecretValue",
+    "vpc-lattice:AssociateViaAWSService",
+    "vpc-lattice:CreateServiceNetworkResourceAssociation",
+    "vpc-lattice:DeleteServiceNetworkResourceAssociation",
+    "vpc-lattice:GetResourceConfiguration",
+    "vpc-lattice:GetServiceNetworkResourceAssociation",
+    "vpc-lattice:ListServiceNetworkResourceAssociations"
+   ],
+   "delete": [
+    "bedrock-agentcore:DeleteOauth2CredentialProvider",
+    "bedrock-agentcore:GetOauth2CredentialProvider",
+    "bedrock-agentcore:ListTagsForResource",
+    "secretsmanager:DeleteSecret",
+    "vpc-lattice:DeleteServiceNetworkResourceAssociation"
+   ],
+   "list": [
+    "bedrock-agentcore:ListOauth2CredentialProviders"
+   ],
+   "read": [
+    "bedrock-agentcore:GetOauth2CredentialProvider",
+    "bedrock-agentcore:ListTagsForResource"
+   ],
+   "update": [
+    "bedrock-agentcore:GetOauth2CredentialProvider",
+    "bedrock-agentcore:ListTagsForResource",
+    "bedrock-agentcore:TagResource",
+    "bedrock-agentcore:UntagResource",
+    "bedrock-agentcore:UpdateOauth2CredentialProvider",
+    "ec2:CreateNetworkInterface",
+    "iam:CreateServiceLinkedRole",
+    "kms:DescribeKey",
+    "kms:GetPublicKey",
+    "kms:Sign",
+    "s3:GetObject",
+    "secretsmanager:DescribeSecret",
+    "secretsmanager:GetSecretValue",
+    "secretsmanager:PutSecretValue",
+    "vpc-lattice:AssociateViaAWSService",
+    "vpc-lattice:CreateServiceNetworkResourceAssociation",
+    "vpc-lattice:DeleteServiceNetworkResourceAssociation",
+    "vpc-lattice:GetResourceConfiguration",
+    "vpc-lattice:GetServiceNetworkResourceAssociation",
+    "vpc-lattice:ListServiceNetworkResourceAssociations"
+   ]
+  },
+  "AWS::BedrockAgentCore::Runtime": {
+   "create": [
+    "bedrock-agentcore:CreateAgentRuntime",
+    "bedrock-agentcore:CreateAgentRuntimeEndpoint",
+    "bedrock-agentcore:CreateWorkloadIdentity",
+    "bedrock-agentcore:GetAgentRuntime",
+    "bedrock-agentcore:GetAgentRuntimeEndpoint",
+    "bedrock-agentcore:ListTagsForResource",
+    "bedrock-agentcore:PassCapacityProvider",
+    "bedrock-agentcore:TagResource",
+    "ec2:CreateNetworkInterface",
+    "ec2:DescribeSecurityGroups",
+    "ec2:DescribeSubnets",
+    "ec2:DescribeVpcs",
+    "iam:CreateServiceLinkedRole",
+    "iam:PassRole",
+    "kms:Decrypt",
+    "s3:GetObject",
+    "s3:GetObjectVersion",
+    "secretsmanager:GetSecretValue",
+    "vpc-lattice:AssociateViaAWSService",
+    "vpc-lattice:CreateServiceNetworkResourceAssociation",
+    "vpc-lattice:DeleteServiceNetworkResourceAssociation",
+    "vpc-lattice:GetResourceConfiguration",
+    "vpc-lattice:GetServiceNetworkResourceAssociation",
+    "vpc-lattice:ListServiceNetworkResourceAssociations"
+   ],
+   "delete": [
+    "bedrock-agentcore:DeleteAgentRuntime",
+    "bedrock-agentcore:DeleteAgentRuntimeEndpoint",
+    "bedrock-agentcore:DeleteWorkloadIdentity",
+    "bedrock-agentcore:GetAgentRuntime",
+    "bedrock-agentcore:GetAgentRuntimeEndpoint",
+    "vpc-lattice:DeleteServiceNetworkResourceAssociation"
+   ],
+   "list": [
+    "bedrock-agentcore:ListAgentRuntimeEndpoints",
+    "bedrock-agentcore:ListAgentRuntimes"
+   ],
+   "read": [
+    "bedrock-agentcore:GetAgentRuntime",
+    "bedrock-agentcore:GetAgentRuntimeEndpoint",
+    "bedrock-agentcore:ListTagsForResource"
+   ],
+   "update": [
+    "bedrock-agentcore:GetAgentRuntime",
+    "bedrock-agentcore:GetAgentRuntimeEndpoint",
+    "bedrock-agentcore:ListTagsForResource",
+    "bedrock-agentcore:PassCapacityProvider",
+    "bedrock-agentcore:TagResource",
+    "bedrock-agentcore:UntagResource",
+    "bedrock-agentcore:UpdateAgentRuntime",
+    "bedrock-agentcore:UpdateAgentRuntimeEndpoint",
+    "ec2:CreateNetworkInterface",
+    "ec2:DescribeSecurityGroups",
+    "ec2:DescribeSubnets",
+    "ec2:DescribeVpcs",
+    "iam:CreateServiceLinkedRole",
+    "iam:PassRole",
+    "kms:Decrypt",
+    "s3:GetObject",
+    "s3:GetObjectVersion",
+    "secretsmanager:GetSecretValue",
+    "vpc-lattice:AssociateViaAWSService",
+    "vpc-lattice:CreateServiceNetworkResourceAssociation",
+    "vpc-lattice:DeleteServiceNetworkResourceAssociation",
+    "vpc-lattice:GetResourceConfiguration",
+    "vpc-lattice:GetServiceNetworkResourceAssociation",
+    "vpc-lattice:ListServiceNetworkResourceAssociations"
+   ]
+  },
+  "AWS::EC2::EIP": {
+   "create": [
+    "ec2:AcceptAddressTransfer",
+    "ec2:AllocateAddress",
+    "ec2:AssociateAddress",
+    "ec2:CreateTags",
+    "ec2:DescribeAddresses"
+   ],
+   "delete": [
+    "ec2:DescribeAddresses",
+    "ec2:DisassociateAddress",
+    "ec2:ReleaseAddress"
+   ],
+   "list": [
+    "ec2:DescribeAddresses"
+   ],
+   "read": [
+    "ec2:DescribeAddresses"
+   ],
+   "update": [
+    "ec2:AssociateAddress",
+    "ec2:CreateTags",
+    "ec2:DeleteTags",
+    "ec2:DescribeAddresses",
+    "ec2:DisassociateAddress"
+   ]
+  },
+  "AWS::EC2::EIPAssociation": {
+   "create": [
+    "ec2:AssociateAddress",
+    "ec2:DescribeAddresses"
+   ],
+   "delete": [
+    "ec2:DescribeAddresses",
+    "ec2:DisassociateAddress"
+   ],
+   "list": [
+    "ec2:DescribeAddresses"
+   ],
+   "read": [
+    "ec2:DescribeAddresses"
+   ]
+  },
+  "AWS::EC2::Instance": {
+   "create": [
+    "ec2:AssociateIamInstanceProfile",
+    "ec2:AttachVolume",
+    "ec2:CreateTags",
+    "ec2:DescribeIamInstanceProfileAssociations",
+    "ec2:DescribeInstanceAttribute",
+    "ec2:DescribeInstanceCreditSpecifications",
+    "ec2:DescribeInstanceStatus",
+    "ec2:DescribeInstances",
+    "ec2:DescribeKeyPairs",
+    "ec2:DescribeLaunchTemplateVersions",
+    "ec2:DescribeLaunchTemplates",
+    "ec2:DescribeNetworkInterfaces",
+    "ec2:DescribeSecurityGroups",
+    "ec2:DescribeSubnets",
+    "ec2:DescribeVolumes",
+    "ec2:DescribeVpcs",
+    "ec2:DetachVolume",
+    "ec2:DisassociateIamInstanceProfile",
+    "ec2:ModifyInstanceAttribute",
+    "ec2:ModifyInstanceCreditSpecification",
+    "ec2:ModifyInstancePlacement",
+    "ec2:ModifyPrivateDnsNameOptions",
+    "ec2:MonitorInstances",
+    "ec2:ReplaceIamInstanceProfileAssociation",
+    "ec2:RunInstances",
+    "ec2:StartInstances",
+    "iam:PassRole",
+    "ssm:CreateAssociation",
+    "ssm:DescribeAssociation",
+    "ssm:ListAssociations"
+   ],
+   "delete": [
+    "ec2:DescribeInstanceAttribute",
+    "ec2:DescribeInstanceCreditSpecifications",
+    "ec2:DescribeInstances",
+    "ec2:DescribeLaunchTemplates",
+    "ec2:DescribeNetworkInterfaces",
+    "ec2:DescribeVolumes",
+    "ec2:TerminateInstances",
+    "ssm:DescribeAssociation",
+    "ssm:ListAssociations"
+   ],
+   "list": [
+    "ec2:DescribeInstances"
+   ],
+   "read": [
+    "ec2:DescribeInstanceAttribute",
+    "ec2:DescribeInstanceCreditSpecifications",
+    "ec2:DescribeInstances",
+    "ec2:DescribeLaunchTemplates",
+    "ec2:DescribeNetworkInterfaces",
+    "ec2:DescribeVolumes",
+    "ssm:DescribeAssociation",
+    "ssm:ListAssociations"
+   ],
+   "update": [
+    "ec2:AssociateIamInstanceProfile",
+    "ec2:AttachVolume",
+    "ec2:CreateTags",
+    "ec2:DeleteTags",
+    "ec2:DescribeIamInstanceProfileAssociations",
+    "ec2:DescribeInstanceAttribute",
+    "ec2:DescribeInstanceCreditSpecifications",
+    "ec2:DescribeInstances",
+    "ec2:DescribeKeyPairs",
+    "ec2:DescribeLaunchTemplates",
+    "ec2:DescribeNetworkInterfaces",
+    "ec2:DescribeSecurityGroups",
+    "ec2:DescribeSubnets",
+    "ec2:DescribeVpcs",
+    "ec2:DetachVolume",
+    "ec2:DisassociateIamInstanceProfile",
+    "ec2:ModifyInstanceAttribute",
+    "ec2:ModifyInstanceCreditSpecification",
+    "ec2:ModifyInstanceMaintenanceOptions",
+    "ec2:ModifyInstanceMetadataOptions",
+    "ec2:ModifyInstancePlacement",
+    "ec2:ModifyPrivateDnsNameOptions",
+    "ec2:MonitorInstances",
+    "ec2:ReplaceIamInstanceProfileAssociation",
+    "ec2:StartInstances",
+    "ec2:StopInstances",
+    "ec2:UnmonitorInstances",
+    "ssm:CreateAssociation",
+    "ssm:DeleteAssociation",
+    "ssm:DescribeAssociation",
+    "ssm:ListAssociations"
+   ]
+  },
+  "AWS::EC2::InternetGateway": {
+   "create": [
+    "ec2:CreateInternetGateway",
+    "ec2:CreateTags",
+    "ec2:DescribeInternetGateways"
+   ],
+   "delete": [
+    "ec2:DeleteInternetGateway",
+    "ec2:DescribeInternetGateways"
+   ],
+   "list": [
+    "ec2:DescribeInternetGateways"
+   ],
+   "read": [
+    "ec2:DescribeInternetGateways"
+   ],
+   "update": [
+    "ec2:CreateTags",
+    "ec2:DeleteTags",
+    "ec2:DescribeInternetGateways"
+   ]
+  },
+  "AWS::EC2::NatGateway": {
+   "create": [
+    "ec2:CreateNatGateway",
+    "ec2:CreateTags",
+    "ec2:DescribeNatGateways"
+   ],
+   "delete": [
+    "ec2:DeleteNatGateway",
+    "ec2:DescribeNatGateways"
+   ],
+   "list": [
+    "ec2:DescribeNatGateways"
+   ],
+   "read": [
+    "ec2:DescribeNatGateways"
+   ],
+   "update": [
+    "ec2:AssignPrivateNatGatewayAddress",
+    "ec2:AssociateNatGatewayAddress",
+    "ec2:CreateTags",
+    "ec2:DeleteTags",
+    "ec2:DescribeNatGateways",
+    "ec2:DisassociateNatGatewayAddress",
+    "ec2:UnassignPrivateNatGatewayAddress"
+   ]
+  },
+  "AWS::EC2::Route": {
+   "create": [
+    "ec2:CreateRoute",
+    "ec2:DescribeNetworkInterfaces",
+    "ec2:DescribeRouteTables"
+   ],
+   "delete": [
+    "ec2:DeleteRoute",
+    "ec2:DescribeRouteTables"
+   ],
+   "list": [
+    "ec2:DescribeRouteTables"
+   ],
+   "read": [
+    "ec2:DescribeRouteTables"
+   ],
+   "update": [
+    "ec2:DescribeNetworkInterfaces",
+    "ec2:DescribeRouteTables",
+    "ec2:ReplaceRoute"
+   ]
+  },
+  "AWS::EC2::RouteTable": {
+   "create": [
+    "ec2:CreateRouteTable",
+    "ec2:CreateTags",
+    "ec2:DescribeRouteTables"
+   ],
+   "delete": [
+    "ec2:DeleteRouteTable",
+    "ec2:DescribeRouteTables"
+   ],
+   "list": [
+    "ec2:DescribeRouteTables"
+   ],
+   "read": [
+    "ec2:DescribeRouteTables"
+   ],
+   "update": [
+    "ec2:CreateTags",
+    "ec2:DeleteTags",
+    "ec2:DescribeRouteTables"
+   ]
+  },
+  "AWS::EC2::SecurityGroup": {
+   "create": [
+    "ec2:AuthorizeSecurityGroupEgress",
+    "ec2:AuthorizeSecurityGroupIngress",
+    "ec2:CreateSecurityGroup",
+    "ec2:CreateTags",
+    "ec2:DescribeSecurityGroups",
+    "ec2:RevokeSecurityGroupEgress"
+   ],
+   "delete": [
+    "ec2:DeleteSecurityGroup",
+    "ec2:DescribeInstances",
+    "ec2:DescribeSecurityGroups"
+   ],
+   "list": [
+    "ec2:DescribeSecurityGroups"
+   ],
+   "read": [
+    "ec2:DescribeSecurityGroups"
+   ],
+   "update": [
+    "ec2:AuthorizeSecurityGroupEgress",
+    "ec2:AuthorizeSecurityGroupIngress",
+    "ec2:CreateTags",
+    "ec2:DeleteTags",
+    "ec2:DescribeSecurityGroups",
+    "ec2:RevokeSecurityGroupEgress",
+    "ec2:RevokeSecurityGroupIngress",
+    "ec2:UpdateSecurityGroupRuleDescriptionsEgress",
+    "ec2:UpdateSecurityGroupRuleDescriptionsIngress"
+   ]
+  },
+  "AWS::EC2::SecurityGroupEgress": {
+   "create": [
+    "ec2:AuthorizeSecurityGroupEgress",
+    "ec2:DescribeSecurityGroupRules",
+    "ec2:RevokeSecurityGroupEgress"
+   ],
+   "delete": [
+    "ec2:DescribeSecurityGroupRules",
+    "ec2:RevokeSecurityGroupEgress"
+   ],
+   "list": [
+    "ec2:DescribeSecurityGroupRules"
+   ],
+   "read": [
+    "ec2:DescribeSecurityGroupRules"
+   ],
+   "update": [
+    "ec2:UpdateSecurityGroupRuleDescriptionsEgress"
+   ]
+  },
+  "AWS::EC2::SecurityGroupIngress": {
+   "create": [
+    "ec2:AuthorizeSecurityGroupIngress",
+    "ec2:DescribeSecurityGroupRules"
+   ],
+   "delete": [
+    "ec2:DescribeSecurityGroupRules",
+    "ec2:RevokeSecurityGroupIngress"
+   ],
+   "list": [
+    "ec2:DescribeSecurityGroupRules"
+   ],
+   "read": [
+    "ec2:DescribeSecurityGroupRules",
+    "ec2:DescribeSecurityGroups"
+   ],
+   "update": [
+    "ec2:UpdateSecurityGroupRuleDescriptionsIngress"
+   ]
+  },
+  "AWS::EC2::Subnet": {
+   "create": [
+    "ec2:CreateSubnet",
+    "ec2:CreateTags",
+    "ec2:DescribeSubnets",
+    "ec2:ModifySubnetAttribute"
+   ],
+   "delete": [
+    "ec2:DeleteSubnet",
+    "ec2:DescribeSubnets"
+   ],
+   "list": [
+    "ec2:DescribeNetworkAcls",
+    "ec2:DescribeSubnets"
+   ],
+   "read": [
+    "ec2:DescribeNetworkAcls",
+    "ec2:DescribeSubnets"
+   ],
+   "update": [
+    "ec2:AssociateSubnetCidrBlock",
+    "ec2:CreateTags",
+    "ec2:DeleteTags",
+    "ec2:DescribeSubnets",
+    "ec2:DisassociateSubnetCidrBlock",
+    "ec2:ModifySubnetAttribute"
+   ]
+  },
+  "AWS::EC2::SubnetRouteTableAssociation": {
+   "create": [
+    "ec2:AssociateRouteTable",
+    "ec2:DescribeRouteTables",
+    "ec2:DescribeSubnets",
+    "ec2:ReplaceRouteTableAssociation"
+   ],
+   "delete": [
+    "ec2:DescribeRouteTables",
+    "ec2:DescribeSubnets",
+    "ec2:DisassociateRouteTable"
+   ],
+   "list": [
+    "ec2:DescribeRouteTables"
+   ],
+   "read": [
+    "ec2:DescribeRouteTables"
+   ]
+  },
+  "AWS::EC2::VPC": {
+   "create": [
+    "ec2:CreateTags",
+    "ec2:CreateVpc",
+    "ec2:CreateVpcEncryptionControl",
+    "ec2:DescribeVpcAttribute",
+    "ec2:DescribeVpcs",
+    "ec2:ModifyVpcAttribute"
+   ],
+   "delete": [
+    "ec2:DeleteVpc",
+    "ec2:DescribeVpcs"
+   ],
+   "list": [
+    "ec2:DescribeVpcEncryptionControls",
+    "ec2:DescribeVpcs"
+   ],
+   "read": [
+    "ec2:DescribeNetworkAcls",
+    "ec2:DescribeSecurityGroups",
+    "ec2:DescribeVpcAttribute",
+    "ec2:DescribeVpcEncryptionControls",
+    "ec2:DescribeVpcs"
+   ],
+   "update": [
+    "ec2:CreateTags",
+    "ec2:DeleteTags",
+    "ec2:DescribeVpcAttribute",
+    "ec2:ModifyVpcAttribute",
+    "ec2:ModifyVpcTenancy"
+   ]
+  },
+  "AWS::EC2::VPCEndpoint": {
+   "create": [
+    "ec2:CreateTags",
+    "ec2:CreateVpcEndpoint",
+    "ec2:DeleteTags",
+    "ec2:DescribeSecurityGroups",
+    "ec2:DescribeSubnets",
+    "ec2:DescribeVpcEndpoints",
+    "ec2:DescribeVpcs",
+    "vpc-lattice:CreateServiceNetworkVpcEndpointAssociation",
+    "vpc-lattice:DescribeServiceNetworkVpcEndpointAssociation",
+    "vpce:AllowMultiRegion"
+   ],
+   "delete": [
+    "ec2:CreateTags",
+    "ec2:DeleteTags",
+    "ec2:DeleteVpcEndpoints",
+    "ec2:DescribeSecurityGroups",
+    "ec2:DescribeSubnets",
+    "ec2:DescribeVpcEndpoints",
+    "ec2:DescribeVpcs",
+    "vpc-lattice:DescribeServiceNetworkVpcEndpointAssociation",
+    "vpce:AllowMultiRegion"
+   ],
+   "list": [
+    "ec2:DescribeSecurityGroups",
+    "ec2:DescribeSubnets",
+    "ec2:DescribeVpcEndpoints",
+    "ec2:DescribeVpcs",
+    "vpc-lattice:DescribeServiceNetworkVpcEndpointAssociation"
+   ],
+   "read": [
+    "ec2:DescribeSecurityGroups",
+    "ec2:DescribeSubnets",
+    "ec2:DescribeVpcEndpoints",
+    "ec2:DescribeVpcs",
+    "vpc-lattice:DescribeServiceNetworkVpcEndpointAssociation"
+   ],
+   "update": [
+    "ec2:CreateTags",
+    "ec2:DeleteTags",
+    "ec2:DescribeSecurityGroups",
+    "ec2:DescribeSubnets",
+    "ec2:DescribeVpcEndpoints",
+    "ec2:DescribeVpcs",
+    "ec2:ModifyVpcEndpoint",
+    "vpc-lattice:CreateServiceNetworkVpcEndpointAssociation",
+    "vpc-lattice:DescribeServiceNetworkVpcEndpointAssociation",
+    "vpce:AllowMultiRegion"
+   ]
+  },
+  "AWS::EC2::VPCGatewayAttachment": {
+   "create": [
+    "ec2:AttachInternetGateway",
+    "ec2:AttachVpnGateway",
+    "ec2:DescribeInternetGateways",
+    "ec2:DescribeVpnGateways"
+   ],
+   "delete": [
+    "ec2:DescribeInternetGateways",
+    "ec2:DescribeVpnGateways",
+    "ec2:DetachInternetGateway",
+    "ec2:DetachVpnGateway"
+   ],
+   "list": [
+    "ec2:DescribeInternetGateways",
+    "ec2:DescribeVpnGateways"
+   ],
+   "read": [
+    "ec2:DescribeInternetGateways",
+    "ec2:DescribeVpnGateways"
+   ],
+   "update": [
+    "ec2:AttachInternetGateway",
+    "ec2:AttachVpnGateway",
+    "ec2:DescribeInternetGateways",
+    "ec2:DescribeVpnGateways",
+    "ec2:DetachInternetGateway",
+    "ec2:DetachVpnGateway"
+   ]
+  },
+  "AWS::EC2::Volume": {
+   "create": [
+    "ec2:CopyVolumes",
+    "ec2:CreateTags",
+    "ec2:CreateVolume",
+    "ec2:DescribeVolumeAttribute",
+    "ec2:DescribeVolumes",
+    "ec2:ModifyVolumeAttribute",
+    "kms:CreateGrant",
+    "kms:GenerateDataKeyWithoutPlaintext",
+    "kms:ReEncryptFrom",
+    "kms:ReEncryptTo"
+   ],
+   "delete": [
+    "ec2:CreateSnapshot",
+    "ec2:DeleteTags",
+    "ec2:DeleteVolume",
+    "ec2:DescribeSnapshots",
+    "ec2:DescribeVolumes"
+   ],
+   "list": [
+    "ec2:DescribeTags",
+    "ec2:DescribeVolumeAttribute",
+    "ec2:DescribeVolumes"
+   ],
+   "read": [
+    "ec2:DescribeTags",
+    "ec2:DescribeVolumeAttribute",
+    "ec2:DescribeVolumes"
+   ],
+   "update": [
+    "ec2:CreateTags",
+    "ec2:DeleteTags",
+    "ec2:DescribeVolumeAttribute",
+    "ec2:DescribeVolumes",
+    "ec2:DescribeVolumesModifications",
+    "ec2:ModifyVolume",
+    "ec2:ModifyVolumeAttribute"
+   ]
+  },
+  "AWS::ElasticLoadBalancingV2::Listener": {
+   "create": [
+    "cognito-idp:DescribeUserPoolClient",
+    "elasticloadbalancing:AddTags",
+    "elasticloadbalancing:CreateListener",
+    "elasticloadbalancing:DescribeListeners",
+    "elasticloadbalancing:ModifyListenerAttributes"
+   ],
+   "delete": [
+    "elasticloadbalancing:DeleteListener",
+    "elasticloadbalancing:DescribeListeners"
+   ],
+   "list": [
+    "elasticloadbalancing:DescribeListeners"
+   ],
+   "read": [
+    "elasticloadbalancing:DescribeListenerAttributes",
+    "elasticloadbalancing:DescribeListeners",
+    "elasticloadbalancing:DescribeTags"
+   ],
+   "update": [
+    "cognito-idp:DescribeUserPoolClient",
+    "elasticloadbalancing:AddTags",
+    "elasticloadbalancing:DescribeListenerAttributes",
+    "elasticloadbalancing:DescribeListeners",
+    "elasticloadbalancing:DescribeTags",
+    "elasticloadbalancing:ModifyListener",
+    "elasticloadbalancing:ModifyListenerAttributes",
+    "elasticloadbalancing:RemoveTags"
+   ]
+  },
+  "AWS::ElasticLoadBalancingV2::LoadBalancer": {
+   "create": [
+    "ec2:DescribeIpamPools",
+    "elasticloadbalancing:AddTags",
+    "elasticloadbalancing:CreateLoadBalancer",
+    "elasticloadbalancing:DescribeLoadBalancers",
+    "elasticloadbalancing:ModifyCapacityReservation",
+    "elasticloadbalancing:ModifyLoadBalancerAttributes",
+    "elasticloadbalancing:SetSecurityGroups"
+   ],
+   "delete": [
+    "elasticloadbalancing:DeleteLoadBalancer",
+    "elasticloadbalancing:DescribeLoadBalancers"
+   ],
+   "list": [
+    "elasticloadbalancing:DescribeLoadBalancers"
+   ],
+   "read": [
+    "elasticloadbalancing:DescribeCapacityReservation",
+    "elasticloadbalancing:DescribeLoadBalancerAttributes",
+    "elasticloadbalancing:DescribeLoadBalancers",
+    "elasticloadbalancing:DescribeTags"
+   ],
+   "update": [
+    "elasticloadbalancing:AddTags",
+    "elasticloadbalancing:ModifyCapacityReservation",
+    "elasticloadbalancing:ModifyIpPools",
+    "elasticloadbalancing:ModifyLoadBalancerAttributes",
+    "elasticloadbalancing:RemoveTags",
+    "elasticloadbalancing:SetIpAddressType",
+    "elasticloadbalancing:SetSecurityGroups",
+    "elasticloadbalancing:SetSubnets"
+   ]
+  },
+  "AWS::ElasticLoadBalancingV2::TargetGroup": {
+   "create": [
+    "ec2:DescribeVpcs",
+    "elasticloadbalancing:AddTags",
+    "elasticloadbalancing:CreateTargetGroup",
+    "elasticloadbalancing:DescribeTargetGroups",
+    "elasticloadbalancing:DescribeTargetHealth",
+    "elasticloadbalancing:ModifyTargetGroupAttributes",
+    "elasticloadbalancing:RegisterTargets"
+   ],
+   "delete": [
+    "elasticloadbalancing:DeleteTargetGroup",
+    "elasticloadbalancing:DescribeTargetGroups"
+   ],
+   "list": [
+    "elasticloadbalancing:DescribeTargetGroups"
+   ],
+   "read": [
+    "elasticloadbalancing:DescribeTags",
+    "elasticloadbalancing:DescribeTargetGroupAttributes",
+    "elasticloadbalancing:DescribeTargetGroups",
+    "elasticloadbalancing:DescribeTargetHealth"
+   ],
+   "update": [
+    "ec2:DescribeVpcs",
+    "elasticloadbalancing:AddTags",
+    "elasticloadbalancing:DeregisterTargets",
+    "elasticloadbalancing:DescribeTargetGroups",
+    "elasticloadbalancing:DescribeTargetHealth",
+    "elasticloadbalancing:ModifyTargetGroup",
+    "elasticloadbalancing:ModifyTargetGroupAttributes",
+    "elasticloadbalancing:RegisterTargets",
+    "elasticloadbalancing:RemoveTags"
+   ]
+  },
+  "AWS::IAM::InstanceProfile": {
+   "create": [
+    "iam:AddRoleToInstanceProfile",
+    "iam:CreateInstanceProfile",
+    "iam:GetInstanceProfile",
+    "iam:PassRole"
+   ],
+   "delete": [
+    "iam:DeleteInstanceProfile",
+    "iam:GetInstanceProfile",
+    "iam:RemoveRoleFromInstanceProfile"
+   ],
+   "list": [
+    "iam:ListInstanceProfiles"
+   ],
+   "read": [
+    "iam:GetInstanceProfile"
+   ],
+   "update": [
+    "iam:AddRoleToInstanceProfile",
+    "iam:GetInstanceProfile",
+    "iam:PassRole",
+    "iam:RemoveRoleFromInstanceProfile"
+   ]
+  },
+  "AWS::IAM::ManagedPolicy": {
+   "create": [
+    "iam:AttachGroupPolicy",
+    "iam:AttachRolePolicy",
+    "iam:AttachUserPolicy",
+    "iam:CreatePolicy"
+   ],
+   "delete": [
+    "iam:DeletePolicy",
+    "iam:DeletePolicyVersion",
+    "iam:DetachGroupPolicy",
+    "iam:DetachRolePolicy",
+    "iam:DetachUserPolicy",
+    "iam:GetPolicy",
+    "iam:ListEntitiesForPolicy",
+    "iam:ListPolicyVersions"
+   ],
+   "list": [
+    "iam:ListPolicies"
+   ],
+   "read": [
+    "iam:GetPolicy",
+    "iam:GetPolicyVersion",
+    "iam:ListEntitiesForPolicy"
+   ],
+   "update": [
+    "iam:AttachGroupPolicy",
+    "iam:AttachRolePolicy",
+    "iam:AttachUserPolicy",
+    "iam:CreatePolicyVersion",
+    "iam:DeletePolicyVersion",
+    "iam:DetachGroupPolicy",
+    "iam:DetachRolePolicy",
+    "iam:DetachUserPolicy",
+    "iam:GetPolicy",
+    "iam:ListPolicyVersions"
+   ]
+  },
+  "AWS::IAM::Policy": {
+   "create": [
+    "iam:GetGroupPolicy",
+    "iam:GetRolePolicy",
+    "iam:GetUserPolicy",
+    "iam:PutGroupPolicy",
+    "iam:PutRolePolicy",
+    "iam:PutUserPolicy"
+   ],
+   "delete": [
+    "iam:DeleteGroupPolicy",
+    "iam:DeleteRolePolicy",
+    "iam:DeleteUserPolicy"
+   ],
+   "update": [
+    "iam:DeleteGroupPolicy",
+    "iam:DeleteRolePolicy",
+    "iam:DeleteUserPolicy",
+    "iam:PutGroupPolicy",
+    "iam:PutRolePolicy",
+    "iam:PutUserPolicy"
+   ]
+  },
+  "AWS::IAM::Role": {
+   "create": [
+    "iam:AttachRolePolicy",
+    "iam:CreateRole",
+    "iam:GetRole",
+    "iam:GetRolePolicy",
+    "iam:PutRolePolicy",
+    "iam:TagRole",
+    "iam:UntagRole"
+   ],
+   "delete": [
+    "iam:DeleteRole",
+    "iam:DeleteRolePolicy",
+    "iam:DetachRolePolicy",
+    "iam:GetRole",
+    "iam:ListAttachedRolePolicies",
+    "iam:ListRolePolicies",
+    "iam:TagRole",
+    "iam:UntagRole"
+   ],
+   "list": [
+    "iam:ListRoles"
+   ],
+   "read": [
+    "iam:GetRole",
+    "iam:GetRolePolicy",
+    "iam:ListAttachedRolePolicies",
+    "iam:ListRolePolicies"
+   ],
+   "update": [
+    "iam:AttachRolePolicy",
+    "iam:DeleteRolePermissionsBoundary",
+    "iam:DeleteRolePolicy",
+    "iam:DetachRolePolicy",
+    "iam:PutRolePermissionsBoundary",
+    "iam:PutRolePolicy",
+    "iam:TagRole",
+    "iam:UntagRole",
+    "iam:UpdateAssumeRolePolicy",
+    "iam:UpdateRole",
+    "iam:UpdateRoleDescription"
+   ]
+  },
+  "AWS::KMS::Alias": {
+   "create": [
+    "kms:CreateAlias"
+   ],
+   "delete": [
+    "kms:DeleteAlias"
+   ],
+   "list": [
+    "kms:ListAliases"
+   ],
+   "read": [
+    "kms:ListAliases"
+   ],
+   "update": [
+    "kms:UpdateAlias"
+   ]
+  },
+  "AWS::KMS::Key": {
+   "create": [
+    "kms:CreateKey",
+    "kms:DisableKey",
+    "kms:EnableKeyRotation",
+    "kms:PutKeyPolicy",
+    "kms:TagResource"
+   ],
+   "delete": [
+    "kms:DescribeKey",
+    "kms:ScheduleKeyDeletion"
+   ],
+   "list": [
+    "kms:DescribeKey",
+    "kms:ListKeys"
+   ],
+   "read": [
+    "kms:DescribeKey",
+    "kms:GetKeyPolicy",
+    "kms:GetKeyRotationStatus",
+    "kms:ListResourceTags"
+   ],
+   "update": [
+    "kms:DescribeKey",
+    "kms:DisableKey",
+    "kms:DisableKeyRotation",
+    "kms:EnableKey",
+    "kms:EnableKeyRotation",
+    "kms:ListResourceTags",
+    "kms:PutKeyPolicy",
+    "kms:TagResource",
+    "kms:UntagResource",
+    "kms:UpdateKeyDescription"
+   ]
+  },
+  "AWS::S3::Bucket": {
+   "create": [
+    "iam:PassRole",
+    "s3:CreateBucket",
+    "s3:CreateBucketMetadataTableConfiguration",
+    "s3:DeleteObject",
+    "s3:GetBucketAcl",
+    "s3:GetBucketMetadataTableConfiguration",
+    "s3:ListBucket",
+    "s3:PutAccelerateConfiguration",
+    "s3:PutAnalyticsConfiguration",
+    "s3:PutBucketAbac",
+    "s3:PutBucketCORS",
+    "s3:PutBucketDefaultStorageClass",
+    "s3:PutBucketLogging",
+    "s3:PutBucketNotification",
+    "s3:PutBucketObjectLockConfiguration",
+    "s3:PutBucketOwnershipControls",
+    "s3:PutBucketPublicAccessBlock",
+    "s3:PutBucketReplication",
+    "s3:PutBucketTagging",
+    "s3:PutBucketVersioning",
+    "s3:PutBucketWebsite",
+    "s3:PutEncryptionConfiguration",
+    "s3:PutIntelligentTieringConfiguration",
+    "s3:PutInventoryConfiguration",
+    "s3:PutLifecycleConfiguration",
+    "s3:PutMetricsConfiguration",
+    "s3:PutObjectAcl",
+    "s3:PutObjectLockConfiguration",
+    "s3:PutReplicationConfiguration",
+    "s3:TagResource",
+    "s3tables:CreateNamespace",
+    "s3tables:CreateTable",
+    "s3tables:CreateTableBucket",
+    "s3tables:GetTable",
+    "s3tables:GetTableMetadataLocation",
+    "s3tables:PutTableBucketPolicy",
+    "s3tables:PutTableEncryption",
+    "s3tables:PutTablePolicy",
+    "s3tables:UpdateTableMetadataLocation"
+   ],
+   "delete": [
+    "s3:DeleteBucket",
+    "s3:ListBucket"
+   ],
+   "list": [
+    "s3:ListAllMyBuckets"
+   ],
+   "read": [
+    "s3:GetAccelerateConfiguration",
+    "s3:GetAnalyticsConfiguration",
+    "s3:GetBucketAbac",
+    "s3:GetBucketCORS",
+    "s3:GetBucketDefaultStorageClass",
+    "s3:GetBucketLogging",
+    "s3:GetBucketMetadataTableConfiguration",
+    "s3:GetBucketNotification",
+    "s3:GetBucketObjectLockConfiguration",
+    "s3:GetBucketOwnershipControls",
+    "s3:GetBucketPublicAccessBlock",
+    "s3:GetBucketTagging",
+    "s3:GetBucketVersioning",
+    "s3:GetBucketWebsite",
+    "s3:GetEncryptionConfiguration",
+    "s3:GetIntelligentTieringConfiguration",
+    "s3:GetInventoryConfiguration",
+    "s3:GetLifecycleConfiguration",
+    "s3:GetMetricsConfiguration",
+    "s3:GetReplicationConfiguration",
+    "s3:ListBucket",
+    "s3:ListTagsForResource"
+   ],
+   "update": [
+    "iam:PassRole",
+    "s3:CreateBucketMetadataTableConfiguration",
+    "s3:DeleteBucketAnalyticsConfiguration",
+    "s3:DeleteBucketCors",
+    "s3:DeleteBucketEncryption",
+    "s3:DeleteBucketLifecycle",
+    "s3:DeleteBucketMetadataTableConfiguration",
+    "s3:DeleteBucketMetricsConfiguration",
+    "s3:DeleteBucketReplication",
+    "s3:DeleteBucketWebsite",
+    "s3:GetBucketMetadataTableConfiguration",
+    "s3:ListBucket",
+    "s3:PutAccelerateConfiguration",
+    "s3:PutAnalyticsConfiguration",
+    "s3:PutBucketAbac",
+    "s3:PutBucketAcl",
+    "s3:PutBucketCORS",
+    "s3:PutBucketDefaultStorageClass",
+    "s3:PutBucketLogging",
+    "s3:PutBucketNotification",
+    "s3:PutBucketObjectLockConfiguration",
+    "s3:PutBucketOwnershipControls",
+    "s3:PutBucketPublicAccessBlock",
+    "s3:PutBucketReplication",
+    "s3:PutBucketTagging",
+    "s3:PutBucketVersioning",
+    "s3:PutBucketWebsite",
+    "s3:PutEncryptionConfiguration",
+    "s3:PutIntelligentTieringConfiguration",
+    "s3:PutInventoryConfiguration",
+    "s3:PutLifecycleConfiguration",
+    "s3:PutMetricsConfiguration",
+    "s3:PutObjectLockConfiguration",
+    "s3:PutReplicationConfiguration",
+    "s3:TagResource",
+    "s3:UntagResource",
+    "s3:UpdateBucketMetadataAnnotationTableConfiguration",
+    "s3:UpdateBucketMetadataInventoryTableConfiguration",
+    "s3:UpdateBucketMetadataJournalTableConfiguration",
+    "s3tables:CreateNamespace",
+    "s3tables:CreateTable",
+    "s3tables:CreateTableBucket",
+    "s3tables:GetTable",
+    "s3tables:GetTableMetadataLocation",
+    "s3tables:PutTableBucketPolicy",
+    "s3tables:PutTableEncryption",
+    "s3tables:PutTablePolicy",
+    "s3tables:UpdateTableMetadataLocation"
+   ]
+  },
+  "AWS::S3::BucketPolicy": {
+   "create": [
+    "s3:GetBucketPolicy",
+    "s3:PutBucketPolicy"
+   ],
+   "delete": [
+    "s3:DeleteBucketPolicy",
+    "s3:GetBucketPolicy"
+   ],
+   "list": [
+    "s3:GetBucketPolicy",
+    "s3:ListAllMyBuckets"
+   ],
+   "read": [
+    "s3:GetBucketPolicy"
+   ],
+   "update": [
+    "s3:GetBucketPolicy",
+    "s3:PutBucketPolicy"
+   ]
+  },
+  "AWS::SSM::Parameter": {
+   "create": [
+    "ssm:AddTagsToResource",
+    "ssm:GetParameters",
+    "ssm:PutParameter"
+   ],
+   "delete": [
+    "ssm:DeleteParameter"
+   ],
+   "list": [
+    "ssm:DescribeParameters"
+   ],
+   "read": [
+    "ssm:GetParameters",
+    "ssm:ListTagsForResource"
+   ],
+   "update": [
+    "ssm:AddTagsToResource",
+    "ssm:GetParameters",
+    "ssm:PutParameter",
+    "ssm:RemoveTagsFromResource"
+   ]
+  }
+ },
+ "actions": {
+  "apigateway:GET": [
+   "read",
+   "AccessLogSettings",
+   "Account",
+   "Api",
+   "ApiKey",
+   "ApiKeys",
+   "ApiMapping",
+   "ApiMappings",
+   "Apis",
+   "Authorizer",
+   "Authorizers",
+   "AuthorizersCache",
+   "BasePathMapping",
+   "BasePathMappings",
+   "ClientCertificate",
+   "ClientCertificates",
+   "Cors",
+   "Deployment",
+   "Deployments",
+   "DocumentationPart",
+   "DocumentationParts",
+   "DocumentationVersion",
+   "DocumentationVersions",
+   "DomainName",
+   "DomainNameAccessAssociations",
+   "DomainNames",
+   "ExportedAPI",
+   "GatewayResponse",
+   "GatewayResponses",
+   "Integration",
+   "IntegrationResponse",
+   "IntegrationResponses",
+   "Integrations",
+   "Method",
+   "MethodResponse",
+   "Model",
+   "ModelTemplate",
+   "Models",
+   "PrivateBasePathMapping",
+   "PrivateBasePathMappings",
+   "PrivateDomainName",
+   "RequestValidator",
+   "RequestValidators",
+   "Resource",
+   "Resources",
+   "RestApi",
+   "RestApis",
+   "Route",
+   "RouteRequestParameter",
+   "RouteResponse",
+   "RouteResponses",
+   "RouteSettings",
+   "Routes",
+   "Sdk",
+   "Stage",
+   "Stages",
+   "Tags",
+   "UsagePlan",
+   "UsagePlanKey",
+   "UsagePlanKeys",
+   "UsagePlans",
+   "VpcLink",
+   "VpcLinks"
+  ],
+  "athena:DeleteWorkGroup": [
+   "write",
+   "workgroup"
+  ],
+  "athena:ListTagsForResource": [
+   "read",
+   "capacity-reservation",
+   "datacatalog",
+   "session",
+   "system-table",
+   "workgroup"
+  ],
+  "athena:ListWorkGroups": [
+   "list"
+  ],
+  "bedrock-agentcore:CreateGatewayTarget": [
+   "write",
+   "gateway"
+  ],
+  "bedrock-agentcore:DeleteAgentRuntime": [
+   "write",
+   "runtime"
+  ],
+  "bedrock-agentcore:DeleteAgentRuntimeEndpoint": [
+   "write",
+   "runtime",
+   "runtime-endpoint"
+  ],
+  "bedrock-agentcore:DeleteApiKeyCredentialProvider": [
+   "write",
+   "apikeycredentialprovider",
+   "token-vault"
+  ],
+  "bedrock-agentcore:DeleteGateway": [
+   "write",
+   "gateway"
+  ],
+  "bedrock-agentcore:DeleteGatewayTarget": [
+   "write",
+   "gateway"
+  ],
+  "bedrock-agentcore:DeleteOauth2CredentialProvider": [
+   "write",
+   "oauth2credentialprovider",
+   "token-vault"
+  ],
+  "bedrock-agentcore:DeleteResourcePolicy": [
+   "write",
+   "gateway",
+   "runtime",
+   "runtime-endpoint"
+  ],
+  "bedrock-agentcore:DeleteWorkloadIdentity": [
+   "write",
+   "workload-identity",
+   "workload-identity-directory"
+  ],
+  "bedrock-agentcore:GetAgentRuntime": [
+   "read",
+   "runtime"
+  ],
+  "bedrock-agentcore:GetGateway": [
+   "read",
+   "gateway"
+  ],
+  "bedrock-agentcore:GetGatewayTarget": [
+   "read",
+   "gateway"
+  ],
+  "bedrock-agentcore:GetResourcePolicy": [
+   "read",
+   "gateway",
+   "runtime",
+   "runtime-endpoint"
+  ],
+  "bedrock-agentcore:InvokeAgentRuntime": [
+   "write",
+   "harness",
+   "harness-endpoint",
+   "runtime",
+   "runtime-endpoint"
+  ],
+  "bedrock-agentcore:InvokeGateway": [
+   "permissions",
+   "gateway"
+  ],
+  "bedrock-agentcore:ListAgentRuntimes": [
+   "list"
+  ],
+  "bedrock-agentcore:ListApiKeyCredentialProviders": [
+   "read",
+   "apikeycredentialprovider",
+   "token-vault"
+  ],
+  "bedrock-agentcore:ListGatewayTargets": [
+   "list",
+   "gateway"
+  ],
+  "bedrock-agentcore:ListGateways": [
+   "list"
+  ],
+  "bedrock-agentcore:ListOauth2CredentialProviders": [
+   "read",
+   "oauth2credentialprovider",
+   "token-vault"
+  ],
+  "bedrock-agentcore:ListWorkloadIdentities": [
+   "read",
+   "workload-identity",
+   "workload-identity-directory"
+  ],
+  "bedrock-agentcore:PutResourcePolicy": [
+   "write",
+   "gateway",
+   "runtime",
+   "runtime-endpoint"
+  ],
+  "bedrock-agentcore:SynchronizeGatewayTargets": [
+   "permissions",
+   "gateway"
+  ],
+  "cloudformation:CreateChangeSet": [
+   "write",
+   "stack"
+  ],
+  "cloudformation:CreateStack": [
+   "write",
+   "stack"
+  ],
+  "cloudformation:DeleteChangeSet": [
+   "write",
+   "stack"
+  ],
+  "cloudformation:DeleteStack": [
+   "write",
+   "stack"
+  ],
+  "cloudformation:DescribeChangeSet": [
+   "read",
+   "stack"
+  ],
+  "cloudformation:DescribeStackEvents": [
+   "read",
+   "stack"
+  ],
+  "cloudformation:DescribeStackResource": [
+   "read",
+   "stack"
+  ],
+  "cloudformation:DescribeStackResources": [
+   "read",
+   "stack"
+  ],
+  "cloudformation:DescribeStacks": [
+   "list",
+   "stack"
+  ],
+  "cloudformation:ExecuteChangeSet": [
+   "write",
+   "stack"
+  ],
+  "cloudformation:GetStackPolicy": [
+   "read",
+   "stack"
+  ],
+  "cloudformation:GetTemplate": [
+   "read",
+   "stack"
+  ],
+  "cloudformation:GetTemplateSummary": [
+   "read",
+   "stack",
+   "stackset"
+  ],
+  "cloudformation:ListStackResources": [
+   "list",
+   "stack"
+  ],
+  "cloudformation:ListStacks": [
+   "list"
+  ],
+  "cloudformation:SetStackPolicy": [
+   "permissions",
+   "stack"
+  ],
+  "cloudformation:UpdateStack": [
+   "write",
+   "stack"
+  ],
+  "cloudformation:UpdateTerminationProtection": [
+   "write",
+   "stack"
+  ],
+  "cloudtrail:LookupEvents": [
+   "read"
+  ],
+  "cloudwatch:DescribeAlarms": [
+   "read",
+   "alarm"
+  ],
+  "cognito-idp:DescribeUserPoolClient": [
+   "read",
+   "userpool"
+  ],
+  "dynamodb:DeleteTable": [
+   "write",
+   "table"
+  ],
+  "dynamodb:DescribeContinuousBackups": [
+   "read",
+   "table"
+  ],
+  "dynamodb:DescribeTable": [
+   "read",
+   "table"
+  ],
+  "dynamodb:GetItem": [
+   "read",
+   "table"
+  ],
+  "dynamodb:UpdateItem": [
+   "write",
+   "table"
+  ],
+  "dynamodb:UpdateTable": [
+   "write",
+   "table"
+  ],
+  "ec2:AcceptAddressTransfer": [
+   "write",
+   "elastic-ip"
+  ],
+  "ec2:AllocateAddress": [
+   "write",
+   "elastic-ip",
+   "ipam-pool",
+   "ipv4pool-ec2"
+  ],
+  "ec2:AssignPrivateNatGatewayAddress": [
+   "write",
+   "natgateway"
+  ],
+  "ec2:AssociateAddress": [
+   "write",
+   "elastic-ip",
+   "instance",
+   "network-interface"
+  ],
+  "ec2:AssociateIamInstanceProfile": [
+   "write",
+   "instance"
+  ],
+  "ec2:AssociateNatGatewayAddress": [
+   "write",
+   "elastic-ip",
+   "natgateway"
+  ],
+  "ec2:AssociateRouteTable": [
+   "write",
+   "internet-gateway",
+   "ipv4pool-ec2",
+   "route-table",
+   "subnet",
+   "vpn-gateway"
+  ],
+  "ec2:AssociateSubnetCidrBlock": [
+   "write",
+   "ipam-pool",
+   "subnet"
+  ],
+  "ec2:AttachInternetGateway": [
+   "write",
+   "internet-gateway",
+   "vpc"
+  ],
+  "ec2:AttachVolume": [
+   "write",
+   "instance",
+   "volume"
+  ],
+  "ec2:AttachVpnGateway": [
+   "write",
+   "vpc",
+   "vpn-gateway"
+  ],
+  "ec2:AuthorizeSecurityGroupEgress": [
+   "write",
+   "security-group",
+   "security-group-rule"
+  ],
+  "ec2:AuthorizeSecurityGroupIngress": [
+   "write",
+   "security-group",
+   "security-group-rule"
+  ],
+  "ec2:CopyVolumes": [
+   "write",
+   "volume"
+  ],
+  "ec2:CreateInternetGateway": [
+   "write",
+   "internet-gateway"
+  ],
+  "ec2:CreateNatGateway": [
+   "write",
+   "elastic-ip",
+   "natgateway",
+   "subnet",
+   "vpc"
+  ],
+  "ec2:CreateRoute": [
+   "write",
+   "route-table"
+  ],
+  "ec2:CreateRouteTable": [
+   "write",
+   "route-table",
+   "vpc"
+  ],
+  "ec2:CreateSecurityGroup": [
+   "write",
+   "security-group",
+   "vpc"
+  ],
+  "ec2:CreateSnapshot": [
+   "write",
+   "snapshot",
+   "volume"
+  ],
+  "ec2:CreateSubnet": [
+   "write",
+   "ipam-pool",
+   "subnet",
+   "vpc"
+  ],
+  "ec2:CreateTags": [
+   "write",
+   "application-status-check",
+   "capacity-block",
+   "capacity-manager-data-export",
+   "capacity-reservation",
+   "capacity-reservation-cancellation-quote",
+   "capacity-reservation-fleet",
+   "carrier-gateway",
+   "client-vpn-endpoint",
+   "coip-pool",
+   "customer-gateway",
+   "declarative-policies-report",
+   "dedicated-host",
+   "dhcp-options",
+   "egress-only-internet-gateway",
+   "elastic-gpu",
+   "elastic-ip",
+   "export-image-task",
+   "export-instance-task",
+   "fleet",
+   "fpga-image",
+   "host-reservation",
+   "image",
+   "image-usage-report",
+   "import-image-task",
+   "import-snapshot-task",
+   "instance",
+   "instance-connect-endpoint",
+   "instance-event-window",
+   "internet-gateway",
+   "ipam",
+   "ipam-external-resource-verification-token",
+   "ipam-internet-registry-association",
+   "ipam-policy",
+   "ipam-pool",
+   "ipam-pool-allocation",
+   "ipam-prefix-list-resolver",
+   "ipam-prefix-list-resolver-target",
+   "ipam-resource-discovery",
+   "ipam-resource-discovery-association",
+   "ipam-scope",
+   "ipv4pool-ec2",
+   "ipv6pool-ec2",
+   "key-pair",
+   "launch-template",
+   "local-gateway",
+   "local-gateway-route-table",
+   "local-gateway-route-table-virtual-interface-group-association",
+   "local-gateway-route-table-vpc-association",
+   "local-gateway-virtual-interface",
+   "local-gateway-virtual-interface-group",
+   "natgateway",
+   "network-acl",
+   "network-insights-access-scope",
+   "network-insights-access-scope-analysis",
+   "network-insights-analysis",
+   "network-insights-path",
+   "network-interface",
+   "placement-group",
+   "prefix-list",
+   "replace-root-volume-task",
+   "reserved-instances",
+   "route-server",
+   "route-server-endpoint",
+   "route-server-peer",
+   "route-table",
+   "secondary-interface",
+   "secondary-network",
+   "secondary-subnet",
+   "security-group",
+   "security-group-rule",
+   "snapshot",
+   "spot-fleet-request",
+   "spot-instances-request",
+   "subnet",
+   "subnet-cidr-reservation",
+   "traffic-mirror-filter",
+   "traffic-mirror-filter-rule",
+   "traffic-mirror-session",
+   "traffic-mirror-target",
+   "transit-gateway",
+   "transit-gateway-attachment",
+   "transit-gateway-connect-peer",
+   "transit-gateway-metering-policy",
+   "transit-gateway-multicast-domain",
+   "transit-gateway-policy-table",
+   "transit-gateway-route-table",
+   "transit-gateway-route-table-announcement",
+   "verified-access-endpoint",
+   "verified-access-endpoint-target",
+   "verified-access-group",
+   "verified-access-instance",
+   "verified-access-policy",
+   "verified-access-trust-provider",
+   "volume",
+   "vpc",
+   "vpc-block-public-access-exclusion",
+   "vpc-encryption-control",
+   "vpc-endpoint",
+   "vpc-endpoint-connection",
+   "vpc-endpoint-service",
+   "vpc-endpoint-service-permission",
+   "vpc-flow-log",
+   "vpc-peering-connection",
+   "vpn-concentrator",
+   "vpn-connection",
+   "vpn-gateway"
+  ],
+  "ec2:CreateVolume": [
+   "write",
+   "snapshot",
+   "volume"
+  ],
+  "ec2:CreateVpc": [
+   "write",
+   "ipam-pool",
+   "ipv6pool-ec2",
+   "vpc"
+  ],
+  "ec2:CreateVpcEncryptionControl": [
+   "write",
+   "vpc",
+   "vpc-encryption-control"
+  ],
+  "ec2:CreateVpcEndpoint": [
+   "write",
+   "route-table",
+   "security-group",
+   "subnet",
+   "vpc",
+   "vpc-endpoint"
+  ],
+  "ec2:DeleteInternetGateway": [
+   "write",
+   "internet-gateway"
+  ],
+  "ec2:DeleteNatGateway": [
+   "write",
+   "natgateway"
+  ],
+  "ec2:DeleteNetworkInterface": [
+   "write",
+   "network-interface"
+  ],
+  "ec2:DeleteRoute": [
+   "write",
+   "route-table"
+  ],
+  "ec2:DeleteRouteTable": [
+   "write",
+   "route-table"
+  ],
+  "ec2:DeleteSecurityGroup": [
+   "write",
+   "security-group"
+  ],
+  "ec2:DeleteSubnet": [
+   "write",
+   "subnet"
+  ],
+  "ec2:DeleteTags": [
+   "write",
+   "application-status-check",
+   "capacity-block",
+   "capacity-manager-data-export",
+   "capacity-reservation",
+   "capacity-reservation-cancellation-quote",
+   "capacity-reservation-fleet",
+   "carrier-gateway",
+   "client-vpn-endpoint",
+   "coip-pool",
+   "customer-gateway",
+   "declarative-policies-report",
+   "dedicated-host",
+   "dhcp-options",
+   "egress-only-internet-gateway",
+   "elastic-gpu",
+   "elastic-ip",
+   "export-image-task",
+   "export-instance-task",
+   "fleet",
+   "fpga-image",
+   "host-reservation",
+   "image",
+   "image-usage-report",
+   "import-image-task",
+   "import-snapshot-task",
+   "instance",
+   "instance-connect-endpoint",
+   "instance-event-window",
+   "internet-gateway",
+   "ipam",
+   "ipam-external-resource-verification-token",
+   "ipam-internet-registry-association",
+   "ipam-policy",
+   "ipam-pool",
+   "ipam-pool-allocation",
+   "ipam-prefix-list-resolver",
+   "ipam-prefix-list-resolver-target",
+   "ipam-resource-discovery",
+   "ipam-resource-discovery-association",
+   "ipam-scope",
+   "ipv4pool-ec2",
+   "ipv6pool-ec2",
+   "key-pair",
+   "launch-template",
+   "local-gateway",
+   "local-gateway-route-table",
+   "local-gateway-route-table-virtual-interface-group-association",
+   "local-gateway-route-table-vpc-association",
+   "local-gateway-virtual-interface",
+   "local-gateway-virtual-interface-group",
+   "natgateway",
+   "network-acl",
+   "network-insights-access-scope",
+   "network-insights-access-scope-analysis",
+   "network-insights-analysis",
+   "network-insights-path",
+   "network-interface",
+   "placement-group",
+   "prefix-list",
+   "replace-root-volume-task",
+   "reserved-instances",
+   "route-server",
+   "route-server-endpoint",
+   "route-server-peer",
+   "route-table",
+   "secondary-interface",
+   "secondary-network",
+   "secondary-subnet",
+   "security-group",
+   "security-group-rule",
+   "snapshot",
+   "spot-fleet-request",
+   "spot-instances-request",
+   "subnet",
+   "subnet-cidr-reservation",
+   "traffic-mirror-filter",
+   "traffic-mirror-filter-rule",
+   "traffic-mirror-session",
+   "traffic-mirror-target",
+   "transit-gateway",
+   "transit-gateway-attachment",
+   "transit-gateway-connect-peer",
+   "transit-gateway-metering-policy",
+   "transit-gateway-multicast-domain",
+   "transit-gateway-policy-table",
+   "transit-gateway-route-table",
+   "transit-gateway-route-table-announcement",
+   "verified-access-endpoint",
+   "verified-access-endpoint-target",
+   "verified-access-group",
+   "verified-access-instance",
+   "verified-access-policy",
+   "verified-access-trust-provider",
+   "volume",
+   "vpc",
+   "vpc-block-public-access-exclusion",
+   "vpc-encryption-control",
+   "vpc-endpoint",
+   "vpc-endpoint-connection",
+   "vpc-endpoint-service",
+   "vpc-endpoint-service-permission",
+   "vpc-flow-log",
+   "vpc-peering-connection",
+   "vpn-concentrator",
+   "vpn-connection",
+   "vpn-gateway"
+  ],
+  "ec2:DeleteVolume": [
+   "write",
+   "volume"
+  ],
+  "ec2:DeleteVpc": [
+   "write",
+   "vpc"
+  ],
+  "ec2:DeleteVpcEndpoints": [
+   "write",
+   "vpc-endpoint"
+  ],
+  "ec2:DescribeAddresses": [
+   "list"
+  ],
+  "ec2:DescribeAvailabilityZones": [
+   "list"
+  ],
+  "ec2:DescribeIamInstanceProfileAssociations": [
+   "list"
+  ],
+  "ec2:DescribeImages": [
+   "list"
+  ],
+  "ec2:DescribeInstanceAttribute": [
+   "list",
+   "instance"
+  ],
+  "ec2:DescribeInstanceCreditSpecifications": [
+   "list"
+  ],
+  "ec2:DescribeInstanceStatus": [
+   "list"
+  ],
+  "ec2:DescribeInstances": [
+   "list"
+  ],
+  "ec2:DescribeInternetGateways": [
+   "list"
+  ],
+  "ec2:DescribeIpamPools": [
+   "list"
+  ],
+  "ec2:DescribeKeyPairs": [
+   "list"
+  ],
+  "ec2:DescribeLaunchTemplateVersions": [
+   "list"
+  ],
+  "ec2:DescribeLaunchTemplates": [
+   "list"
+  ],
+  "ec2:DescribeNatGateways": [
+   "list"
+  ],
+  "ec2:DescribeNetworkAcls": [
+   "list"
+  ],
+  "ec2:DescribeNetworkInterfaces": [
+   "list"
+  ],
+  "ec2:DescribePrefixLists": [
+   "list"
+  ],
+  "ec2:DescribeRouteTables": [
+   "list"
+  ],
+  "ec2:DescribeSecurityGroupRules": [
+   "list"
+  ],
+  "ec2:DescribeSecurityGroups": [
+   "list"
+  ],
+  "ec2:DescribeSnapshots": [
+   "list"
+  ],
+  "ec2:DescribeSubnets": [
+   "list"
+  ],
+  "ec2:DescribeTags": [
+   "list"
+  ],
+  "ec2:DescribeVolumeAttribute": [
+   "list",
+   "volume"
+  ],
+  "ec2:DescribeVolumes": [
+   "list"
+  ],
+  "ec2:DescribeVolumesModifications": [
+   "list"
+  ],
+  "ec2:DescribeVpcAttribute": [
+   "list",
+   "vpc"
+  ],
+  "ec2:DescribeVpcEncryptionControls": [
+   "list"
+  ],
+  "ec2:DescribeVpcEndpoints": [
+   "list"
+  ],
+  "ec2:DescribeVpcs": [
+   "list"
+  ],
+  "ec2:DescribeVpnGateways": [
+   "list"
+  ],
+  "ec2:DetachInternetGateway": [
+   "write",
+   "internet-gateway",
+   "vpc"
+  ],
+  "ec2:DetachVolume": [
+   "write",
+   "instance",
+   "volume"
+  ],
+  "ec2:DetachVpnGateway": [
+   "write",
+   "vpc",
+   "vpn-gateway"
+  ],
+  "ec2:DisassociateAddress": [
+   "write",
+   "elastic-ip",
+   "network-interface"
+  ],
+  "ec2:DisassociateIamInstanceProfile": [
+   "write",
+   "instance"
+  ],
+  "ec2:DisassociateNatGatewayAddress": [
+   "write",
+   "elastic-ip",
+   "natgateway",
+   "network-interface"
+  ],
+  "ec2:DisassociateRouteTable": [
+   "write",
+   "internet-gateway",
+   "ipv4pool-ec2",
+   "ipv6pool-ec2",
+   "route-table",
+   "subnet",
+   "vpn-gateway"
+  ],
+  "ec2:DisassociateSubnetCidrBlock": [
+   "write",
+   "subnet"
+  ],
+  "ec2:GetSecurityGroupsForVpc": [
+   "read",
+   "vpc"
+  ],
+  "ec2:ModifyInstanceAttribute": [
+   "write",
+   "instance",
+   "security-group",
+   "volume"
+  ],
+  "ec2:ModifyInstanceCreditSpecification": [
+   "write",
+   "instance"
+  ],
+  "ec2:ModifyInstanceMaintenanceOptions": [
+   "write",
+   "instance"
+  ],
+  "ec2:ModifyInstanceMetadataOptions": [
+   "write",
+   "instance"
+  ],
+  "ec2:ModifyInstancePlacement": [
+   "write",
+   "dedicated-host",
+   "instance",
+   "placement-group"
+  ],
+  "ec2:ModifyPrivateDnsNameOptions": [
+   "write",
+   "instance"
+  ],
+  "ec2:ModifySubnetAttribute": [
+   "write",
+   "subnet"
+  ],
+  "ec2:ModifyVolume": [
+   "write",
+   "volume"
+  ],
+  "ec2:ModifyVolumeAttribute": [
+   "write",
+   "volume"
+  ],
+  "ec2:ModifyVpcAttribute": [
+   "write",
+   "vpc"
+  ],
+  "ec2:ModifyVpcEndpoint": [
+   "write",
+   "route-table",
+   "security-group",
+   "subnet",
+   "vpc-endpoint"
+  ],
+  "ec2:ModifyVpcTenancy": [
+   "write",
+   "vpc"
+  ],
+  "ec2:MonitorInstances": [
+   "write",
+   "instance"
+  ],
+  "ec2:ReleaseAddress": [
+   "write",
+   "elastic-ip"
+  ],
+  "ec2:ReplaceIamInstanceProfileAssociation": [
+   "write",
+   "instance"
+  ],
+  "ec2:ReplaceRoute": [
+   "write",
+   "route-table"
+  ],
+  "ec2:ReplaceRouteTableAssociation": [
+   "write",
+   "internet-gateway",
+   "ipv4pool-ec2",
+   "ipv6pool-ec2",
+   "route-table",
+   "subnet",
+   "vpn-gateway"
+  ],
+  "ec2:RevokeSecurityGroupEgress": [
+   "write",
+   "security-group"
+  ],
+  "ec2:RevokeSecurityGroupIngress": [
+   "write",
+   "security-group"
+  ],
+  "ec2:RunInstances": [
+   "write",
+   "capacity-reservation",
+   "elastic-gpu",
+   "elastic-inference",
+   "group",
+   "image",
+   "instance",
+   "key-pair",
+   "launch-template",
+   "license-configuration",
+   "network-interface",
+   "placement-group",
+   "secondary-interface",
+   "secondary-subnet",
+   "security-group",
+   "snapshot",
+   "spot-instances-request",
+   "subnet",
+   "volume"
+  ],
+  "ec2:StartInstances": [
+   "write",
+   "group",
+   "instance",
+   "license-configuration"
+  ],
+  "ec2:StopInstances": [
+   "write",
+   "instance"
+  ],
+  "ec2:TerminateInstances": [
+   "write",
+   "instance"
+  ],
+  "ec2:UnassignPrivateNatGatewayAddress": [
+   "write",
+   "natgateway"
+  ],
+  "ec2:UnmonitorInstances": [
+   "write",
+   "instance"
+  ],
+  "ec2:UpdateSecurityGroupRuleDescriptionsEgress": [
+   "write",
+   "security-group"
+  ],
+  "ec2:UpdateSecurityGroupRuleDescriptionsIngress": [
+   "write",
+   "security-group"
+  ],
+  "ecs:DeleteService": [
+   "write",
+   "service"
+  ],
+  "ecs:DeregisterTaskDefinition": [
+   "write"
+  ],
+  "ecs:DescribeServices": [
+   "read",
+   "service"
+  ],
+  "ecs:ListServices": [
+   "list"
+  ],
+  "ecs:ListTaskDefinitionFamilies": [
+   "list"
+  ],
+  "ecs:ListTaskDefinitions": [
+   "list"
+  ],
+  "ecs:UpdateService": [
+   "write",
+   "service"
+  ],
+  "elasticloadbalancing:AddTags": [
+   "write",
+   "listener-rule/app",
+   "listener-rule/net",
+   "listener/app",
+   "listener/gwy",
+   "listener/net",
+   "loadbalancer",
+   "loadbalancer/app/",
+   "loadbalancer/gwy/",
+   "loadbalancer/net/",
+   "targetgroup",
+   "truststore"
+  ],
+  "elasticloadbalancing:CreateListener": [
+   "write",
+   "loadbalancer/app/",
+   "loadbalancer/gwy/",
+   "loadbalancer/net/"
+  ],
+  "elasticloadbalancing:CreateLoadBalancer": [
+   "write",
+   "loadbalancer",
+   "loadbalancer/app/",
+   "loadbalancer/gwy/",
+   "loadbalancer/net/"
+  ],
+  "elasticloadbalancing:CreateTargetGroup": [
+   "write",
+   "targetgroup"
+  ],
+  "elasticloadbalancing:DeleteListener": [
+   "write",
+   "listener/app",
+   "listener/gwy",
+   "listener/net"
+  ],
+  "elasticloadbalancing:DeleteLoadBalancer": [
+   "write",
+   "loadbalancer",
+   "loadbalancer/app/",
+   "loadbalancer/gwy/",
+   "loadbalancer/net/"
+  ],
+  "elasticloadbalancing:DeleteTargetGroup": [
+   "write",
+   "targetgroup"
+  ],
+  "elasticloadbalancing:DeregisterTargets": [
+   "write",
+   "targetgroup"
+  ],
+  "elasticloadbalancing:DescribeCapacityReservation": [
+   "read"
+  ],
+  "elasticloadbalancing:DescribeListenerAttributes": [
+   "read"
+  ],
+  "elasticloadbalancing:DescribeListeners": [
+   "read"
+  ],
+  "elasticloadbalancing:DescribeLoadBalancerAttributes": [
+   "read"
+  ],
+  "elasticloadbalancing:DescribeLoadBalancers": [
+   "list"
+  ],
+  "elasticloadbalancing:DescribeTags": [
+   "read"
+  ],
+  "elasticloadbalancing:DescribeTargetGroupAttributes": [
+   "read"
+  ],
+  "elasticloadbalancing:DescribeTargetGroups": [
+   "read"
+  ],
+  "elasticloadbalancing:DescribeTargetHealth": [
+   "read"
+  ],
+  "elasticloadbalancing:ModifyCapacityReservation": [
+   "write",
+   "loadbalancer/app/",
+   "loadbalancer/gwy/",
+   "loadbalancer/net/"
+  ],
+  "elasticloadbalancing:ModifyIpPools": [
+   "write",
+   "loadbalancer/app/"
+  ],
+  "elasticloadbalancing:ModifyListener": [
+   "write",
+   "listener/app",
+   "listener/gwy",
+   "listener/net"
+  ],
+  "elasticloadbalancing:ModifyListenerAttributes": [
+   "write",
+   "listener/app",
+   "listener/gwy",
+   "listener/net"
+  ],
+  "elasticloadbalancing:ModifyLoadBalancerAttributes": [
+   "write",
+   "loadbalancer",
+   "loadbalancer/app/",
+   "loadbalancer/gwy/",
+   "loadbalancer/net/"
+  ],
+  "elasticloadbalancing:ModifyTargetGroup": [
+   "write",
+   "targetgroup"
+  ],
+  "elasticloadbalancing:ModifyTargetGroupAttributes": [
+   "write",
+   "targetgroup"
+  ],
+  "elasticloadbalancing:RegisterTargets": [
+   "write",
+   "targetgroup"
+  ],
+  "elasticloadbalancing:RemoveTags": [
+   "write",
+   "listener-rule/app",
+   "listener-rule/net",
+   "listener/app",
+   "listener/gwy",
+   "listener/net",
+   "loadbalancer",
+   "loadbalancer/app/",
+   "loadbalancer/gwy/",
+   "loadbalancer/net/",
+   "targetgroup",
+   "truststore"
+  ],
+  "elasticloadbalancing:SetIpAddressType": [
+   "write",
+   "loadbalancer/app/",
+   "loadbalancer/gwy/",
+   "loadbalancer/net/"
+  ],
+  "elasticloadbalancing:SetSecurityGroups": [
+   "write",
+   "loadbalancer/app/",
+   "loadbalancer/net/"
+  ],
+  "elasticloadbalancing:SetSubnets": [
+   "write",
+   "loadbalancer/app/",
+   "loadbalancer/gwy/",
+   "loadbalancer/net/"
+  ],
+  "es:DeleteDomain": [
+   "write",
+   "domain"
+  ],
+  "es:DescribeDomain": [
+   "read",
+   "domain"
+  ],
+  "events:DeleteRule": [
+   "write",
+   "rule-on-custom-event-bus",
+   "rule-on-default-event-bus"
+  ],
+  "events:ListRules": [
+   "list"
+  ],
+  "events:ListTargetsByRule": [
+   "list",
+   "rule-on-custom-event-bus",
+   "rule-on-default-event-bus"
+  ],
+  "events:RemoveTargets": [
+   "write",
+   "rule-on-custom-event-bus",
+   "rule-on-default-event-bus"
+  ],
+  "glue:DeleteCatalog": [
+   "write",
+   "catalog",
+   "rootcatalog"
+  ],
+  "glue:DeleteConnection": [
+   "write",
+   "connection",
+   "rootcatalog"
+  ],
+  "glue:GetCatalogs": [
+   "read",
+   "catalog",
+   "rootcatalog"
+  ],
+  "glue:GetConnection": [
+   "read",
+   "connection",
+   "rootcatalog"
+  ],
+  "glue:GetConnections": [
+   "read",
+   "connection",
+   "rootcatalog"
+  ],
+  "iam:AddRoleToInstanceProfile": [
+   "write",
+   "instance-profile"
+  ],
+  "iam:AttachGroupPolicy": [
+   "permissions",
+   "group"
+  ],
+  "iam:AttachRolePolicy": [
+   "permissions",
+   "role"
+  ],
+  "iam:AttachUserPolicy": [
+   "permissions",
+   "user"
+  ],
+  "iam:CreateInstanceProfile": [
+   "write",
+   "instance-profile"
+  ],
+  "iam:CreatePolicy": [
+   "permissions",
+   "policy"
+  ],
+  "iam:CreatePolicyVersion": [
+   "permissions",
+   "policy"
+  ],
+  "iam:CreateRole": [
+   "write",
+   "role"
+  ],
+  "iam:CreateServiceLinkedRole": [
+   "write",
+   "role"
+  ],
+  "iam:DeleteGroupPolicy": [
+   "permissions",
+   "group"
+  ],
+  "iam:DeleteInstanceProfile": [
+   "write",
+   "instance-profile"
+  ],
+  "iam:DeletePolicy": [
+   "permissions",
+   "policy"
+  ],
+  "iam:DeletePolicyVersion": [
+   "permissions",
+   "policy"
+  ],
+  "iam:DeleteRole": [
+   "write",
+   "role"
+  ],
+  "iam:DeleteRolePermissionsBoundary": [
+   "permissions",
+   "role"
+  ],
+  "iam:DeleteRolePolicy": [
+   "permissions",
+   "role"
+  ],
+  "iam:DeleteUserPolicy": [
+   "permissions",
+   "user"
+  ],
+  "iam:DetachGroupPolicy": [
+   "permissions",
+   "group"
+  ],
+  "iam:DetachRolePolicy": [
+   "permissions",
+   "role"
+  ],
+  "iam:DetachUserPolicy": [
+   "permissions",
+   "user"
+  ],
+  "iam:GetGroupPolicy": [
+   "read",
+   "group"
+  ],
+  "iam:GetInstanceProfile": [
+   "read",
+   "instance-profile"
+  ],
+  "iam:GetPolicy": [
+   "read",
+   "policy"
+  ],
+  "iam:GetPolicyVersion": [
+   "read",
+   "policy"
+  ],
+  "iam:GetRole": [
+   "read",
+   "role"
+  ],
+  "iam:GetRolePolicy": [
+   "read",
+   "role"
+  ],
+  "iam:GetUserPolicy": [
+   "read",
+   "user"
+  ],
+  "iam:ListAttachedRolePolicies": [
+   "list",
+   "role"
+  ],
+  "iam:ListEntitiesForPolicy": [
+   "list",
+   "policy"
+  ],
+  "iam:ListInstanceProfiles": [
+   "list"
+  ],
+  "iam:ListPolicies": [
+   "list"
+  ],
+  "iam:ListPolicyVersions": [
+   "list",
+   "policy"
+  ],
+  "iam:ListRolePolicies": [
+   "list",
+   "role"
+  ],
+  "iam:ListRoleTags": [
+   "list",
+   "role"
+  ],
+  "iam:ListRoles": [
+   "list"
+  ],
+  "iam:PassRole": [
+   "write",
+   "role"
+  ],
+  "iam:PutGroupPolicy": [
+   "permissions",
+   "group"
+  ],
+  "iam:PutRolePermissionsBoundary": [
+   "permissions",
+   "role"
+  ],
+  "iam:PutRolePolicy": [
+   "permissions",
+   "role"
+  ],
+  "iam:PutUserPolicy": [
+   "permissions",
+   "user"
+  ],
+  "iam:RemoveRoleFromInstanceProfile": [
+   "write",
+   "instance-profile"
+  ],
+  "iam:TagRole": [
+   "write",
+   "role"
+  ],
+  "iam:UntagRole": [
+   "write",
+   "role"
+  ],
+  "iam:UpdateAssumeRolePolicy": [
+   "permissions",
+   "role"
+  ],
+  "iam:UpdateRole": [
+   "write",
+   "role"
+  ],
+  "iam:UpdateRoleDescription": [
+   "write",
+   "role"
+  ],
+  "kms:CreateAlias": [
+   "write",
+   "alias",
+   "key"
+  ],
+  "kms:CreateGrant": [
+   "permissions",
+   "key"
+  ],
+  "kms:CreateKey": [
+   "write"
+  ],
+  "kms:DeleteAlias": [
+   "write",
+   "alias",
+   "key"
+  ],
+  "kms:DescribeKey": [
+   "read",
+   "key"
+  ],
+  "kms:DisableKey": [
+   "write",
+   "key"
+  ],
+  "kms:DisableKeyRotation": [
+   "write",
+   "key"
+  ],
+  "kms:EnableKey": [
+   "write",
+   "key"
+  ],
+  "kms:EnableKeyRotation": [
+   "write",
+   "key"
+  ],
+  "kms:GenerateDataKeyWithoutPlaintext": [
+   "write",
+   "key"
+  ],
+  "kms:GetKeyPolicy": [
+   "read",
+   "key"
+  ],
+  "kms:GetKeyRotationStatus": [
+   "read",
+   "key"
+  ],
+  "kms:ListAliases": [
+   "list"
+  ],
+  "kms:ListKeys": [
+   "list"
+  ],
+  "kms:ListResourceTags": [
+   "list",
+   "key"
+  ],
+  "kms:PutKeyPolicy": [
+   "permissions",
+   "key"
+  ],
+  "kms:ReEncryptFrom": [
+   "write",
+   "key"
+  ],
+  "kms:ReEncryptTo": [
+   "write",
+   "key"
+  ],
+  "kms:ScheduleKeyDeletion": [
+   "write",
+   "key"
+  ],
+  "kms:TagResource": [
+   "write",
+   "key"
+  ],
+  "kms:UntagResource": [
+   "write",
+   "key"
+  ],
+  "kms:UpdateAlias": [
+   "write",
+   "alias",
+   "key"
+  ],
+  "kms:UpdateKeyDescription": [
+   "write",
+   "key"
+  ],
+  "lakeformation:DeregisterResource": [
+   "write"
+  ],
+  "lakeformation:GetDataLakeSettings": [
+   "read"
+  ],
+  "lakeformation:GrantPermissions": [
+   "permissions"
+  ],
+  "lakeformation:ListResources": [
+   "list"
+  ],
+  "lakeformation:RevokePermissions": [
+   "permissions"
+  ],
+  "lambda:DeleteFunction": [
+   "write",
+   "function"
+  ],
+  "lambda:GetAccountSettings": [
+   "read"
+  ],
+  "lambda:GetFunction": [
+   "read",
+   "function"
+  ],
+  "lambda:InvokeFunction": [
+   "write",
+   "function"
+  ],
+  "lambda:ListFunctions": [
+   "list"
+  ],
+  "lambda:ListTags": [
+   "read",
+   "capacityProvider",
+   "code signing config",
+   "eventSourceMapping",
+   "function",
+   "microvmImage",
+   "networkConnector",
+   "runtime",
+   "webFunction"
+  ],
+  "logs:CreateLogGroup": [
+   "write",
+   "log-group"
+  ],
+  "logs:DeleteLogGroup": [
+   "write",
+   "log-group"
+  ],
+  "logs:DeleteResourcePolicy": [
+   "permissions"
+  ],
+  "logs:DescribeLogGroups": [
+   "list"
+  ],
+  "logs:DescribeResourcePolicies": [
+   "list"
+  ],
+  "logs:FilterLogEvents": [
+   "read",
+   "log-group"
+  ],
+  "logs:ListTagsForResource": [
+   "list",
+   "anomaly-detector",
+   "delivery",
+   "delivery-destination",
+   "delivery-source",
+   "destination",
+   "log-group",
+   "lookup-table"
+  ],
+  "logs:PutRetentionPolicy": [
+   "write",
+   "log-group"
+  ],
+  "ram:ListResources": [
+   "list"
+  ],
+  "rds:DeleteDBCluster": [
+   "write",
+   "cluster",
+   "cluster-snapshot"
+  ],
+  "rds:DeleteDBInstance": [
+   "write",
+   "db"
+  ],
+  "rds:DeleteDBSubnetGroup": [
+   "write",
+   "subgrp"
+  ],
+  "rds:DescribeDBClusters": [
+   "list",
+   "cluster"
+  ],
+  "rds:DescribeDBInstances": [
+   "list",
+   "db"
+  ],
+  "rds:DescribeDBSubnetGroups": [
+   "list",
+   "subgrp"
+  ],
+  "rds:ModifyDBCluster": [
+   "write",
+   "cluster",
+   "cluster-pg",
+   "og",
+   "pg",
+   "subgrp"
+  ],
+  "rds:ModifyDBInstance": [
+   "write",
+   "db",
+   "db-capacity-reservation",
+   "og",
+   "pg",
+   "secgrp",
+   "subgrp"
+  ],
+  "route53:ChangeResourceRecordSets": [
+   "write",
+   "hostedzone"
+  ],
+  "route53:ListHostedZonesByVPC": [
+   "list"
+  ],
+  "route53:ListResourceRecordSets": [
+   "list",
+   "hostedzone"
+  ],
+  "s3:AbortMultipartUpload": [
+   "write",
+   "accesspointobject",
+   "object"
+  ],
+  "s3:CreateBucket": [
+   "write",
+   "bucket"
+  ],
+  "s3:CreateBucketMetadataTableConfiguration": [
+   "write",
+   "bucket"
+  ],
+  "s3:DeleteBucket": [
+   "write",
+   "bucket"
+  ],
+  "s3:DeleteBucketMetadataTableConfiguration": [
+   "write",
+   "bucket"
+  ],
+  "s3:DeleteBucketPolicy": [
+   "permissions",
+   "bucket"
+  ],
+  "s3:DeleteBucketWebsite": [
+   "write",
+   "bucket"
+  ],
+  "s3:DeleteObject": [
+   "write",
+   "accesspointobject",
+   "object"
+  ],
+  "s3:DeleteObjectVersion": [
+   "write",
+   "accesspointobject",
+   "object"
+  ],
+  "s3:GetAccelerateConfiguration": [
+   "read",
+   "bucket"
+  ],
+  "s3:GetAnalyticsConfiguration": [
+   "read",
+   "bucket"
+  ],
+  "s3:GetBucketAbac": [
+   "read",
+   "bucket"
+  ],
+  "s3:GetBucketAcl": [
+   "read",
+   "accesspoint",
+   "bucket"
+  ],
+  "s3:GetBucketCORS": [
+   "read",
+   "accesspoint",
+   "bucket"
+  ],
+  "s3:GetBucketDefaultStorageClass": [
+   "read",
+   "bucket"
+  ],
+  "s3:GetBucketLocation": [
+   "read",
+   "accesspoint",
+   "bucket"
+  ],
+  "s3:GetBucketLogging": [
+   "read",
+   "bucket"
+  ],
+  "s3:GetBucketMetadataTableConfiguration": [
+   "read",
+   "bucket"
+  ],
+  "s3:GetBucketNotification": [
+   "read",
+   "accesspoint",
+   "bucket"
+  ],
+  "s3:GetBucketObjectLockConfiguration": [
+   "read",
+   "bucket"
+  ],
+  "s3:GetBucketOwnershipControls": [
+   "read",
+   "bucket"
+  ],
+  "s3:GetBucketPolicy": [
+   "read",
+   "accesspoint",
+   "bucket"
+  ],
+  "s3:GetBucketPublicAccessBlock": [
+   "read",
+   "bucket"
+  ],
+  "s3:GetBucketTagging": [
+   "read",
+   "bucket"
+  ],
+  "s3:GetBucketVersioning": [
+   "read",
+   "bucket"
+  ],
+  "s3:GetBucketWebsite": [
+   "read",
+   "bucket"
+  ],
+  "s3:GetEncryptionConfiguration": [
+   "read",
+   "bucket"
+  ],
+  "s3:GetIntelligentTieringConfiguration": [
+   "read",
+   "bucket"
+  ],
+  "s3:GetInventoryConfiguration": [
+   "read",
+   "bucket"
+  ],
+  "s3:GetLifecycleConfiguration": [
+   "read",
+   "bucket"
+  ],
+  "s3:GetMetricsConfiguration": [
+   "read",
+   "bucket"
+  ],
+  "s3:GetObject": [
+   "read",
+   "accesspointobject",
+   "object"
+  ],
+  "s3:GetReplicationConfiguration": [
+   "read",
+   "bucket"
+  ],
+  "s3:ListAllMyBuckets": [
+   "list"
+  ],
+  "s3:ListBucket": [
+   "list",
+   "accesspoint",
+   "bucket"
+  ],
+  "s3:ListBucketVersions": [
+   "list",
+   "accesspoint",
+   "bucket"
+  ],
+  "s3:ListTagsForResource": [
+   "list",
+   "accessgrant",
+   "accessgrantsinstance",
+   "accessgrantslocation",
+   "accesspoint",
+   "bucket",
+   "storagelensgroup"
+  ],
+  "s3:PutAccelerateConfiguration": [
+   "write",
+   "bucket"
+  ],
+  "s3:PutAnalyticsConfiguration": [
+   "write",
+   "bucket"
+  ],
+  "s3:PutBucketAbac": [
+   "write",
+   "bucket"
+  ],
+  "s3:PutBucketAcl": [
+   "permissions",
+   "bucket"
+  ],
+  "s3:PutBucketCORS": [
+   "write",
+   "bucket"
+  ],
+  "s3:PutBucketDefaultStorageClass": [
+   "write",
+   "bucket"
+  ],
+  "s3:PutBucketLogging": [
+   "write",
+   "bucket"
+  ],
+  "s3:PutBucketNotification": [
+   "write",
+   "bucket"
+  ],
+  "s3:PutBucketObjectLockConfiguration": [
+   "write",
+   "bucket"
+  ],
+  "s3:PutBucketOwnershipControls": [
+   "permissions",
+   "bucket"
+  ],
+  "s3:PutBucketPolicy": [
+   "permissions",
+   "bucket"
+  ],
+  "s3:PutBucketPublicAccessBlock": [
+   "permissions",
+   "bucket"
+  ],
+  "s3:PutBucketTagging": [
+   "write",
+   "bucket"
+  ],
+  "s3:PutBucketVersioning": [
+   "write",
+   "bucket"
+  ],
+  "s3:PutBucketWebsite": [
+   "write",
+   "bucket"
+  ],
+  "s3:PutEncryptionConfiguration": [
+   "write",
+   "bucket"
+  ],
+  "s3:PutIntelligentTieringConfiguration": [
+   "write",
+   "bucket"
+  ],
+  "s3:PutInventoryConfiguration": [
+   "write",
+   "bucket"
+  ],
+  "s3:PutLifecycleConfiguration": [
+   "write",
+   "bucket"
+  ],
+  "s3:PutMetricsConfiguration": [
+   "write",
+   "bucket"
+  ],
+  "s3:PutObject": [
+   "write",
+   "accesspointobject",
+   "object"
+  ],
+  "s3:PutObjectAcl": [
+   "permissions",
+   "accesspointobject",
+   "object"
+  ],
+  "s3:PutReplicationConfiguration": [
+   "write",
+   "bucket"
+  ],
+  "s3:TagResource": [
+   "write",
+   "accessgrant",
+   "accessgrantsinstance",
+   "accessgrantslocation",
+   "accesspoint",
+   "bucket",
+   "storagelensgroup"
+  ],
+  "s3:UntagResource": [
+   "write",
+   "accessgrant",
+   "accessgrantsinstance",
+   "accessgrantslocation",
+   "accesspoint",
+   "bucket",
+   "storagelensgroup"
+  ],
+  "s3:UpdateBucketMetadataAnnotationTableConfiguration": [
+   "write",
+   "bucket"
+  ],
+  "s3:UpdateBucketMetadataInventoryTableConfiguration": [
+   "write",
+   "bucket"
+  ],
+  "s3:UpdateBucketMetadataJournalTableConfiguration": [
+   "write",
+   "bucket"
+  ],
+  "s3tables:CreateNamespace": [
+   "write",
+   "TableBucket"
+  ],
+  "s3tables:CreateTable": [
+   "write",
+   "TableBucket"
+  ],
+  "s3tables:CreateTableBucket": [
+   "write",
+   "TableBucket"
+  ],
+  "s3tables:GetTable": [
+   "read",
+   "Table"
+  ],
+  "s3tables:GetTableMetadataLocation": [
+   "read",
+   "Table"
+  ],
+  "s3tables:PutTableBucketPolicy": [
+   "permissions",
+   "TableBucket"
+  ],
+  "s3tables:PutTableEncryption": [
+   "write",
+   "Table"
+  ],
+  "s3tables:PutTablePolicy": [
+   "permissions",
+   "Table"
+  ],
+  "s3tables:UpdateTableMetadataLocation": [
+   "write",
+   "Table"
+  ],
+  "secretsmanager:CreateSecret": [
+   "write",
+   "Secret"
+  ],
+  "secretsmanager:DeleteSecret": [
+   "write",
+   "Secret"
+  ],
+  "secretsmanager:DescribeSecret": [
+   "read",
+   "Secret"
+  ],
+  "secretsmanager:GetSecretValue": [
+   "read",
+   "Secret"
+  ],
+  "secretsmanager:ListSecrets": [
+   "list"
+  ],
+  "secretsmanager:PutSecretValue": [
+   "write",
+   "Secret"
+  ],
+  "servicediscovery:DeleteService": [
+   "write",
+   "service"
+  ],
+  "servicediscovery:DeregisterInstance": [
+   "write",
+   "service"
+  ],
+  "servicediscovery:GetService": [
+   "read",
+   "service"
+  ],
+  "servicediscovery:ListInstances": [
+   "read",
+   "service"
+  ],
+  "servicediscovery:ListNamespaces": [
+   "read"
+  ],
+  "servicediscovery:ListServices": [
+   "read"
+  ],
+  "servicequotas:GetServiceQuota": [
+   "read",
+   "quota"
+  ],
+  "ssm:AddTagsToResource": [
+   "write",
+   "association",
+   "automation-execution",
+   "cloud-connector",
+   "document",
+   "instance",
+   "maintenancewindow",
+   "managed-instance",
+   "opsitem",
+   "opsmetadata",
+   "parameter",
+   "patchbaseline",
+   "task"
+  ],
+  "ssm:CreateAssociation": [
+   "write",
+   "association",
+   "document",
+   "instance",
+   "managed-instance"
+  ],
+  "ssm:DeleteAssociation": [
+   "write",
+   "association"
+  ],
+  "ssm:DeleteParameter": [
+   "write",
+   "parameter"
+  ],
+  "ssm:DescribeAssociation": [
+   "read",
+   "association"
+  ],
+  "ssm:DescribeInstanceInformation": [
+   "read"
+  ],
+  "ssm:DescribeParameters": [
+   "list"
+  ],
+  "ssm:GetCommandInvocation": [
+   "read"
+  ],
+  "ssm:GetParameter": [
+   "read",
+   "parameter"
+  ],
+  "ssm:GetParameters": [
+   "read",
+   "parameter"
+  ],
+  "ssm:GetParametersByPath": [
+   "read",
+   "parameter"
+  ],
+  "ssm:ListAssociations": [
+   "list"
+  ],
+  "ssm:ListCommands": [
+   "list"
+  ],
+  "ssm:ListTagsForResource": [
+   "list",
+   "association",
+   "automation-execution",
+   "cloud-connector",
+   "document",
+   "maintenancewindow",
+   "managed-instance",
+   "opsitem",
+   "opsmetadata",
+   "parameter",
+   "patchbaseline"
+  ],
+  "ssm:PutParameter": [
+   "write",
+   "parameter"
+  ],
+  "ssm:RemoveTagsFromResource": [
+   "write",
+   "association",
+   "automation-execution",
+   "cloud-connector",
+   "document",
+   "instance",
+   "maintenancewindow",
+   "managed-instance",
+   "opsitem",
+   "opsmetadata",
+   "parameter",
+   "patchbaseline",
+   "task"
+  ],
+  "ssm:SendCommand": [
+   "write",
+   "bucket",
+   "document",
+   "instance",
+   "managed-instance"
+  ],
+  "ssm:StartSession": [
+   "write",
+   "document",
+   "instance",
+   "managed-instance",
+   "task"
+  ],
+  "sts:AssumeRole": [
+   "write",
+   "role"
+  ],
+  "sts:GetCallerIdentity": [
+   "read"
+  ],
+  "vpc-lattice:CreateServiceNetworkVpcEndpointAssociation": [
+   "permissions"
+  ],
+  "vpce:AllowMultiRegion": [
+   "write",
+   "vpc-endpoint",
+   "vpc-endpoint-service"
+  ]
+ },
+ "arns": {
+  "apigateway": {
+   "AccessLogSettings": [
+    "arn:${Partition}:apigateway:${Region}::/apis/${ApiId}/stages/${StageName}/accesslogsettings"
+   ],
+   "Account": [
+    "arn:${Partition}:apigateway:${Region}::/account"
+   ],
+   "Api": [
+    "arn:${Partition}:apigateway:${Region}::/apis/${ApiId}"
+   ],
+   "ApiKey": [
+    "arn:${Partition}:apigateway:${Region}::/apikeys/${ApiKeyId}"
+   ],
+   "ApiKeys": [
+    "arn:${Partition}:apigateway:${Region}::/apikeys"
+   ],
+   "ApiMapping": [
+    "arn:${Partition}:apigateway:${Region}::/domainnames/${DomainName}/apimappings/${ApiMappingId}"
+   ],
+   "ApiMappings": [
+    "arn:${Partition}:apigateway:${Region}::/domainnames/${DomainName}/apimappings"
+   ],
+   "Apis": [
+    "arn:${Partition}:apigateway:${Region}::/apis"
+   ],
+   "Authorizer": [
+    "arn:${Partition}:apigateway:${Region}::/apis/${ApiId}/authorizers/${AuthorizerId}",
+    "arn:${Partition}:apigateway:${Region}::/restapis/${RestApiId}/authorizers/${AuthorizerId}"
+   ],
+   "Authorizers": [
+    "arn:${Partition}:apigateway:${Region}::/apis/${ApiId}/authorizers",
+    "arn:${Partition}:apigateway:${Region}::/restapis/${RestApiId}/authorizers"
+   ],
+   "AuthorizersCache": [
+    "arn:${Partition}:apigateway:${Region}::/apis/${ApiId}/stages/${StageName}/cache/authorizers"
+   ],
+   "BasePathMapping": [
+    "arn:${Partition}:apigateway:${Region}::/domainnames/${DomainName}/basepathmappings/${BasePath}"
+   ],
+   "BasePathMappings": [
+    "arn:${Partition}:apigateway:${Region}::/domainnames/${DomainName}/basepathmappings"
+   ],
+   "ClientCertificate": [
+    "arn:${Partition}:apigateway:${Region}::/clientcertificates/${ClientCertificateId}"
+   ],
+   "ClientCertificates": [
+    "arn:${Partition}:apigateway:${Region}::/clientcertificates"
+   ],
+   "Cors": [
+    "arn:${Partition}:apigateway:${Region}::/apis/${ApiId}/cors"
+   ],
+   "Deployment": [
+    "arn:${Partition}:apigateway:${Region}::/apis/${ApiId}/deployments/${DeploymentId}",
+    "arn:${Partition}:apigateway:${Region}::/restapis/${RestApiId}/deployments/${DeploymentId}"
+   ],
+   "Deployments": [
+    "arn:${Partition}:apigateway:${Region}::/apis/${ApiId}/deployments",
+    "arn:${Partition}:apigateway:${Region}::/restapis/${RestApiId}/deployments"
+   ],
+   "DocumentationPart": [
+    "arn:${Partition}:apigateway:${Region}::/restapis/${RestApiId}/documentation/parts/${DocumentationPartId}"
+   ],
+   "DocumentationParts": [
+    "arn:${Partition}:apigateway:${Region}::/restapis/${RestApiId}/documentation/parts"
+   ],
+   "DocumentationVersion": [
+    "arn:${Partition}:apigateway:${Region}::/restapis/${RestApiId}/documentation/versions/${DocumentationVersionId}"
+   ],
+   "DocumentationVersions": [
+    "arn:${Partition}:apigateway:${Region}::/restapis/${RestApiId}/documentation/versions"
+   ],
+   "DomainName": [
+    "arn:${Partition}:apigateway:${Region}::/domainnames/${DomainName}"
+   ],
+   "DomainNameAccessAssociations": [
+    "arn:${Partition}:apigateway:${Region}:${Account}:/domainnameaccessassociations"
+   ],
+   "DomainNames": [
+    "arn:${Partition}:apigateway:${Region}::/domainnames"
+   ],
+   "ExportedAPI": [
+    "arn:${Partition}:apigateway:${Region}::/apis/${ApiId}/exports/${Specification}"
+   ],
+   "GatewayResponse": [
+    "arn:${Partition}:apigateway:${Region}::/restapis/${RestApiId}/gatewayresponses/${ResponseType}"
+   ],
+   "GatewayResponses": [
+    "arn:${Partition}:apigateway:${Region}::/restapis/${RestApiId}/gatewayresponses"
+   ],
+   "Integration": [
+    "arn:${Partition}:apigateway:${Region}::/apis/${ApiId}/integrations/${IntegrationId}",
+    "arn:${Partition}:apigateway:${Region}::/restapis/${RestApiId}/resources/${ResourceId}/methods/${HttpMethodType}/integration"
+   ],
+   "IntegrationResponse": [
+    "arn:${Partition}:apigateway:${Region}::/apis/${ApiId}/integrations/${IntegrationId}/integrationresponses/${IntegrationResponseId}",
+    "arn:${Partition}:apigateway:${Region}::/restapis/${RestApiId}/resources/${ResourceId}/methods/${HttpMethodType}/integration/responses/${StatusCode}"
+   ],
+   "IntegrationResponses": [
+    "arn:${Partition}:apigateway:${Region}::/apis/${ApiId}/integrations/${IntegrationId}/integrationresponses"
+   ],
+   "Integrations": [
+    "arn:${Partition}:apigateway:${Region}::/apis/${ApiId}/integrations"
+   ],
+   "Method": [
+    "arn:${Partition}:apigateway:${Region}::/restapis/${RestApiId}/resources/${ResourceId}/methods/${HttpMethodType}"
+   ],
+   "MethodResponse": [
+    "arn:${Partition}:apigateway:${Region}::/restapis/${RestApiId}/resources/${ResourceId}/methods/${HttpMethodType}/responses/${StatusCode}"
+   ],
+   "Model": [
+    "arn:${Partition}:apigateway:${Region}::/apis/${ApiId}/models/${ModelId}",
+    "arn:${Partition}:apigateway:${Region}::/restapis/${RestApiId}/models/${ModelName}"
+   ],
+   "ModelTemplate": [
+    "arn:${Partition}:apigateway:${Region}::/apis/${ApiId}/models/${ModelId}/template"
+   ],
+   "Models": [
+    "arn:${Partition}:apigateway:${Region}::/apis/${ApiId}/models",
+    "arn:${Partition}:apigateway:${Region}::/restapis/${RestApiId}/models"
+   ],
+   "PrivateBasePathMapping": [
+    "arn:${Partition}:apigateway:${Region}::/domainnames/${DomainName}+${DomainIdentifier}/basepathmappings/${BasePath}"
+   ],
+   "PrivateBasePathMappings": [
+    "arn:${Partition}:apigateway:${Region}::/domainnames/${DomainName}+${DomainIdentifier}/basepathmappings"
+   ],
+   "PrivateDomainName": [
+    "arn:${Partition}:apigateway:${Region}:${Account}:/domainnames/${DomainName}+${DomainIdentifier}"
+   ],
+   "RequestValidator": [
+    "arn:${Partition}:apigateway:${Region}::/restapis/${RestApiId}/requestvalidators/${RequestValidatorId}"
+   ],
+   "RequestValidators": [
+    "arn:${Partition}:apigateway:${Region}::/restapis/${RestApiId}/requestvalidators"
+   ],
+   "Resource": [
+    "arn:${Partition}:apigateway:${Region}::/restapis/${RestApiId}/resources/${ResourceId}"
+   ],
+   "Resources": [
+    "arn:${Partition}:apigateway:${Region}::/restapis/${RestApiId}/resources"
+   ],
+   "RestApi": [
+    "arn:${Partition}:apigateway:${Region}::/restapis/${RestApiId}"
+   ],
+   "RestApis": [
+    "arn:${Partition}:apigateway:${Region}::/restapis"
+   ],
+   "Route": [
+    "arn:${Partition}:apigateway:${Region}::/apis/${ApiId}/routes/${RouteId}"
+   ],
+   "RouteRequestParameter": [
+    "arn:${Partition}:apigateway:${Region}::/apis/${ApiId}/routes/${RouteId}/requestparameters/${RequestParameterKey}"
+   ],
+   "RouteResponse": [
+    "arn:${Partition}:apigateway:${Region}::/apis/${ApiId}/routes/${RouteId}/routeresponses/${RouteResponseId}"
+   ],
+   "RouteResponses": [
+    "arn:${Partition}:apigateway:${Region}::/apis/${ApiId}/routes/${RouteId}/routeresponses"
+   ],
+   "RouteSettings": [
+    "arn:${Partition}:apigateway:${Region}::/apis/${ApiId}/stages/${StageName}/routesettings/${RouteKey}"
+   ],
+   "Routes": [
+    "arn:${Partition}:apigateway:${Region}::/apis/${ApiId}/routes"
+   ],
+   "Sdk": [
+    "arn:${Partition}:apigateway:${Region}::/restapis/${RestApiId}/stages/${StageName}/sdks/${SdkType}"
+   ],
+   "Stage": [
+    "arn:${Partition}:apigateway:${Region}::/apis/${ApiId}/stages/${StageName}",
+    "arn:${Partition}:apigateway:${Region}::/restapis/${RestApiId}/stages/${StageName}"
+   ],
+   "Stages": [
+    "arn:${Partition}:apigateway:${Region}::/apis/${ApiId}/stages",
+    "arn:${Partition}:apigateway:${Region}::/restapis/${RestApiId}/stages"
+   ],
+   "Tags": [
+    "arn:${Partition}:apigateway:${Region}::/tags/${UrlEncodedResourceARN}"
+   ],
+   "UsagePlan": [
+    "arn:${Partition}:apigateway:${Region}::/usageplans/${UsagePlanId}"
+   ],
+   "UsagePlanKey": [
+    "arn:${Partition}:apigateway:${Region}::/usageplans/${UsagePlanId}/keys/${Id}"
+   ],
+   "UsagePlanKeys": [
+    "arn:${Partition}:apigateway:${Region}::/usageplans/${UsagePlanId}/keys"
+   ],
+   "UsagePlans": [
+    "arn:${Partition}:apigateway:${Region}::/usageplans"
+   ],
+   "VpcLink": [
+    "arn:${Partition}:apigateway:${Region}::/vpclinks/${VpcLinkId}"
+   ],
+   "VpcLinks": [
+    "arn:${Partition}:apigateway:${Region}::/vpclinks"
+   ]
+  },
+  "athena": {
+   "capacity-reservation": [
+    "arn:${Partition}:athena:${Region}:${Account}:capacity-reservation/${CapacityReservationName}"
+   ],
+   "datacatalog": [
+    "arn:${Partition}:athena:${Region}:${Account}:datacatalog/${DataCatalogName}"
+   ],
+   "session": [
+    "arn:${Partition}:athena:${Region}:${Account}:workgroup/${WorkGroupName}/session/${SessionId}"
+   ],
+   "system-table": [
+    "arn:${Partition}:athena:${Region}:${Account}:system-table/${TableName}"
+   ],
+   "workgroup": [
+    "arn:${Partition}:athena:${Region}:${Account}:workgroup/${WorkGroupName}"
+   ]
+  },
+  "bedrock-agentcore": {
+   "apikeycredentialprovider": [
+    "arn:${Partition}:bedrock-agentcore:${Region}:${Account}:token-vault/${TokenVaultId}/apikeycredentialprovider/${Name}"
+   ],
+   "gateway": [
+    "arn:${Partition}:bedrock-agentcore:${Region}:${Account}:gateway/${GatewayId}"
+   ],
+   "harness": [
+    "arn:${Partition}:bedrock-agentcore:${Region}:${Account}:harness/${HarnessId}"
+   ],
+   "harness-endpoint": [
+    "arn:${Partition}:bedrock-agentcore:${Region}:${Account}:harness/${HarnessId}/harness-endpoint/${Name}"
+   ],
+   "oauth2credentialprovider": [
+    "arn:${Partition}:bedrock-agentcore:${Region}:${Account}:token-vault/${TokenVaultId}/oauth2credentialprovider/${Name}"
+   ],
+   "runtime": [
+    "arn:${Partition}:bedrock-agentcore:${Region}:${Account}:runtime/${RuntimeId}"
+   ],
+   "runtime-endpoint": [
+    "arn:${Partition}:bedrock-agentcore:${Region}:${Account}:runtime/${RuntimeId}/runtime-endpoint/${Name}"
+   ],
+   "token-vault": [
+    "arn:${Partition}:bedrock-agentcore:${Region}:${Account}:token-vault/${TokenVaultId}"
+   ],
+   "workload-identity": [
+    "arn:${Partition}:bedrock-agentcore:${Region}:${Account}:workload-identity-directory/${DirectoryId}/workload-identity/${WorkloadIdentityName}"
+   ],
+   "workload-identity-directory": [
+    "arn:${Partition}:bedrock-agentcore:${Region}:${Account}:workload-identity-directory/${DirectoryId}"
+   ]
+  },
+  "cloudformation": {
+   "stack": [
+    "arn:${Partition}:cloudformation:${Region}:${Account}:stack/${StackName}/${Id}"
+   ],
+   "stackset": [
+    "arn:${Partition}:cloudformation:${Region}:${Account}:stackset/${StackSetName}:${Id}"
+   ]
+  },
+  "cloudwatch": {
+   "alarm": [
+    "arn:${Partition}:cloudwatch:${Region}:${Account}:alarm:${AlarmName}"
+   ]
+  },
+  "cognito-idp": {
+   "userpool": [
+    "arn:${Partition}:cognito-idp:${Region}:${Account}:userpool/${UserPoolId}"
+   ]
+  },
+  "dynamodb": {
+   "table": [
+    "arn:${Partition}:dynamodb:${Region}:${Account}:table/${TableName}"
+   ]
+  },
+  "ec2": {
+   "application-status-check": [
+    "arn:${Partition}:ec2:${Region}:${Account}:application-status-check/${ApplicationStatusCheckId}"
+   ],
+   "capacity-block": [
+    "arn:${Partition}:ec2:${Region}:${Account}:capacity-block/${CapacityBlockId}"
+   ],
+   "capacity-manager-data-export": [
+    "arn:${Partition}:ec2:${Region}:${Account}:capacity-manager-data-export/${CapacityManagerDataExportId}"
+   ],
+   "capacity-reservation": [
+    "arn:${Partition}:ec2:${Region}:${Account}:capacity-reservation/${CapacityReservationId}"
+   ],
+   "capacity-reservation-cancellation-quote": [
+    "arn:${Partition}:ec2:${Region}:${Account}:capacity-reservation-cancellation-quote/${CapacityReservationCancellationQuoteId}"
+   ],
+   "capacity-reservation-fleet": [
+    "arn:${Partition}:ec2:${Region}:${Account}:capacity-reservation-fleet/${CapacityReservationFleetId}"
+   ],
+   "carrier-gateway": [
+    "arn:${Partition}:ec2:${Region}:${Account}:carrier-gateway/${CarrierGatewayId}"
+   ],
+   "client-vpn-endpoint": [
+    "arn:${Partition}:ec2:${Region}:${Account}:client-vpn-endpoint/${ClientVpnEndpointId}"
+   ],
+   "coip-pool": [
+    "arn:${Partition}:ec2:${Region}:${Account}:coip-pool/${Ipv4PoolCoipId}"
+   ],
+   "customer-gateway": [
+    "arn:${Partition}:ec2:${Region}:${Account}:customer-gateway/${CustomerGatewayId}"
+   ],
+   "declarative-policies-report": [
+    "arn:${Partition}:ec2:${Region}:${Account}:declarative-policies-report/${DeclarativePoliciesReportId}"
+   ],
+   "dedicated-host": [
+    "arn:${Partition}:ec2:${Region}:${Account}:dedicated-host/${DedicatedHostId}"
+   ],
+   "dhcp-options": [
+    "arn:${Partition}:ec2:${Region}:${Account}:dhcp-options/${DhcpOptionsId}"
+   ],
+   "egress-only-internet-gateway": [
+    "arn:${Partition}:ec2:${Region}:${Account}:egress-only-internet-gateway/${EgressOnlyInternetGatewayId}"
+   ],
+   "elastic-gpu": [
+    "arn:${Partition}:ec2:${Region}:${Account}:elastic-gpu/${ElasticGpuId}"
+   ],
+   "elastic-inference": [
+    "arn:${Partition}:elastic-inference:${Region}:${Account}:elastic-inference-accelerator/${AcceleratorId}"
+   ],
+   "elastic-ip": [
+    "arn:${Partition}:ec2:${Region}:${Account}:elastic-ip/${AllocationId}"
+   ],
+   "export-image-task": [
+    "arn:${Partition}:ec2:${Region}:${Account}:export-image-task/${ExportImageTaskId}"
+   ],
+   "export-instance-task": [
+    "arn:${Partition}:ec2:${Region}:${Account}:export-instance-task/${ExportTaskId}"
+   ],
+   "fleet": [
+    "arn:${Partition}:ec2:${Region}:${Account}:fleet/${FleetId}"
+   ],
+   "fpga-image": [
+    "arn:${Partition}:ec2:${Region}:${Account}:fpga-image/${FpgaImageId}"
+   ],
+   "group": [
+    "arn:${Partition}:resource-groups:${Region}:${Account}:group/${GroupName}"
+   ],
+   "host-reservation": [
+    "arn:${Partition}:ec2:${Region}:${Account}:host-reservation/${HostReservationId}"
+   ],
+   "image": [
+    "arn:${Partition}:ec2:${Region}::image/${ImageId}"
+   ],
+   "image-usage-report": [
+    "arn:${Partition}:ec2:${Region}:${Account}:image-usage-report/${ImageUsageReportId}"
+   ],
+   "import-image-task": [
+    "arn:${Partition}:ec2:${Region}:${Account}:import-image-task/${ImportImageTaskId}"
+   ],
+   "import-snapshot-task": [
+    "arn:${Partition}:ec2:${Region}:${Account}:import-snapshot-task/${ImportSnapshotTaskId}"
+   ],
+   "instance": [
+    "arn:${Partition}:ec2:${Region}:${Account}:instance/${InstanceId}"
+   ],
+   "instance-connect-endpoint": [
+    "arn:${Partition}:ec2:${Region}:${Account}:instance-connect-endpoint/${InstanceConnectEndpointId}"
+   ],
+   "instance-event-window": [
+    "arn:${Partition}:ec2:${Region}:${Account}:instance-event-window/${InstanceEventWindowId}"
+   ],
+   "internet-gateway": [
+    "arn:${Partition}:ec2:${Region}:${Account}:internet-gateway/${InternetGatewayId}"
+   ],
+   "ipam": [
+    "arn:${Partition}:ec2::${Account}:ipam/${IpamId}"
+   ],
+   "ipam-external-resource-verification-token": [
+    "arn:${Partition}:ec2::${Account}:ipam-external-resource-verification-token/${IpamExternalResourceVerificationTokenId}"
+   ],
+   "ipam-internet-registry-association": [
+    "arn:${Partition}:ec2::${Account}:ipam-internet-registry-association/${IpamInternetRegistryAssociationId}"
+   ],
+   "ipam-policy": [
+    "arn:${Partition}:ec2::${Account}:ipam-policy/${IpamPolicyId}"
+   ],
+   "ipam-pool": [
+    "arn:${Partition}:ec2::${Account}:ipam-pool/${IpamPoolId}"
+   ],
+   "ipam-pool-allocation": [
+    "arn:${Partition}:ec2:${Region}:${Account}:ipam-pool-allocation/${IpamPoolAllocationId}"
+   ],
+   "ipam-prefix-list-resolver": [
+    "arn:${Partition}:ec2::${Account}:ipam-prefix-list-resolver/${IpamPrefixListResolverId}"
+   ],
+   "ipam-prefix-list-resolver-target": [
+    "arn:${Partition}:ec2::${Account}:ipam-prefix-list-resolver-target/${IpamPrefixListResolverTargetId}"
+   ],
+   "ipam-resource-discovery": [
+    "arn:${Partition}:ec2::${Account}:ipam-resource-discovery/${IpamResourceDiscoveryId}"
+   ],
+   "ipam-resource-discovery-association": [
+    "arn:${Partition}:ec2::${Account}:ipam-resource-discovery-association/${IpamResourceDiscoveryAssociationId}"
+   ],
+   "ipam-scope": [
+    "arn:${Partition}:ec2::${Account}:ipam-scope/${IpamScopeId}"
+   ],
+   "ipv4pool-ec2": [
+    "arn:${Partition}:ec2:${Region}:${Account}:ipv4pool-ec2/${Ipv4PoolEc2Id}"
+   ],
+   "ipv6pool-ec2": [
+    "arn:${Partition}:ec2:${Region}:${Account}:ipv6pool-ec2/${Ipv6PoolEc2Id}"
+   ],
+   "key-pair": [
+    "arn:${Partition}:ec2:${Region}:${Account}:key-pair/${KeyPairName}"
+   ],
+   "launch-template": [
+    "arn:${Partition}:ec2:${Region}:${Account}:launch-template/${LaunchTemplateId}"
+   ],
+   "license-configuration": [
+    "arn:${Partition}:license-manager:${Region}:${Account}:license-configuration:${LicenseConfigurationId}"
+   ],
+   "local-gateway": [
+    "arn:${Partition}:ec2:${Region}:${Account}:local-gateway/${LocalGatewayId}"
+   ],
+   "local-gateway-route-table": [
+    "arn:${Partition}:ec2:${Region}:${Account}:local-gateway-route-table/${LocalGatewayRoutetableId}"
+   ],
+   "local-gateway-route-table-virtual-interface-group-association": [
+    "arn:${Partition}:ec2:${Region}:${Account}:local-gateway-route-table-virtual-interface-group-association/${LocalGatewayRouteTableVirtualInterfaceGroupAssociationId}"
+   ],
+   "local-gateway-route-table-vpc-association": [
+    "arn:${Partition}:ec2:${Region}:${Account}:local-gateway-route-table-vpc-association/${LocalGatewayRouteTableVpcAssociationId}"
+   ],
+   "local-gateway-virtual-interface": [
+    "arn:${Partition}:ec2:${Region}:${Account}:local-gateway-virtual-interface/${LocalGatewayVirtualInterfaceId}"
+   ],
+   "local-gateway-virtual-interface-group": [
+    "arn:${Partition}:ec2:${Region}:${Account}:local-gateway-virtual-interface-group/${LocalGatewayVirtualInterfaceGroupId}"
+   ],
+   "natgateway": [
+    "arn:${Partition}:ec2:${Region}:${Account}:natgateway/${NatGatewayId}"
+   ],
+   "network-acl": [
+    "arn:${Partition}:ec2:${Region}:${Account}:network-acl/${NaclId}"
+   ],
+   "network-insights-access-scope": [
+    "arn:${Partition}:ec2:${Region}:${Account}:network-insights-access-scope/${NetworkInsightsAccessScopeId}"
+   ],
+   "network-insights-access-scope-analysis": [
+    "arn:${Partition}:ec2:${Region}:${Account}:network-insights-access-scope-analysis/${NetworkInsightsAccessScopeAnalysisId}"
+   ],
+   "network-insights-analysis": [
+    "arn:${Partition}:ec2:${Region}:${Account}:network-insights-analysis/${NetworkInsightsAnalysisId}"
+   ],
+   "network-insights-path": [
+    "arn:${Partition}:ec2:${Region}:${Account}:network-insights-path/${NetworkInsightsPathId}"
+   ],
+   "network-interface": [
+    "arn:${Partition}:ec2:${Region}:${Account}:network-interface/${NetworkInterfaceId}"
+   ],
+   "placement-group": [
+    "arn:${Partition}:ec2:${Region}:${Account}:placement-group/${PlacementGroupName}"
+   ],
+   "prefix-list": [
+    "arn:${Partition}:ec2:${Region}:${Account}:prefix-list/${PrefixListId}"
+   ],
+   "replace-root-volume-task": [
+    "arn:${Partition}:ec2:${Region}:${Account}:replace-root-volume-task/${ReplaceRootVolumeTaskId}"
+   ],
+   "reserved-instances": [
+    "arn:${Partition}:ec2:${Region}:${Account}:reserved-instances/${ReservationId}"
+   ],
+   "route-server": [
+    "arn:${Partition}:ec2:${Region}:${Account}:route-server/${RouteServerId}"
+   ],
+   "route-server-endpoint": [
+    "arn:${Partition}:ec2:${Region}:${Account}:route-server-endpoint/${RouteServerEndpointId}"
+   ],
+   "route-server-peer": [
+    "arn:${Partition}:ec2:${Region}:${Account}:route-server-peer/${RouteServerPeerId}"
+   ],
+   "route-table": [
+    "arn:${Partition}:ec2:${Region}:${Account}:route-table/${RouteTableId}"
+   ],
+   "secondary-interface": [
+    "arn:${Partition}:ec2:${Region}:${Account}:secondary-interface/${SecondaryInterfaceId}"
+   ],
+   "secondary-network": [
+    "arn:${Partition}:ec2:${Region}:${Account}:secondary-network/${SecondaryNetworkId}"
+   ],
+   "secondary-subnet": [
+    "arn:${Partition}:ec2:${Region}:${Account}:secondary-subnet/${SecondarySubnetId}"
+   ],
+   "security-group": [
+    "arn:${Partition}:ec2:${Region}:${Account}:security-group/${SecurityGroupId}"
+   ],
+   "security-group-rule": [
+    "arn:${Partition}:ec2:${Region}:${Account}:security-group-rule/${SecurityGroupRuleId}"
+   ],
+   "snapshot": [
+    "arn:${Partition}:ec2:${Region}::snapshot/${SnapshotId}"
+   ],
+   "spot-fleet-request": [
+    "arn:${Partition}:ec2:${Region}:${Account}:spot-fleet-request/${SpotFleetRequestId}"
+   ],
+   "spot-instances-request": [
+    "arn:${Partition}:ec2:${Region}:${Account}:spot-instances-request/${SpotInstanceRequestId}"
+   ],
+   "subnet": [
+    "arn:${Partition}:ec2:${Region}:${Account}:subnet/${SubnetId}"
+   ],
+   "subnet-cidr-reservation": [
+    "arn:${Partition}:ec2:${Region}:${Account}:subnet-cidr-reservation/${SubnetCidrReservationId}"
+   ],
+   "traffic-mirror-filter": [
+    "arn:${Partition}:ec2:${Region}:${Account}:traffic-mirror-filter/${TrafficMirrorFilterId}"
+   ],
+   "traffic-mirror-filter-rule": [
+    "arn:${Partition}:ec2:${Region}:${Account}:traffic-mirror-filter-rule/${TrafficMirrorFilterRuleId}"
+   ],
+   "traffic-mirror-session": [
+    "arn:${Partition}:ec2:${Region}:${Account}:traffic-mirror-session/${TrafficMirrorSessionId}"
+   ],
+   "traffic-mirror-target": [
+    "arn:${Partition}:ec2:${Region}:${Account}:traffic-mirror-target/${TrafficMirrorTargetId}"
+   ],
+   "transit-gateway": [
+    "arn:${Partition}:ec2:${Region}:${Account}:transit-gateway/${TransitGatewayId}"
+   ],
+   "transit-gateway-attachment": [
+    "arn:${Partition}:ec2:${Region}:${Account}:transit-gateway-attachment/${TransitGatewayAttachmentId}"
+   ],
+   "transit-gateway-connect-peer": [
+    "arn:${Partition}:ec2:${Region}:${Account}:transit-gateway-connect-peer/${TransitGatewayConnectPeerId}"
+   ],
+   "transit-gateway-metering-policy": [
+    "arn:${Partition}:ec2:${Region}:${Account}:transit-gateway-metering-policy/${TransitGatewayMeteringPolicyId}"
+   ],
+   "transit-gateway-multicast-domain": [
+    "arn:${Partition}:ec2:${Region}:${Account}:transit-gateway-multicast-domain/${TransitGatewayMulticastDomainId}"
+   ],
+   "transit-gateway-policy-table": [
+    "arn:${Partition}:ec2:${Region}:${Account}:transit-gateway-policy-table/${TransitGatewayPolicyTableId}"
+   ],
+   "transit-gateway-route-table": [
+    "arn:${Partition}:ec2:${Region}:${Account}:transit-gateway-route-table/${TransitGatewayRouteTableId}"
+   ],
+   "transit-gateway-route-table-announcement": [
+    "arn:${Partition}:ec2:${Region}:${Account}:transit-gateway-route-table-announcement/${TransitGatewayRouteTableAnnouncementId}"
+   ],
+   "verified-access-endpoint": [
+    "arn:${Partition}:ec2:${Region}:${Account}:verified-access-endpoint/${VerifiedAccessEndpointId}"
+   ],
+   "verified-access-endpoint-target": [
+    "arn:${Partition}:ec2:${Region}:${Account}:verified-access-endpoint-target/${VerifiedAccessEndpointTargetId}"
+   ],
+   "verified-access-group": [
+    "arn:${Partition}:ec2:${Region}:${Account}:verified-access-group/${VerifiedAccessGroupId}"
+   ],
+   "verified-access-instance": [
+    "arn:${Partition}:ec2:${Region}:${Account}:verified-access-instance/${VerifiedAccessInstanceId}"
+   ],
+   "verified-access-policy": [
+    "arn:${Partition}:ec2:${Region}:${Account}:verified-access-policy/${VerifiedAccessPolicyId}"
+   ],
+   "verified-access-trust-provider": [
+    "arn:${Partition}:ec2:${Region}:${Account}:verified-access-trust-provider/${VerifiedAccessTrustProviderId}"
+   ],
+   "volume": [
+    "arn:${Partition}:ec2:${Region}:${Account}:volume/${VolumeId}"
+   ],
+   "vpc": [
+    "arn:${Partition}:ec2:${Region}:${Account}:vpc/${VpcId}"
+   ],
+   "vpc-block-public-access-exclusion": [
+    "arn:${Partition}:ec2:${Region}:${Account}:vpc-block-public-access-exclusion/${VpcBlockPublicAccessExclusionId}"
+   ],
+   "vpc-encryption-control": [
+    "arn:${Partition}:ec2:${Region}:${Account}:vpc-encryption-control/${VpcEncryptionControlId}"
+   ],
+   "vpc-endpoint": [
+    "arn:${Partition}:ec2:${Region}:${Account}:vpc-endpoint/${VpcEndpointId}"
+   ],
+   "vpc-endpoint-connection": [
+    "arn:${Partition}:ec2:${Region}:${Account}:vpc-endpoint-connection/${VpcEndpointConnectionId}"
+   ],
+   "vpc-endpoint-service": [
+    "arn:${Partition}:ec2:${Region}:${Account}:vpc-endpoint-service/${VpcEndpointServiceId}"
+   ],
+   "vpc-endpoint-service-permission": [
+    "arn:${Partition}:ec2:${Region}:${Account}:vpc-endpoint-service-permission/${VpcEndpointServicePermissionId}"
+   ],
+   "vpc-flow-log": [
+    "arn:${Partition}:ec2:${Region}:${Account}:vpc-flow-log/${VpcFlowLogId}"
+   ],
+   "vpc-peering-connection": [
+    "arn:${Partition}:ec2:${Region}:${Account}:vpc-peering-connection/${VpcPeeringConnectionId}"
+   ],
+   "vpn-concentrator": [
+    "arn:${Partition}:ec2:${Region}:${Account}:vpn-concentrator/${VpnConcentratorId}"
+   ],
+   "vpn-connection": [
+    "arn:${Partition}:ec2:${Region}:${Account}:vpn-connection/${VpnConnectionId}"
+   ],
+   "vpn-gateway": [
+    "arn:${Partition}:ec2:${Region}:${Account}:vpn-gateway/${VpnGatewayId}"
+   ]
+  },
+  "ecs": {
+   "service": [
+    "arn:${Partition}:ecs:${Region}:${Account}:service/${ClusterName}/${ServiceName}"
+   ]
+  },
+  "elasticloadbalancing": {
+   "listener-rule/app": [
+    "arn:${Partition}:elasticloadbalancing:${Region}:${Account}:listener-rule/app/${LoadBalancerName}/${LoadBalancerId}/${ListenerId}/${ListenerRuleId}"
+   ],
+   "listener-rule/net": [
+    "arn:${Partition}:elasticloadbalancing:${Region}:${Account}:listener-rule/net/${LoadBalancerName}/${LoadBalancerId}/${ListenerId}/${ListenerRuleId}"
+   ],
+   "listener/app": [
+    "arn:${Partition}:elasticloadbalancing:${Region}:${Account}:listener/app/${LoadBalancerName}/${LoadBalancerId}/${ListenerId}"
+   ],
+   "listener/gwy": [
+    "arn:${Partition}:elasticloadbalancing:${Region}:${Account}:listener/gwy/${LoadBalancerName}/${LoadBalancerId}/${ListenerId}"
+   ],
+   "listener/net": [
+    "arn:${Partition}:elasticloadbalancing:${Region}:${Account}:listener/net/${LoadBalancerName}/${LoadBalancerId}/${ListenerId}"
+   ],
+   "loadbalancer": [
+    "arn:${Partition}:elasticloadbalancing:${Region}:${Account}:loadbalancer/${LoadBalancerName}"
+   ],
+   "loadbalancer/app/": [
+    "arn:${Partition}:elasticloadbalancing:${Region}:${Account}:loadbalancer/app/${LoadBalancerName}/${LoadBalancerId}"
+   ],
+   "loadbalancer/gwy/": [
+    "arn:${Partition}:elasticloadbalancing:${Region}:${Account}:loadbalancer/gwy/${LoadBalancerName}/${LoadBalancerId}"
+   ],
+   "loadbalancer/net/": [
+    "arn:${Partition}:elasticloadbalancing:${Region}:${Account}:loadbalancer/net/${LoadBalancerName}/${LoadBalancerId}"
+   ],
+   "targetgroup": [
+    "arn:${Partition}:elasticloadbalancing:${Region}:${Account}:targetgroup/${TargetGroupName}/${TargetGroupId}"
+   ],
+   "truststore": [
+    "arn:${Partition}:elasticloadbalancing:${Region}:${Account}:truststore/${TrustStoreName}/${TrustStoreId}"
+   ]
+  },
+  "es": {
+   "domain": [
+    "arn:${Partition}:es:${Region}:${Account}:domain/${DomainName}"
+   ]
+  },
+  "events": {
+   "rule-on-custom-event-bus": [
+    "arn:${Partition}:events:${Region}:${Account}:rule/${EventBusName}/${RuleName}"
+   ],
+   "rule-on-default-event-bus": [
+    "arn:${Partition}:events:${Region}:${Account}:rule/${RuleName}"
+   ]
+  },
+  "glue": {
+   "catalog": [
+    "arn:${Partition}:glue:${Region}:${Account}:catalog/${CatalogName}"
+   ],
+   "connection": [
+    "arn:${Partition}:glue:${Region}:${Account}:connection/${ConnectionName}"
+   ],
+   "rootcatalog": [
+    "arn:${Partition}:glue:${Region}:${Account}:catalog"
+   ]
+  },
+  "iam": {
+   "group": [
+    "arn:${Partition}:iam::${Account}:group/${GroupNameWithPath}"
+   ],
+   "instance-profile": [
+    "arn:${Partition}:iam::${Account}:instance-profile/${InstanceProfileNameWithPath}"
+   ],
+   "policy": [
+    "arn:${Partition}:iam::${Account}:policy/${PolicyNameWithPath}"
+   ],
+   "role": [
+    "arn:${Partition}:iam::${Account}:role/${RoleNameWithPath}"
+   ],
+   "user": [
+    "arn:${Partition}:iam::${Account}:user/${UserNameWithPath}"
+   ]
+  },
+  "kms": {
+   "alias": [
+    "arn:${Partition}:kms:${Region}:${Account}:alias/${Alias}"
+   ],
+   "key": [
+    "arn:${Partition}:kms:${Region}:${Account}:key/${KeyId}"
+   ]
+  },
+  "lambda": {
+   "capacityProvider": [
+    "arn:${Partition}:lambda:${Region}:${Account}:capacity-provider:${CapacityProviderName}"
+   ],
+   "code signing config": [
+    "arn:${Partition}:lambda:${Region}:${Account}:code-signing-config:${CodeSigningConfigId}"
+   ],
+   "eventSourceMapping": [
+    "arn:${Partition}:lambda:${Region}:${Account}:event-source-mapping:${UUID}"
+   ],
+   "function": [
+    "arn:${Partition}:lambda:${Region}:${Account}:function:${FunctionName}"
+   ],
+   "microvmImage": [
+    "arn:${Partition}:lambda:${Region}:${Account}:microvm-image:${MicrovmImageName}"
+   ],
+   "networkConnector": [
+    "arn:${Partition}:lambda:${Region}:${Account}:network-connector:${NetworkConnectorId}"
+   ],
+   "runtime": [
+    "arn:${Partition}:lambda:${Region}:${Account}:runtime/${RuntimeName}"
+   ],
+   "webFunction": [
+    "arn:${Partition}:lambda:${Region}:${Account}:web-function/${FunctionName}"
+   ]
+  },
+  "logs": {
+   "anomaly-detector": [
+    "arn:${Partition}:logs:${Region}:${Account}:anomaly-detector:${DetectorId}"
+   ],
+   "delivery": [
+    "arn:${Partition}:logs:${Region}:${Account}:delivery:${DeliveryName}"
+   ],
+   "delivery-destination": [
+    "arn:${Partition}:logs:${Region}:${Account}:delivery-destination:${DeliveryDestinationName}"
+   ],
+   "delivery-source": [
+    "arn:${Partition}:logs:${Region}:${Account}:delivery-source:${DeliverySourceName}"
+   ],
+   "destination": [
+    "arn:${Partition}:logs:${Region}:${Account}:destination:${DestinationName}"
+   ],
+   "log-group": [
+    "arn:${Partition}:logs:${Region}:${Account}:log-group:${LogGroupName}"
+   ],
+   "lookup-table": [
+    "arn:${Partition}:logs:${Region}:${Account}:lookup-table:${LookupTableName}"
+   ]
+  },
+  "rds": {
+   "cluster": [
+    "arn:${Partition}:rds:${Region}:${Account}:cluster:${DbClusterInstanceName}"
+   ],
+   "cluster-pg": [
+    "arn:${Partition}:rds:${Region}:${Account}:cluster-pg:${ClusterParameterGroupName}"
+   ],
+   "cluster-snapshot": [
+    "arn:${Partition}:rds:${Region}:${Account}:cluster-snapshot:${ClusterSnapshotName}"
+   ],
+   "db": [
+    "arn:${Partition}:rds:${Region}:${Account}:db:${DbInstanceName}"
+   ],
+   "db-capacity-reservation": [
+    "arn:${Partition}:rds:${Region}:${Account}:db-capacity-reservation:${DBCapacityReservationIdentifier}"
+   ],
+   "og": [
+    "arn:${Partition}:rds:${Region}:${Account}:og:${OptionGroupName}"
+   ],
+   "pg": [
+    "arn:${Partition}:rds:${Region}:${Account}:pg:${ParameterGroupName}"
+   ],
+   "secgrp": [
+    "arn:${Partition}:rds:${Region}:${Account}:secgrp:${SecurityGroupName}"
+   ],
+   "subgrp": [
+    "arn:${Partition}:rds:${Region}:${Account}:subgrp:${SubnetGroupName}"
+   ]
+  },
+  "route53": {
+   "hostedzone": [
+    "arn:${Partition}:route53:::hostedzone/${Id}"
+   ]
+  },
+  "s3": {
+   "accessgrant": [
+    "arn:${Partition}:s3:${Region}:${Account}:access-grants/default/grant/${Token}"
+   ],
+   "accessgrantsinstance": [
+    "arn:${Partition}:s3:${Region}:${Account}:access-grants/default"
+   ],
+   "accessgrantslocation": [
+    "arn:${Partition}:s3:${Region}:${Account}:access-grants/default/location/${Token}"
+   ],
+   "accesspoint": [
+    "arn:${Partition}:s3:${Region}:${Account}:accesspoint/${AccessPointName}"
+   ],
+   "accesspointobject": [
+    "arn:${Partition}:s3:${Region}:${Account}:accesspoint/${AccessPointName}/object/${ObjectName}"
+   ],
+   "bucket": [
+    "arn:${Partition}:s3:::${BucketName}"
+   ],
+   "object": [
+    "arn:${Partition}:s3:::${BucketName}/${ObjectName}"
+   ],
+   "storagelensgroup": [
+    "arn:${Partition}:s3:${Region}:${Account}:storage-lens-group/${Name}"
+   ]
+  },
+  "s3tables": {
+   "Table": [
+    "arn:${Partition}:s3tables:${Region}:${Account}:bucket/${TableBucketName}/table/${TableID}"
+   ],
+   "TableBucket": [
+    "arn:${Partition}:s3tables:${Region}:${Account}:bucket/${TableBucketName}"
+   ]
+  },
+  "secretsmanager": {
+   "Secret": [
+    "arn:${Partition}:secretsmanager:${Region}:${Account}:secret:${SecretId}"
+   ]
+  },
+  "servicediscovery": {
+   "service": [
+    "arn:${Partition}:servicediscovery:${Region}:${Account}:service/${ServiceId}"
+   ]
+  },
+  "servicequotas": {
+   "quota": [
+    "arn:${Partition}:servicequotas:${Region}:${Account}:${ServiceCode}/${QuotaCode}"
+   ]
+  },
+  "ssm": {
+   "association": [
+    "arn:${Partition}:ssm:${Region}:${Account}:association/${AssociationId}"
+   ],
+   "automation-execution": [
+    "arn:${Partition}:ssm:${Region}:${Account}:automation-execution/${AutomationExecutionId}"
+   ],
+   "bucket": [
+    "arn:${Partition}:s3:::${BucketName}"
+   ],
+   "cloud-connector": [
+    "arn:${Partition}:ssm:${Region}:${Account}:cloud-connector/${CloudConnectorId}"
+   ],
+   "document": [
+    "arn:${Partition}:ssm:${Region}:${Account}:document/${DocumentName}"
+   ],
+   "instance": [
+    "arn:${Partition}:ec2:${Region}:${Account}:instance/${InstanceId}"
+   ],
+   "maintenancewindow": [
+    "arn:${Partition}:ssm:${Region}:${Account}:maintenancewindow/${ResourceId}"
+   ],
+   "managed-instance": [
+    "arn:${Partition}:ssm:${Region}:${Account}:managed-instance/${InstanceId}"
+   ],
+   "opsitem": [
+    "arn:${Partition}:ssm:${Region}:${Account}:opsitem/${ResourceId}"
+   ],
+   "opsmetadata": [
+    "arn:${Partition}:ssm:${Region}:${Account}:opsmetadata/${ResourceId}"
+   ],
+   "parameter": [
+    "arn:${Partition}:ssm:${Region}:${Account}:parameter/${ParameterNameWithoutLeadingSlash}"
+   ],
+   "patchbaseline": [
+    "arn:${Partition}:ssm:${Region}:${Account}:patchbaseline/${PatchBaselineIdResourceId}"
+   ],
+   "task": [
+    "arn:${Partition}:ecs:${Region}:${Account}:task/${TaskId}"
+   ]
+  },
+  "sts": {
+   "role": [
+    "arn:${Partition}:iam::${Account}:role/${RoleNameWithPath}"
+   ]
+  },
+  "vpce": {
+   "vpc-endpoint": [
+    "arn:${Partition}:ec2:${Region}:${Account}:vpc-endpoint/${VpcEndpointId}"
+   ],
+   "vpc-endpoint-service": [
+    "arn:${Partition}:ec2:${Region}:${Account}:vpc-endpoint-service/${VpcEndpointServiceId}"
+   ]
+  }
+ },
+ "not_actions": [
+  "s3:DeleteBucketAnalyticsConfiguration",
+  "s3:DeleteBucketCors",
+  "s3:DeleteBucketEncryption",
+  "s3:DeleteBucketLifecycle",
+  "s3:DeleteBucketMetricsConfiguration",
+  "s3:DeleteBucketReplication",
+  "s3:PutBucketReplication",
+  "s3:PutObjectLockConfiguration",
+  "vpc-lattice:DescribeServiceNetworkVpcEndpointAssociation"
+ ]
+}

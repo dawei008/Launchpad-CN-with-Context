@@ -1,0 +1,37 @@
+/* ============ token-styled agent flows inside the shell ============
+   The agent flows without a native page yet (system presets, Runtime import, a preset's
+   configure flow) are styled through the legacy names of theme/tokens.css, which are the
+   console's design variables. This file sets their shape: the components are drawn for
+   another type scale, and inside the shell (`.v2-classic`, the content area wrapping such a
+   page) they follow the console's. */
+
+/* ---------- page head ---------- */
+.v2-classic .vhead { margin-bottom: 16px; }
+.v2-classic .vhead h1 { font-stretch: normal; font-weight: 700; font-size: var(--lp-size-h1); line-height: var(--lp-line-h1); letter-spacing: 0; color: var(--v2-heading); }
+.v2-classic .kicker { letter-spacing: 0.08em; }
+
+/* ---------- surfaces ---------- */
+.v2-classic .panel,
+.v2-classic .tile { border-radius: var(--v2-radius); border-color: var(--v2-line); }
+.v2-classic .panel.brk::before,
+.v2-classic .panel.brk::after { display: none; }
+.v2-classic .phead h2 { font-stretch: normal; font-size: var(--lp-size-h3); line-height: var(--lp-line-h3); font-weight: 700; letter-spacing: 0; color: var(--v2-heading); }
+
+/* ---------- controls ---------- */
+.v2-classic .btn {
+  font-family: var(--v2-font); font-size: 14px; font-weight: 700; letter-spacing: 0; border-radius: var(--v2-radius-sm);
+  padding: 5px 16px; background: var(--v2-card); border-color: var(--v2-line-control); color: var(--v2-ink-2);
+}
+.v2-classic .btn:hover:not(:disabled) { border-color: var(--v2-ink-2); color: var(--v2-heading); background: var(--v2-fill-2); }
+.v2-classic .btn.primary { background: var(--v2-action); border-color: var(--v2-action); color: var(--v2-action-ink); }
+.v2-classic .btn.primary:hover:not(:disabled) { background: var(--v2-action-hover); border-color: var(--v2-action-hover); color: var(--v2-action-ink); }
+.v2-classic .search,
+.v2-classic select,
+.v2-classic textarea { border-radius: var(--v2-radius-sm); }
+.v2-classic textarea:focus { border-color: var(--v2-primary); outline: none; }
+.v2-classic .chip { border-radius: var(--v2-radius-sm); }
+
+/* ---------- tables ---------- */
+.v2-classic th { font-family: var(--v2-font); font-size: 14px; font-weight: 700; letter-spacing: 0; color: var(--v2-ink-2); background: var(--v2-card); }
+.v2-classic tr:hover td { background: var(--v2-fill); }
+.v2-classic td.pri { font-weight: 700; }

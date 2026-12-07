@@ -1,0 +1,9 @@
+customer_id,customer_name,city,segment,signup_date
+C001,Stonebridge Outdoor Co-op,Portland,Wholesale,2024-01-15
+C002,Vale Street Climbing Gym,Denver,Wholesale,2024-02-03
+C003,Marsh Hollow Scout Troop,Austin,Retail,2024-02-20
+C004,Quill and Compass Books,Portland,Retail,2024-03-11
+C005,Pike Ridge Hiking Club,Denver,Retail,2024-04-02
+C006,Wren Lake Summer Camp,Austin,Wholesale,2024-04-18
+C007,Harlow Bay Kayak Rentals,Seattle,Wholesale,2024-05-06
+C008,Linden Court School,Seattle,Retail,2024-05-22

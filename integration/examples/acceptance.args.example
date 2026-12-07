@@ -1,0 +1,62 @@
+# $WORK/acceptance.args：验收驱动（integration/acceptance/lpcoa-acceptance）的参数。每行一个：先是参数名，下一行是它的值。
+# 复制到检出之外再填；值从部署的变量文件抄，不要从旧脚本或结果文件里抄。没有一项有默认值。
+# 空行和以 # 开头的行是说明，不算参数：暂时没有值可填的参数，把它的两行都在行首加 #。
+--region
+cn-northwest-1
+--launchpad-env
+v3
+--gateway-name
+launchpad-gw-v3
+--target-name
+coa
+--runtime-arn
+arn:aws-cn:bedrock-agentcore:cn-northwest-1:<ACCOUNT_ID>:runtime/coa3_v3_mcp_svc_launchpad-<后缀>
+--coa-prefix
+coa3
+--coa-env
+v3
+--identity-name
+launchpad
+--principal
+<服务身份的主体>
+--console-url
+https://<控制台地址>:8443
+--issuer
+https://<入口地址>:8443/idp/realms/platform
+--ca-file
+/仓库之外/lpcoa-v3/entry-ca.pem
+--console-workspace
+<工作区ID>
+--console-user
+local-admin
+--console-password-parameter
+<存它密码的SSM参数名，以 -v3 结尾>
+--evidence-dir
+/仓库之外/lpcoa-v3/acceptance
+
+# 数据域：经网关读数据的三项（27、29、30）和读数据页面的两项（28、38）才要。刚装完的环境还没有数据域：
+# 把下面四行在行首加 #，别的项照常能跑；建好数据域、开放给 Agent 之后再填回来。
+--namespace-id
+<一个开放给 Agent 的数据域的ID>
+--unpinned-namespace-id
+<另一个没有开放给 Agent 的数据域的ID>
+
+# 以下是各项自己的参数：选了那一项才要求。不跑的项，它的参数没有值可填时同样在行首加 #。
+--model-provider-name
+<模型提供方在控制台里的名字>
+--model-base-url
+https://<模型网关的地址>/v1
+--model-name
+<模型在模型网关上的名字>
+--fixture
+/仓库之外/lpcoa-v3/granted-fixture.json
+--expect-calls-per-minute
+300
+--expect-calls-per-day
+50000
+--concurrent-sign-ins
+<一堂课的人数>
+--launchpad-stack-name
+launchpad-cn-ec2-v3
+--agent-questions
+/仓库之外/lpcoa-v3/agent-questions.json

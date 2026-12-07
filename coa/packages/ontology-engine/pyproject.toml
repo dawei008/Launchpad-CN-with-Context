@@ -1,0 +1,70 @@
+[project]
+name = "coa-ontology"
+version = "1.0.8"
+description = "Ontology Engine — induction of OWL 2 ontologies from relational schemas and documents"
+requires-python = ">=3.12"
+
+dependencies = [
+    "coa-common",
+    "coa-control-plane-server",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "httpx>=0.27",
+    "boto3>=1.35",
+    "rdflib>=7.0",
+    "owlready2>=0.46",
+    "pyshacl>=0.26",
+    "pydantic>=2.13.4",
+    "pyyaml>=6.0",
+    "opensearch-py>=2.5",
+    "aiosqlite>=0.20",
+    "sqlalchemy>=2.0",
+    "sqlglot>=25.0",
+    "defusedxml>=0.7",
+    # 2026.10.19 is the first certifi bundle without the roots behind the compromised
+    # emSign intermediates. botocore also uses certifi's bundle over its own when installed.
+    "certifi>=2026.10.19",
+    "botocore>=1.35",
+    "starlette>=1.4.1",
+]
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"coa_ontology.inducer.strategies" = ["prompts/*.prompt"]
+
+[tool.pytest.ini_options]
+# One test may run for ten minutes; then the process it runs in is ended (pytest-timeout;
+# under xdist that is one worker). A test that needs longer carries its own
+# @pytest.mark.timeout(<seconds>) with the reason.
+timeout = 600
+timeout_method = "thread"
+testpaths = ["tests"]
+pythonpath = ["src"]
+asyncio_mode = "auto"
+# `-rs` surfaces skip counts AND reasons in the run summary so a green-
+# looking pytest output with non-zero skips is impossible to overlook.
+# Required by the spec's Testing Discipline section: a layered integ-test
+# skip is "inconclusive, not green" and the operator must see why.
+addopts = "-rs"
+markers = [
+    "unit: Unit tests (mocked, no live AWS calls)",
+    "integ: Integration tests (require live AWS resources)",
+    "llm: Tests that invoke a live LLM (require Bedrock access; non-deterministic; opt-in)",
+]
+
+[tool.coverage.run]
+omit = [
+    # Infrastructure-only modules that require live AWS backends (Lambda
+    # runtime) — tested via integ tests, not unit tests.
+    "*/api_proxy_handler.py",
+]
+
+[tool.uv.sources]
+coa-common = { workspace = true }
+coa-control-plane-server = { workspace = true }

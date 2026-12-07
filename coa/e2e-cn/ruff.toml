@@ -1,0 +1,7 @@
+# End-to-end test code. Same rules as the repository (../ruff.toml) with the exemption
+# the repository gives its tests ("**/tests/**" = ["E402", "D"]): this directory is test
+# code that is not under a tests/ path.
+extend = "../ruff.toml"
+
+[lint]
+ignore = ["D", "E402"]

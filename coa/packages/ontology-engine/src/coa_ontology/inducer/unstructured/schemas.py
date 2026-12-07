@@ -1,0 +1,176 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Modified from the upstream original. See NOTICE at the repository root.
+
+"""Pydantic request, pipeline-config and report schemas for unstructured ontology induction."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+
+from coa_common.constants import validate_ontology_uri_prefix
+from pydantic import BaseModel, Field, field_validator
+
+from coa_ontology.bedrock_embeddings import BedrockEmbeddingClient
+
+# Imported at runtime (not under TYPE_CHECKING): Pydantic resolves field
+# annotations at class-build time.
+from coa_ontology.inducer.services.grounding import GroundingService
+from coa_ontology.inducer.unstructured.services.description_generator import (
+    LLMDescriptionClient,
+)
+from coa_ontology.inducer.unstructured.services.iri_resolver import (
+    IRIResolver,
+)
+from coa_ontology.inducer.unstructured.stores.protocol import (
+    LexicalGraphStore,
+)
+
+
+class SamplingParams(BaseModel):
+    """Stratified-sampling configuration for the unstructured pipeline.
+
+    ``k_min`` is the per-class sample target; ``floor`` is the minimum
+    number of instances a class must have to be included at all.
+    """
+
+    k_min: int = 5
+    floor: int = 3
+
+
+class UnstructuredInductionRequest(BaseModel):
+    """HTTP request body for ``POST /induce/unstructured/``.
+
+    All fields are JSON-serializable. The router converts this into an
+    :class:`UnstructuredInductionConfig` (constructing the lexical store
+    and Bedrock / LLM clients from ``graph_arn`` and the app config)
+    before invoking the pipeline.
+
+    Security note: graph_arn accepts only the sentinel value for the
+    deployment's Neptune Database. The actual endpoint is ALWAYS resolved from
+    server-side configuration, never from user input, to prevent SSRF attacks.
+    """
+
+    namespace: str = "default"
+    name: str  # the ontologyId — required
+    graph_arn: str = Field(
+        ...,
+        pattern=r"^neptune-db$",
+        description="The literal string 'neptune-db': the server-configured Neptune Database endpoint",
+    )
+    ontology_uri_prefix: str  # required
+    label: str | None = None
+    datasource_ids: list[str] = Field(default_factory=list)
+    confidence_threshold: float = 0.80
+    sampling: SamplingParams = Field(default_factory=SamplingParams)
+    description_mode: Literal["label_only", "instance", "schema"] = "schema"
+    include_individuals: bool = False
+    # Foundational grounding (mirrors the structured table_to_ontology
+    # path): when grounding_ontology_ids is non-empty, induced classes are
+    # grounded against those loaded ontologies via GroundingService.
+    # Empty / None → no foundational grounding (all-novel). grounding_mode is ENHANCED (LLM rerank) or
+    # STANDARD (embedding-only); ignored when no ontologies are selected.
+    grounding_ontology_ids: list[str] | None = None
+    grounding_mode: str = "ENHANCED"
+    # Output-token cap for the ENHANCED-mode LLM grounding rerank (mirrors the
+    # structured path). Default 1000; raise it when a reasoning model truncates
+    # its JSON answer (the rerank then fails loud naming this knob). Bounds
+    # mirror the Smithy RerankMaxTokens @range(min: 1, max: 8192).
+    rerank_max_tokens: int = Field(default=1000, ge=1, le=8192)
+    # Reserved for a future entailment stage; treated as False in v0.
+    entailment_enabled: bool = False
+
+    @field_validator("ontology_uri_prefix")
+    @classmethod
+    def _validate_uri_prefix(cls, v: str) -> str:
+        return validate_ontology_uri_prefix(v)
+
+
+class UnstructuredInductionConfig(BaseModel):
+    """Internal pipeline config consumed by ``UnstructuredInductionPipeline.run``.
+
+    Carries already-constructed clients (a :class:`LexicalGraphStore`,
+    a :class:`BedrockEmbeddingClient`, an :class:`LLMDescriptionClient`,
+    and an :class:`IRIResolver`) so the orchestrator does not need to
+    know how to build them. ``arbitrary_types_allowed=True`` is required
+    for Pydantic to accept the protocol / concrete client instances as
+    field values.
+    """
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    namespace: str
+    name: str
+    ontology_uri_prefix: str
+    graph_arn: str
+    confidence_threshold: float
+    sampling: SamplingParams
+    description_mode: Literal["label_only", "instance", "schema"]
+    include_individuals: bool
+    entailment_enabled: bool
+    # Canonical namespace language, resolved server-side by the route from the
+    # namespace item (never from the request). Drives the class-description
+    # prompts, the fixed-text templates and the RDF language tags.
+    namespace_language: str = "en"
+
+    # Foundational grounding params (threaded from the request). When
+    # grounding_ontology_ids is non-empty AND grounding_service is set, the
+    # pipeline grounds induced classes against those loaded ontologies.
+    grounding_ontology_ids: list[str] | None = None
+    grounding_mode: str = "ENHANCED"
+    # Output-token cap for the ENHANCED-mode LLM grounding rerank (threaded from
+    # the request; mirrors the structured path). Default 1000.
+    rerank_max_tokens: int = 1000
+
+    # Already-constructed dependency-injected clients
+    lexical_store: LexicalGraphStore
+    embedding_client: BedrockEmbeddingClient
+    description_llm: LLMDescriptionClient
+    iri_resolver: IRIResolver
+    # None → grounding is skipped.
+    grounding_service: GroundingService | None = None
+
+
+class UnstructuredInductionReport(BaseModel):
+    """Result returned by ``UnstructuredInductionPipeline.run``.
+
+    Mirrors the structured side's ``InductionReport`` shape plus
+    unstructured-specific counts and the serialized Turtle. Counts are
+    derived by the orchestrator from the merged ``rdflib.Graph`` after
+    the rules stage.
+
+    The ``subclassAxiomCount``, ``equivalenceAxiomCount``, and
+    ``disjointnessAxiomCount`` fields are always 0 in v0 because the
+    entailment stage is a pass-through. ``warnings`` surfaces the v0
+    limitations to the client.
+    """
+
+    pipeline_run_id: str  # uuid; equal to job_id at the router level
+    namespace: str
+    ontology_id: str
+
+    # Counts derived from the merged rdflib.Graph
+    tboxClassCount: int
+    objectPropertyCount: int
+    datatypePropertyCount: int
+    conceptCount: int
+    individualCount: int
+    subclassAxiomCount: int = 0  # always 0 in v0 (entailment pass-through)
+    equivalenceAxiomCount: int = 0  # always 0 in v0
+    disjointnessAxiomCount: int = 0  # always 0 in v0
+    closeMatchAxiomCount: int
+    # Count of classes grounded against loaded foundational ontologies
+    # (exact/close/related match). 0 when grounding is disabled or nothing
+    # matched. Distinct from closeMatchAxiomCount, which also counts the
+    # within-run class↔class dedupe links from Rule 1.
+    foundationalGroundedCount: int = 0
+    # ConceptMatch.model_dump() per class with recall candidates; persisted as
+    # the proposal's metadata.matches for the review UI and override editor.
+    groundingMatches: list[dict] = []
+
+    description_mode: str
+    started_at: datetime
+    completed_at: datetime | None = None
+    turtle: str
+    warnings: list[str] = []

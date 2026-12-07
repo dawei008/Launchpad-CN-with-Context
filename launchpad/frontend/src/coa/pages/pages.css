@@ -1,0 +1,31 @@
+/* Shared page-level styles. Component-scoped rules stay next to their
+   component (see components/Chat/chat.css). */
+
+/* Preserve newlines in text the server formatted deliberately — registration
+   errors are numbered lists carrying the exact value to paste into a trust
+   policy, and HTML collapses them into one run-on line without this. The wrap
+   rule keeps a long ARN inside the container instead of overflowing it. */
+.coa-preserve-newlines {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+/* Text that may hold one very long unbroken run (a document key, compact
+   JSON, a subject id): break inside it rather than run off the page. */
+.coa-break-anywhere {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
+}
+
+/* The subject id after "Service identity" on the query history pages. */
+.coa-asker-id {
+  font-family: var(
+    --font-family-monospace,
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace
+  );
+  overflow-wrap: anywhere;
+}

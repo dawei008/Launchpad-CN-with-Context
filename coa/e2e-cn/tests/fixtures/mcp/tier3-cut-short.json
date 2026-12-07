@@ -1,0 +1,122 @@
+{
+  "url": "https://203.0.113.10:8443/agentcore/mcp/",
+  "tls": "ca-file",
+  "server": {
+    "name": "coa",
+    "version": "1.30.0"
+  },
+  "protocol_version": "2025-11-25",
+  "mcp_session_id_received": true,
+  "tools": [
+    {
+      "name": "list_metrics",
+      "description": "List governed metric definitions in the namespace."
+    },
+    {
+      "name": "describe_schema",
+      "description": "Describe available ontology classes, properties, and data source tables."
+    },
+    {
+      "name": "query",
+      "description": "End-to-end natural language query with tiered resolution."
+    },
+    {
+      "name": "translate_sparql",
+      "description": "Translate a natural language query to SPARQL using the published ontology."
+    },
+    {
+      "name": "rag_retrieval",
+      "description": "Retrieve semantically similar document chunks from the knowledge base."
+    },
+    {
+      "name": "graph_traversal",
+      "description": "Traverse the semantic graph for entity relationships and context."
+    }
+  ],
+  "calls": [
+    {
+      "tool": "describe_schema",
+      "arguments": {
+        "namespaceId": "00000000-0000-4000-a000-00000000002d"
+      },
+      "is_error": false,
+      "seconds": 6.1,
+      "text": "{\n  \"classes\": [\n    {\n      \"uri\": \"http://coa.amazon.com/namespace/00000000-0000-4000-a000-00000000002d/ontology/unstructured/class/Company\",\n      \"label\": \"Company\",\n      \"description\": \"A Company is an organization that operates warehouses and offers products. Customer segments may be associated with it, and claims may relate to it.\",\n      \"parentClass\": \"\",\n      \"properties\": [\n        {\n          \"uri\": \"http://coa.amazon.com/namespace/00000000-0000-4000-a000-00000000002d/ontology/unstructured/Company/DatatypeProperty/type\",\n          \"label\": \"TYPE\",\n          \"range\": \"http://www.w3.org/2001/XMLSchema#string\",\n          \"description\": \"Observed across 1 fact(s).\"\n        }\n      ]\n    },\n    {\n      \"uri\": \"urn:coa:vocab#GovernedMetric\",\n      \"label\": \"Governed Metric\",\n      \"description\": \"Base class for all governed business metrics.\",\n      \"parentClass\": \"\",\n      \"properties\": []\n    },\n    {\n      \"uri\": \"urn:coa:00000000-0000-4000-a000-00000000002d:metric:paid_revenue\",\n      \"label\": \"paid_revenue\",\n      \"description\": \"Total amount of orders whose status is PAID, in USD\",\n      \"parentClass\": \"urn:coa:vocab#GovernedMetric\",\n      \"properties\": []\n    },\n    {\n      \"uri\": \"http://coa.amazon.com/namespace/00000000-0000-4000-a000-00000000002d/ontology/unstructured/class/Product\",\n      \"label\": \"Product\",\n      \"description\": \"A Product represents an item offered by a Company and associated with a Warranty. It may be the subject of a Claim and be linked to a Supplier that manufactures for it.\",\n      \"parentClass\": \"\",\n      \"properties\": [\n        {\n          \"uri\": \"http://coa.amazon.com/namespace/00000000-0000-4000-a000-00000000002d/ontology/unstructured/Product/DatatypeProperty/entity_type\",\n          \"label\": \"ENTITY TYPE\",\n          \"range\": \"http://www.w3.org/2001/XMLSchema#string\",\n          \"description\": \"Observed across 1 fact(s).\"\n        }\n      ]\n    },\n    {\n      \"uri\": \"http://coa.amazon.com/namespace/00000000-0000-4000-a000-00000000002d/ontology/unstructured/class/Shipment\",\n      \"label\": \"Shipment\",\n      \"description\": \"A shipment represents goods provided by a supplier. It can be checked against a document and escalated under a procedure, and a supplier can be notified about it.\",\n      \"parentClass\": \"\",\n      \"properties\": [\n        {\n          \"uri\": \"http://coa.amazon.com/namespace/00000000-0000-4000-a000-00000000002d/ontology/unstructured/Shipment/DatatypeProperty/check_deadline\",\n          \"label\": \"CHECK DEADLINE\",\n          \"range\": \"http://www.w3.org/2001/XMLSchema#string\",\n          \"description\": \"Observed across 1 fact(s).\"\n        },\n        {\n          \"uri\": \"http://coa.amazon.com/namespace/00000000-0000-4000-a000-00000000002d/ontology/unstructured/Shipment/DatatypeProperty/type\",\n          \"label\": \"TYPE\",\n          \"range\": \"http://www.w3.org/2001/XMLSchema#string\",\n          \"description\": \"Observed across 1 fact(s).\"\n        }\n      ]\n    },\n    {\n      \"uri\": \"http://coa.amazon.com/namespace/00000000-0000-4000-a000-00000000002d/ontology/unstructured/class/Supplier\",\n      \"label\": \"Supplier\",\n      \"description\": \"A Supplier is an entity that manufactures for products and provides shipments. Suppliers may be notified about shipments, appear on watchlists, receive forwarded claims, and be served by ports.\",\n      \"parentClass\": \"\",\n      \"properties\": [\n        {\n          \"uri\": \"http://coa.amazon.com/namespace/00000000-0000-4000-a000-00000000002d/ontology/unstructured/Supplier/DatatypeProperty/category\",\n          \"label\": \"CATEGORY\",\n          \"range\": \"http://www.w3.org/2001/XMLSchema#string\",\n          \"description\": \"Observed across 1 fact(s).\"\n        },\n        {\n          \"uri\": \"http://coa.amazon.com/namespace/00000000-0000-4000-a000-00000000002d/ontology/unstructured/Supplier/DatatypeProperty/deliveries_status\",\n          \"label\": \"DELIVERIES STATUS\",\n          \"range\": \"http://www.w3.org/2001/XMLSchema#string\",\n          \"description\": \"Observed across "
+    },
+    {
+      "tool": "list_metrics",
+      "arguments": {
+        "namespaceId": "00000000-0000-4000-a000-00000000002d"
+      },
+      "is_error": false,
+      "seconds": 1.0,
+      "text": "{\n  \"metrics\": [\n    {\n      \"name\": \"paid_revenue\",\n      \"description\": \"Total amount of orders whose status is PAID, in USD\",\n      \"expression\": {\n        \"dialects\": [\n          {\n            \"dialect\": \"TRINO\",\n            \"expression\": \"SELECT SUM(amount) FROM orders WHERE status = 'PAID'\"\n          }\n        ]\n      },\n      \"dataSourceId\": \"00000000-0000-4000-a000-000000000067\",\n      \"sourceTable\": \"orders\",\n      \"label\": \"Paid Revenue\",\n      \"aiContext\": {\n        \"synonyms\": [\n          \"paid revenue\",\n          \"paid sales\",\n          \"collected revenue\"\n        ],\n        \"instructions\": \"\",\n        \"examples\": []\n      },\n      \"definedBy\": \"admin@example.com\",\n      \"effectiveFrom\": \"2026-11-28\"\n    }\n  ]\n}"
+    },
+    {
+      "tool": "query",
+      "arguments": {
+        "query": "How many orders are there in each status?",
+        "namespaceId": "00000000-0000-4000-a000-00000000002d"
+      },
+      "is_error": false,
+      "seconds": 50.5,
+      "text": "{\n  \"result\": {\n    \"tier\": 3.0,\n    \"confidence\": {\n      \"score\": 1.0,\n      \"rationale\": \"Agentic synthesis\"\n    },\n    \"synthesizedAnswer\": \"I can\\u2019t determine the number of orders in each status from the provided context. The catalog defines **paid_revenue** as the total USD amount of PAID orders, not an order count, and the supplied documents contain no order-status records. (Sources: *catalog summary*; *returns-policy.md*; *warehouse-handbook.md*; *supplier-quality-memo.txt*.)\",\n    \"supportingContent\": [\n      {\n        \"chunkId\": \"aws:0000000000000000000000002:00000000000000000000000000000004:4656:00000015\",\n        \"text\": \"# Harbor Lane Outfitters \\u2014 Returns and Warranty Policy (2025 edition)\\n\\n*Invented document for end-to-end testing. Harbor Lane Outfitters is not a real company.*\\n\\n## Return window\\n\\nCustomers may return unused gear within **45 days** of delivery. Wholesale customers\\nhave an extended window of **60 days** because their orders are usually seasonal.\\nReturns are approved by the Customer Care team, led by the role \\\"Returns Desk Lead\\\".\\n\\n## Restocking fee\\n\\nA restocking fee of **12 percent** applies to opened tents and tarps in the Shelter\\ncategory. Bags and Accessories are restocked free of charge.\\n\\n## Warranty\\n\\nThe Alpine Tent 2P carries the **Summit Shield** warranty, which lasts **7 years** and\\ncovers pole breakage and seam failure. The Trail Backpack 40L is covered by the shorter\\n**Trailhead Promise** warranty of 3 years. Headlamp Pro batteries are excluded from\\nevery warranty.\\n\\n## How to file a claim\\n\\nClaims are filed through the internal form **RMA-7**. Each claim receives a code that\\nstarts with `HLO-RET-`. Claims on Summit Shield items are forwarded to the supplier\\nNorthlight Alloys, which manufactures the tent poles.\",\n        \"sourceDocumentId\": \"aws:0000000000000000000000002:00000000000000000000000000000004:4656\",\n        \"relevanceScore\": 0.06428571428571428,\n        \"sourceDocumentName\": \"returns-policy.md\",\n        \"sourceDoc\": \"aws:0000000000000000000000002:00000000000000000000000000000004:4656\",\n        \"label\": \"\"\n      },\n      {\n        \"chunkId\": \"aws:0000000000000000000000002:0000000000000000000000000000001d:ada1:00000004\",\n        \"text\": \"# Warehouse Receiving Handbook\\n\\n*Invented document for end-to-end testing.*\\n\\n## Sites\\n\\nHarbor Lane Outfitters operates three receiving warehouses: **Portland Central**,\\n**Denver Foothills**, and the Yinchuan Xixia warehouse. Portland Central is the only\\nsite with a cold-weather test chamber, nicknamed the **Frost Room**, where tents are\\npitched at minus 20 degrees Celsius before a batch is accepted.\\n\\n## Receiving procedure\\n\\n1. Every inbound shipment is checked against its purchase order within **24 hours**\\n   of arrival. The check is called the **Dock Count**.\\n2. A shipment that fails the Dock Count twice is escalated under the **Amber Tag**\\n   procedure and its supplier is notified.\\n3. Cartons with outer damage are photographed and logged before they are opened.\\n\\n## Capacity rule\\n\\nNo warehouse may be filled above **85 percent** of its capacity. When Denver Foothills\\nreaches the limit, overflow is diverted to Portland Central.\\n\\n## Safety\\n\\nForklift certification is renewed every **18 months**. The safety officer role is\\ncalled \\\"Dock Marshal\\\".\",\n        \"sourceDocumentId\": \"aws:0000000000000000000000002:0000000000000000000000000000001d:ada1\",\n        \"relevanceScore\": 0.06333333333333334,\n        \"sourceDocumentName\": \"warehouse-handbook.md\",\n        \"sourceDoc\": \"aws:0000000000000000000000002:0000000000000000000000000000001d:ada1\",\n        \"label\": \"\"\n      },\n      {\n        \"chunkId\": \"aws:0000000000000000000000002:0000000000000000000000000000001a:0536:00000001\",\n        \"text\": \"MEMO \\u2014 Supplier Quality Review, first half of 2025\\n(Invented document for end-to-end testing.)\\n\\nSummary. The review panel, called the Kestrel Committee, met in June 2025 and rated\\nfive suppliers.\\n\\"
+    }
+  ],
+  "http": [
+    {
+      "method": "POST",
+      "status": 200,
+      "content_type": "text/event-stream",
+      "has_mcp_session_id": true
+    },
+    {
+      "method": "GET",
+      "status": 405,
+      "content_type": "application/json; charset=utf-8",
+      "has_mcp_session_id": false
+    },
+    {
+      "method": "POST",
+      "status": 202,
+      "content_type": "application/json",
+      "has_mcp_session_id": true
+    },
+    {
+      "method": "POST",
+      "status": 200,
+      "content_type": "text/event-stream",
+      "has_mcp_session_id": true
+    },
+    {
+      "method": "GET",
+      "status": 405,
+      "content_type": "application/json; charset=utf-8",
+      "has_mcp_session_id": false
+    },
+    {
+      "method": "POST",
+      "status": 200,
+      "content_type": "text/event-stream",
+      "has_mcp_session_id": true
+    },
+    {
+      "method": "POST",
+      "status": 200,
+      "content_type": "text/event-stream",
+      "has_mcp_session_id": true
+    },
+    {
+      "method": "POST",
+      "status": 200,
+      "content_type": "text/event-stream",
+      "has_mcp_session_id": true
+    },
+    {
+      "method": "DELETE",
+      "status": 405,
+      "content_type": "application/json; charset=utf-8",
+      "has_mcp_session_id": false
+    }
+  ]
+}

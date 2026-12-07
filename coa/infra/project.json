@@ -1,0 +1,12 @@
+{
+  "name": "infra",
+  "namedInputs": {
+    "default": ["typescript"]
+  },
+  "implicitDependencies": ["coa-mcp-proxy"],
+  "targets": {
+    "test": {
+      "inputs": ["default", "^default", "smithyModels"]
+    }
+  }
+}

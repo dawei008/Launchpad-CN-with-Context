@@ -1,0 +1,275 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Modified from the upstream original. See NOTICE at the repository root.
+
+"""Resolve principal identity, roles, and data-access restrictions from DynamoDB.
+
+Mirrors the control-plane authorizer's role resolution logic: queries the
+ResourceRoleMappings PrincipalIndex GSI for User:: and Group:: keys,
+returning globalRoles, resourceRoles, and the merged table/column restrictions
+for a specific namespace.
+
+Used by the invoke() entrypoint to populate the profile before orchestration.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from typing import Any
+
+import structlog
+from coa_common import build_principal_keys, resolve_region, sync_boto_config
+from coa_common.dao import DynamoDBDAO, QueryParams
+
+__all__ = ["ResolvedProfile", "resolve_profile"]
+
+logger = structlog.get_logger(__name__)
+
+_RRM_TABLE = os.environ.get("RRM_TABLE_NAME", "")
+_AWS_REGION = resolve_region()
+
+
+@dataclass
+class ResolvedProfile:
+    """Resolved identity, roles, and data-access restrictions for a principal."""
+
+    user_id: str
+    groups: list[str] = field(default_factory=list)
+    global_roles: list[str] = field(default_factory=list)
+    resource_roles: list[dict[str, str]] = field(default_factory=list)
+    table_allowlist: list[str] | None = None
+    # Table -> denied columns. A stored denylist that cannot be read is carried as
+    # ``UNREADABLE_RESTRICTION`` (the whole of it, or one table's columns): see
+    # :func:`_restrictive_merge`.
+    column_denylist: dict[str, Any] | str | None = None
+    allowed_metrics: list[str] | None = None
+    # JWT ``email`` claim, empty when the token has none. Carried for DISPLAY
+    # only (the rationale panel's Principal row) — ``user_id`` stays the key for
+    # grant lookup, Cedar, and session tracking, since it is the one claim every
+    # IdP guarantees. Injected from the validated token, which also overwrites
+    # any client-supplied ``profile["email"]``.
+    email: str = ""
+
+    def inject_into(self, profile: dict[str, Any]) -> None:
+        """Inject resolved fields into a mutable profile dict."""
+        profile["userId"] = self.user_id
+        if self.email:
+            profile["email"] = self.email
+        if self.groups:
+            profile["groups"] = self.groups
+        if self.global_roles:
+            profile["globalRoles"] = self.global_roles
+        if self.resource_roles:
+            profile["resourceRoles"] = self.resource_roles
+        if self.table_allowlist is not None:
+            profile["tableAllowlist"] = self.table_allowlist
+        if self.column_denylist:
+            profile["columnDenylist"] = self.column_denylist
+        if self.allowed_metrics is not None:
+            profile["allowedMetrics"] = self.allowed_metrics
+
+
+def resolve_profile(
+    user_id: str,
+    groups: list[str],
+    namespace: str = "",
+    email: str = "",
+) -> ResolvedProfile:
+    """Resolve roles and data-access restrictions for a principal.
+
+    Queries the PrincipalIndex GSI for User::<sub>, User::<email>, and
+    Group::<group> keys. Querying both sub and email handles the case where
+    grants were written against the user's email address (e.g. by namespace
+    creation or manual bootstrap) while the JWT sub is a UUID.
+
+    For the target namespace, merges tableAllowlist and columnDenylist deny-wins
+    (see :func:`_restrictive_merge`).
+
+    If no namespace is provided, only roles are resolved (no table/column merge).
+    If RRM_TABLE_NAME is not configured, returns a minimal profile with just userId/groups.
+
+    Raises:
+        Exception: Propagates a grant-lookup failure. Resolution must not fall
+            back to a partial read — restrictions derived from a subset of the
+            grants are more permissive than the truth, so a transient DynamoDB
+            error would widen data access.
+    """
+    result = ResolvedProfile(user_id=user_id, groups=groups, email=email)
+
+    if not _RRM_TABLE:
+        return result
+
+    # Authorization is on the synchronous serve invoke() request path. Opt into
+    # the fail-fast profile instead of inheriting the DAO's background
+    # 30-second/three-attempt default (matches the Cedar policy loader).
+    dao = DynamoDBDAO(_RRM_TABLE, region=_AWS_REGION, config=sync_boto_config())
+
+    principal_keys = build_principal_keys(user_id=user_id, email=email, groups=groups)
+
+    # Collect all grant items for this principal.
+    #
+    # query_all, not query: one query returns a single 1 MB page, and the grants
+    # on later pages carry tableAllowlist / columnDenylist. Dropping a restricted
+    # grant while an unrestricted one survives makes _merge_data_restrictions see
+    # no restrictions at all, so the SQL firewall stops enforcing them — a PII
+    # denylist silently disabled by a pagination boundary.
+    #
+    # A failure here must not degrade to a partial read (see Raises above).
+    all_items: list[dict[str, Any]] = []
+    for pk in principal_keys:
+        try:
+            all_items.extend(
+                dao.query_all(
+                    QueryParams(
+                        key_condition="#pk = :pk",
+                        expression_values={":pk": pk},
+                        expression_names={"#pk": "principalKey"},
+                        index_name="PrincipalIndex",
+                    )
+                )
+            )
+        except Exception:
+            logger.exception("role_resolve_query_failed", principal_key=pk)
+            raise
+
+    # Resolve roles from all items
+    for item in all_items:
+        role = item.get("role", "")
+        resource_id = item.get("resourceId", "")
+        if resource_id == "GLOBAL" and role:
+            result.global_roles.append(role)
+        elif resource_id and role:
+            result.resource_roles.append({"role": role, "resourceUID": resource_id})
+
+    # Resolve table/column restrictions for the target namespace
+    if namespace:
+        _merge_data_restrictions(result, all_items, namespace)
+
+    return result
+
+
+@dataclass
+class _Restrictions:
+    """Effective data restrictions for one principal in one namespace."""
+
+    table_allowlist: list[str] | None = None
+    column_denylist: dict[str, Any] | str | None = None
+    allowed_metrics: list[str] | None = None
+
+
+# What a stored ``columnDenylist`` that cannot be read is handed on as: in place of
+# the mapping, or of one table's columns. Neither a mapping nor a list, so the
+# firewall denies every statement of the caller and no sampled value is shown
+# (``sql_firewall``, ``sampled_values``): which columns were meant is not known.
+UNREADABLE_RESTRICTION = "unreadable"
+# The shapes a stored list of names may have: the grant API writes a list, and a
+# DynamoDB string set arrives as a ``set``.
+_NAME_COLLECTIONS = (list, tuple, set, frozenset)
+
+
+def _merge_data_restrictions(
+    result: ResolvedProfile,
+    items: list[dict[str, Any]],
+    namespace: str,
+) -> None:
+    """Compute the effective data restrictions for ``namespace`` onto ``result``.
+
+    Scoped to grants on THIS namespace. A ``GLOBAL``-scoped grant (the shape
+    platform-admin / platform-viewer are written with) does NOT participate:
+    platform privileges flow through ``result.global_roles``, which is resolved
+    separately and drives the Cedar action-level layer. Only the data-level merge
+    is namespace-scoped, and no role bypasses it.
+
+    Restrictions ACCUMULATE and never dissolve — see :func:`_restrictive_merge`.
+    """
+    namespace_grants = [item for item in items if item.get("resourceId") == namespace]
+    if not namespace_grants:
+        return
+
+    effective = _restrictive_merge(namespace_grants)
+    result.table_allowlist = effective.table_allowlist
+    result.column_denylist = effective.column_denylist
+    result.allowed_metrics = effective.allowed_metrics
+
+
+def _restrictive_merge(grants: list[dict[str, Any]]) -> _Restrictions:
+    """Deny-wins merge: restrictions accumulate across the namespace's grants.
+
+    - ``columnDenylist`` — UNION. A column is denied if ANY grant denies it, and
+      every table a grant has an entry for keeps one, with or without a column.
+    - ``tableAllowlist`` / ``allowedMetrics`` — UNION of the grants that DECLARE
+      one; a grant that declares none contributes no constraint rather than
+      removing every constraint. Access is unrestricted only when NO grant
+      declares a list.
+
+    Restrictions are constraints, so they compose restrictively (unlike Cedar
+    permissions): one unrestricted grant must not erase a PII denylist attached
+    to another.
+
+    Union (not intersection) for the allowlists is deliberate: intersecting a grant
+    allowing ``[a]`` with one allowing ``[b]`` would deny both, when the principal
+    was plainly granted each. An explicitly EMPTY declared allowlist is honoured as
+    "no tables permitted" — that is an explicit administrative choice, unlike
+    absence.
+
+    A stored restriction that is not in the shape the grant API writes still
+    restricts; it is never skipped. A ``columnDenylist`` that is not a mapping, or
+    a table's columns that are not a collection of names, is handed on as
+    ``UNREADABLE_RESTRICTION``: the firewall denies every statement of such a
+    profile. A ``tableAllowlist`` / ``allowedMetrics`` that is not a collection of
+    names is a declared list without a member (see :func:`_union_of_declared`).
+    """
+    denied: dict[str, set[str]] = {}
+    unreadable_tables: set[str] = set()
+    unreadable = False
+    for grant in grants:
+        denylist = grant.get("columnDenylist")
+        if denylist is None:
+            continue
+        if not isinstance(denylist, dict):
+            unreadable = True
+            continue
+        for table, cols in denylist.items():
+            if isinstance(cols, _NAME_COLLECTIONS):
+                denied.setdefault(table, set()).update(cols)
+            else:
+                unreadable_tables.add(table)
+
+    # An entry that denies no column is kept: it is the grantor's statement that
+    # nothing is denied on that relation, which is what opens a registered view to
+    # a caller with a column restriction (``sql_firewall``). Any entry makes the
+    # holder a restricted caller.
+    by_table: dict[str, Any] = {t: sorted(c) for t, c in sorted(denied.items())}
+    if unreadable_tables:
+        # Table names of the grant, as the firewall's own denial log holds them.
+        logger.warning("grant_column_denylist_unreadable", tables=sorted(map(str, unreadable_tables)))
+        by_table.update(dict.fromkeys(unreadable_tables, UNREADABLE_RESTRICTION))
+    if unreadable:
+        logger.warning("grant_column_denylist_unreadable")
+
+    return _Restrictions(
+        table_allowlist=_union_of_declared(grants, "tableAllowlist"),
+        column_denylist=UNREADABLE_RESTRICTION if unreadable else (by_table or None),
+        allowed_metrics=_union_of_declared(grants, "allowedMetrics"),
+    )
+
+
+def _union_of_declared(grants: list[dict[str, Any]], field_name: str) -> list[str] | None:
+    """Union of ``field_name`` across grants that declare it; ``None`` if none do.
+
+    Any stored value declares a list. One that is not a collection of names adds
+    no member: the caller is restricted, to what the readable grants name.
+    """
+    declared = False
+    merged: set[str] = set()
+    for grant in grants:
+        value = grant.get(field_name)
+        if value is None:
+            continue
+        declared = True
+        if isinstance(value, _NAME_COLLECTIONS):
+            merged.update(value)
+        else:
+            logger.warning("grant_restriction_unreadable", field=field_name)
+    return sorted(merged) if declared else None

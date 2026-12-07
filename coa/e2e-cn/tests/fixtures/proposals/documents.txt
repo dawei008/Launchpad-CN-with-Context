@@ -1,0 +1,171 @@
+Unstructured Induction
+ 
+Back
+Refresh
+Save changes
+Cancel
+Validate
+Accept proposal
+Summary
+Proposal ID
+00000000-0000-4000-a000-000000000029
+Status
+Pending
+Type
+Unstructured Induction
+Namespace
+e2e-round-2-ns
+Created
+2026-11-28T04:25:16.489295+00:00
+Datasource(s)
+Lexical Graph
+Classes
+7
+Proposal graph
+
+Each cluster is a group of related classes; dashed purple arrows show subclass relationships. Click a class to inspect it, zoom in to read relationship names.
+
+subClassOf
+subClassOf
+subClassOf
+FILED THROUGH
+FORWARDED TO
+OFFERED BY
+MANUFACTURES FOR
+NOTIFIED ABOUT
+OFFERS
+OPERATES
+PROVIDES ROUTE FOR
+SUPPLIER FOR
+APPLIES TO
+PERFORMS CHECK ON
+VERIFIES
+CHECKED AGAINST
+ESCALATED UNDER
+FAILS
+OPERATED BY
+OVERFLOW DIVERTED TO
+Product
+Products
+Process
+Shipment
+Shipments
+Warehouse
+Warehouses
+Contract
+Organization
+⛶
+Full screen
+Novel class
+Grounded class
+Relationship
+Attribute
+Show 1 standalone class
+Proposed classes (7 classes)
+Edit selected
+
+Select a class to view its relationships, attributes, and mappings.
+
+	
+Class
+	
+Origin
+	
+Relationships
+	
+Attributes
+	
+Matches
+
+
+	
+Contract
+	
+Novel
+	
+3
+	
+5
+	
+0
+
+
+	
+Organization
+	
+Novel
+	
+6
+	
+7
+	
+0
+
+
+	
+Process
+	
+Novel
+	
+3
+	
+1
+	
+0
+
+
+	
+Product
+	
+Grounded
+	
+0
+	
+4
+	
+0
+
+
+	
+Role
+	
+Novel
+	
+0
+	
+0
+	
+0
+
+
+	
+Shipment
+	
+Grounded
+	
+3
+	
+0
+	
+0
+
+
+	
+Warehouse
+	
+Grounded
+	
+2
+	
+2
+	
+0
+Prefixes (shared)
+Ontology Source (Turtle)
+Edit
+SHACL Constraints
+ 
+Beta
+Infer constraints
+Validate
+Export SHACL

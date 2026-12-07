@@ -1,0 +1,102 @@
+Induced Structured Ontology
+ 
+Back
+Refresh
+Save changes
+Cancel
+Validate
+Accept proposal
+Summary
+Proposal ID
+00000000-0000-4000-a000-00000000002f
+Status
+Pending
+Type
+Structured Induction
+Namespace
+e2e-round-2-zh
+Created
+2026-11-28T04:37:19.089897+00:00
+Datasource(s)
+00000000-0000-4000-a000-000000000047
+Tables / columns
+3 / 16
+Novel classes
+3
+Proposal graph
+
+Each cluster is a group of related classes; dashed purple arrows show subclass relationships. Click a class to inspect it, zoom in to read relationship names.
+
+chanpin_bianhao
+kehu_bianhao
+chanpin
+kehu
+dingdan
+⛶
+Full screen
+Novel class
+Relationship
+Attribute
+Proposed classes (3 classes)
+Edit selected
+
+Select a class to view its relationships, attributes, and mappings.
+
+	
+Class
+	
+Origin
+	
+Relationships
+	
+Attributes
+	
+Matches
+
+
+	
+chanpin
+	
+Novel
+	
+0
+	
+4
+	
+0
+
+
+	
+dingdan
+	
+Novel
+	
+2
+	
+5
+	
+0
+
+
+	
+kehu
+	
+Novel
+	
+0
+	
+5
+	
+0
+Prefixes (shared)
+R2RML Mapping
+ 
+Edit
+Ontology Source (Turtle)
+Edit
+SHACL Constraints (22 active)
+ 
+Beta
+Infer constraints
+Validate
+Export SHACL

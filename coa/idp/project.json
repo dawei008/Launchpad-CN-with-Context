@@ -1,0 +1,22 @@
+{
+  "name": "idp",
+  "namedInputs": {
+    "default": [
+      "python"
+    ]
+  },
+  "targets": {
+    "lint": {
+      "command": "uv run ruff check idp && uv run ruff format --check idp && uv run mypy idp/init idp/scripts --cache-dir idp/.mypy_cache"
+    },
+    "test": {
+      "command": "../tools/check/via-heavy-run.sh uv run pytest idp/tests -q --tb=short"
+    },
+    "format": {
+      "command": "uv run ruff format idp"
+    },
+    "format:check": {
+      "command": "uv run ruff format --check idp"
+    }
+  }
+}

@@ -1,0 +1,7 @@
+# SHA-256 of the Gradle distributions this repository's wrapper asks for
+# (models/gradle/wrapper/gradle-wrapper.properties), one "<sha256>  <file>" per line,
+# from https://services.gradle.org/distributions/<file>.sha256.
+# scripts/cn-inregion-setup.sh accepts a mirror's copy only if it matches.
+# When the wrapper moves to another version, add its line (fetch the value where
+# services.gradle.org is reachable); tests/unit/test_cn_inregion_setup.py fails until then.
+2ab2958f2a1e51120c326cad6f385153bb11ee93b3c216c5fccebfdfbb7ec6cb  gradle-9.4.1-bin.zip

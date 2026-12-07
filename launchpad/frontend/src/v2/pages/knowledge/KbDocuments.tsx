@@ -1,0 +1,240 @@
+import { type ReactNode, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { errorMessage, v2KnowledgeApi } from "../../../lib/api";
+import {
+  type DataSource,
+  formatBytes,
+  type KBDocument,
+  numericStats,
+  STAT_TITLE_KEYS,
+  statLabel,
+} from "../../../lib/knowledgeBases";
+import { fmtTime } from "../../format";
+import { Alert, Button, type Column, Segmented, Spin, Table, Tag } from "../../ui";
+import { ResourceTag } from "./common";
+
+const DOC_PAGE_SIZE = 50;
+
+/** Documents of one data source — the backend page is token-based
+ *  (ListKnowledgeBaseDocuments), so paging is a LOAD MORE that appends. */
+function Documents({
+  kbId,
+  dsId,
+  lead,
+  jobKey,
+  onRefresh,
+}: {
+  kbId: string;
+  dsId: string;
+  lead: ReactNode;
+  /** the source's latest ingestion job and its status: the documents are read again when
+   *  it changes (a file was added, the job finished), so nobody has to click 刷新 */
+  jobKey: string;
+  /** the page's own refresh: the panel's 刷新 also reads the source row again, so the row's
+   *  latest ingestion and the documents below it are the same moment */
+  onRefresh?: () => void;
+}) {
+  const { t } = useTranslation();
+  const [docs, setDocs] = useState<KBDocument[] | null>(null);
+  const [nextToken, setNextToken] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadPage = async (token: string | null) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const page = await v2KnowledgeApi.documents(kbId, dsId, DOC_PAGE_SIZE, token);
+      setDocs((prev) => (token ? [...(prev ?? []), ...page.documents] : page.documents));
+      setNextToken(page.next_token ?? null);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadPage(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- first page per source and per job state
+  }, [kbId, dsId, jobKey]);
+
+  const columns: Column<KBDocument>[] = [
+    {
+      key: "name",
+      title: t("knowledge.detail.sources.docName"),
+      render: (d) => (
+        <span className="v2-knowledge-break" title={d.uri}>
+          {d.name}
+        </span>
+      ),
+    },
+    { key: "size", title: t("knowledge.detail.sources.docSize"), className: "nowrap", render: (d) => formatBytes(d.size_bytes) },
+    { key: "up", title: t("knowledge.detail.sources.docUploaded"), className: "nowrap", render: (d) => fmtTime(d.uploaded_at) },
+    {
+      key: "status",
+      title: t("knowledge.detail.sources.docStatus"),
+      render: (d) => (
+        <>
+          {/* a document between its first and last ingestion slice */}
+          <ResourceTag
+            status={d.status}
+            title={d.status_reason ?? undefined}
+            label={d.status === "INDEXING" ? t("v2.knowledge.docIndexing") : undefined}
+          />
+          {d.status_reason && <span className="sub">{d.status_reason}</span>}
+        </>
+      ),
+    },
+    { key: "idx", title: t("knowledge.detail.sources.docIndexed"), className: "nowrap", render: (d) => fmtTime(d.indexed_at) },
+  ];
+
+  return (
+    <>
+      <div className="v2-toolbar">
+        {lead}
+        <Button
+          size="sm"
+          onClick={() => {
+            void loadPage(null);
+            onRefresh?.();
+          }}
+          disabled={loading}
+          testId="v2-kb-docs-refresh"
+        >
+          {t("knowledge.detail.sources.docsRefresh")}
+        </Button>
+        <div className="end">
+          <span className="v2-count">
+            {t("v2.knowledge.docsLoaded", { count: docs?.length ?? 0, more: nextToken ? "+" : "" })}
+          </span>
+        </div>
+      </div>
+      {error && <Alert tone="error">{error}</Alert>}
+      <Table
+        columns={columns}
+        rows={docs ?? []}
+        rowKey={(d) => d.uri}
+        loading={loading && docs === null}
+        empty={t("knowledge.detail.sources.docsEmpty")}
+        density="dense"
+        testId="v2-kb-docs"
+      />
+      {loading && docs !== null && <Spin />}
+      {!loading && nextToken && (
+        <div className="v2-knowledge-more">
+          <Button onClick={() => void loadPage(nextToken)} testId="v2-kb-docs-more">
+            {t("knowledge.detail.sources.docsLoadMore")}
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Jobs({ source, lead }: { source: DataSource; lead: ReactNode }) {
+  const { t } = useTranslation();
+  const jobs = source.ingestion_jobs ?? [];
+  return (
+    <>
+      <div className="v2-toolbar">{lead}</div>
+      <Table
+        columns={[
+          {
+            key: "status",
+            title: t("knowledge.cols.status"),
+            render: (j) => (
+              <>
+                <ResourceTag status={j.status} />
+                <span className="sub mono">{j.job_id}</span>
+              </>
+            ),
+          },
+          { key: "start", title: t("v2.knowledge.jobStarted"), className: "nowrap", render: (j) => fmtTime(j.started_at) },
+          { key: "upd", title: t("v2.knowledge.jobUpdated"), className: "nowrap", render: (j) => fmtTime(j.updated_at) },
+          {
+            key: "stats",
+            title: t("v2.knowledge.jobStats"),
+            render: (j) =>
+              j.statistics?.prefix_empty ? (
+                // the job listed nothing to ingest — say so instead of 0/0/0
+                <Tag tone="outline" title={t("v2.knowledge.jobPrefixEmptyTitle")} testId="v2-kb-job-prefix-empty">
+                  {t("v2.knowledge.jobPrefixEmpty")}
+                </Tag>
+              ) : j.statistics && numericStats(j.statistics).length ? (
+                <dl className="v2-knowledge-stats">
+                  {/* the console's own labels (未变化 / 已移除 …), not raw keys */}
+                  {numericStats(j.statistics).map(([k, v]) => (
+                    <div key={k} title={STAT_TITLE_KEYS[k] ? t(STAT_TITLE_KEYS[k]) : undefined} data-testid={`v2-kb-job-stat-${k}`}>
+                      <dt>{statLabel(t, k)}</dt>
+                      <dd>{v}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : (
+                "—"
+              ),
+          },
+          {
+            key: "fail",
+            title: t("v2.knowledge.jobFailures"),
+            render: (j) =>
+              j.failure_reasons?.length ? (
+                <span className="v2-knowledge-fail">{j.failure_reasons.join("; ")}</span>
+              ) : (
+                "—"
+              ),
+          },
+        ]}
+        rows={jobs}
+        rowKey={(j) => j.job_id}
+        empty={t("v2.knowledge.jobsEmpty")}
+        density="dense"
+        testId="v2-kb-jobs"
+      />
+    </>
+  );
+}
+
+/** The selected data source: its documents (per-doc metadata) or its ingestion jobs. */
+export function SourcePanel({
+  kbId,
+  source,
+  onRefresh,
+}: {
+  kbId: string;
+  source: DataSource;
+  onRefresh?: () => void;
+}) {
+  const { t } = useTranslation();
+  const latest = source.ingestion_jobs?.[0];
+  // a reload key, never shown: which job is the latest and what state it is in
+  const jobKey = latest ? [latest.job_id, latest.status].join(":") : "";
+  const [tab, setTab] = useState<"docs" | "jobs">("docs");
+  const lead = (
+    <Segmented
+      value={tab}
+      onChange={setTab}
+      options={[
+        { value: "docs", label: t("knowledge.detail.sources.documents") },
+        {
+          value: "jobs",
+          label: `${t("v2.knowledge.jobsTab")} (${source.ingestion_jobs?.length ?? 0})`,
+        },
+      ]}
+    />
+  );
+  return (
+    <>
+      {source.failure_reasons && source.failure_reasons.length > 0 && (
+        <Alert tone="error">{source.failure_reasons.join("; ")}</Alert>
+      )}
+      {tab === "docs" ? (
+        <Documents key={source.ds_id} kbId={kbId} dsId={source.ds_id} lead={lead} jobKey={jobKey} onRefresh={onRefresh} />
+      ) : (
+        <Jobs source={source} lead={lead} />
+      )}
+    </>
+  );
+}

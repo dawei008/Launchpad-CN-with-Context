@@ -1,0 +1,24 @@
+{
+  "//": [
+    "An operator's own list: environments of your account that the tools of this repository must",
+    "leave alone, besides the default deployments the repository's list already names.",
+    "Copy it to ~/.lpcoa/frozen-environments.json (or name another file in LPCOA_FROZEN_ENVIRONMENTS)",
+    "and fill in what you have. Every section is optional; an empty list adds nothing.",
+    "coa.prefixes: resource prefixes of other COA deployments (each with its family <prefix>-..., <prefix>_...).",
+    "launchpad.env_names / stack_names / gateway_names: other Launchpad environments and their resources.",
+    "names: any other name to refuse wherever it appears in a file of deployment values.",
+    "substrings: a piece of text to refuse wherever it appears in such a value (a branch, a path).",
+    "hashed.sha256: an identifier that must be recognised and must not be written down, as its",
+    "sha256: printf %s '<value>' | sha256sum. Leave the section out when you have none."
+  ],
+  "coa": {
+    "prefixes": []
+  },
+  "launchpad": {
+    "env_names": [],
+    "stack_names": [],
+    "gateway_names": []
+  },
+  "names": [],
+  "substrings": []
+}

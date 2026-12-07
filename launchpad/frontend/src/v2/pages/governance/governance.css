@@ -1,0 +1,128 @@
+/* V2 治理 (governance) — module styles, scoped under the V2 shell root. */
+.v2 .v2-governance-sections {
+  display: flex; align-items: center; gap: 16px; background: var(--v2-card); border: 1px solid var(--v2-line); border-radius: var(--v2-radius);
+  padding: 8px 16px; margin-bottom: 16px; flex-wrap: wrap;
+}
+.v2 .v2-governance-sections > .mono { margin-left: auto; }
+.v2 .v2-governance-actions { margin-top: 14px; }
+.v2 .v2-governance-blockers { font-size: 12px; color: var(--v2-warning); }
+.v2 .v2-governance-err { color: var(--v2-danger) !important; }
+.v2 .v2-governance-break { overflow-wrap: anywhere; word-break: break-word; }
+.v2 .v2-governance-dotted { border-bottom: 1px dotted var(--v2-ink-4); cursor: help; }
+.v2 .v2-governance-legacy { margin-top: 8px; border-top: 1px solid var(--v2-line-2); }
+.v2 .v2-governance-action-tags { max-width: 360px; }
+.v2 .v2-governance-link { display: inline-flex; align-items: center; gap: 4px; font-family: var(--v2-mono); font-size: 12px; }
+.v2 .v2-governance-foot { margin-top: 10px; font-size: 12px; color: var(--v2-ink-3); }
+
+/* rate limits */
+.v2 .v2-governance-toggle {
+  display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0; cursor: pointer;
+  color: var(--v2-primary); font-family: var(--v2-mono); font-size: 12px;
+}
+.v2 .v2-governance-subrow > td { background: var(--v2-fill) !important; padding: 8px 16px 12px 36px; }
+.v2 .v2-governance-subrow .v2-table { background: var(--v2-card); border: 1px solid var(--v2-line); border-radius: var(--v2-radius); }
+.v2 .v2-governance-tag-x { border: 0; background: none; padding: 0; margin-left: 2px; cursor: pointer; color: inherit; display: inline-grid; }
+.v2 .v2-governance-claim { display: flex; align-items: center; gap: 8px; margin-top: 12px; max-width: 520px; }
+.v2 .v2-governance-claim > .mono { white-space: nowrap; }
+.v2 .v2-governance-entry { border: 1px solid var(--v2-line); border-radius: var(--v2-radius); padding: 14px 16px; }
+.v2 .v2-governance-entry-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.v2 .v2-governance-entry-head .v2-link { margin-left: auto; }
+.v2 .v2-governance-entry-head .v2-muted { font-size: 12px; }
+.v2 .v2-governance-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+.v2 .v2-governance-metric { display: grid; grid-template-columns: 1fr; gap: 6px; padding: 10px 12px; background: var(--v2-fill); border-radius: var(--v2-radius-sm); }
+
+/* policy editor */
+.v2 .v2-governance-editor { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
+.v2 .v2-governance-editor-side { position: sticky; top: 72px; }
+.v2 .v2-governance-chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--v2-radius-sm);
+  border: 1px solid var(--v2-line); background: var(--v2-card); cursor: pointer; font-size: 14px; color: var(--v2-ink);
+}
+.v2 .v2-governance-chip small { color: var(--v2-ink-3); font-size: 12px; }
+.v2 .v2-governance-chip:hover { border-color: var(--v2-primary-hover); }
+.v2 .v2-governance-chip.on { border-color: var(--v2-primary); background: var(--v2-primary-soft); color: var(--v2-primary); }
+
+/* decisions */
+.v2 .v2-decision-table { overflow-x: auto; border-radius: var(--v2-radius); }
+.v2 .v2-decision-table:focus-visible { outline: 2px solid var(--v2-primary); outline-offset: 2px; }
+.v2 .v2-decision-table > .v2-table-wrap { overflow: visible; }
+.v2 .v2-decision-table td { vertical-align: top; }
+.v2 .v2-decision-table .v2-decision-outcome { min-width: 88px; }
+.v2 .v2-decision-table .v2-decision-resource { min-width: 200px; }
+.v2 .v2-decision-table .v2-decision-principal { min-width: 112px; }
+.v2 .v2-decision-table .v2-decision-identity { min-width: 192px; }
+.v2 .v2-decision-table .v2-decision-inputs { min-width: 160px; }
+.v2 .v2-decision-table .v2-governance-link { overflow-wrap: anywhere; }
+/* Keep complete ordinary policy IDs on one line, with one chip per policy.
+   Unusually long imported IDs retain their full text in the DOM and tooltip. */
+.v2 .v2-decision-policies {
+  width: max-content; min-width: 208px; max-width: 320px; flex-direction: column; align-items: flex-start;
+}
+.v2 .v2-decision-policies .v2-tag > .mono {
+  min-width: 0; white-space: nowrap; word-break: normal; overflow: hidden; text-overflow: ellipsis;
+}
+.v2 .v2-governance-agg { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; align-items: start; }
+.v2 .v2-governance-agg-group { border: 1px solid var(--v2-line); border-radius: var(--v2-radius); padding: 12px 14px; min-width: 0; }
+.v2 .v2-governance-agg-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px dashed var(--v2-line-2); }
+.v2 .v2-governance-agg-row:last-child { border-bottom: 0; }
+.v2 .v2-governance-agg-row .k { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* policy test */
+.v2 .v2-governance-test-result { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--v2-line-2); }
+
+/* tools: demos */
+.v2 .v2-governance-demos { display: grid; grid-template-columns: minmax(320px, 0.75fr) minmax(0, 1.25fr); gap: 16px; align-items: start; }
+.v2 .v2-governance-out { color: var(--v2-success); }
+.v2 .v2-governance-out.err { color: var(--v2-danger); }
+.v2 .v2-governance-readout {
+  display: flex; justify-content: space-between; gap: 12px; margin: 14px 0 10px; font-size: 12px; color: var(--v2-ink-3);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.v2 .v2-governance-readout .ok { color: var(--v2-success); text-align: right; }
+.v2 .v2-governance-live {
+  position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--v2-radius);
+  border: 1px solid var(--v2-line); background: var(--v2-fill);
+}
+.v2 .v2-governance-live-stream { position: absolute; inset: 0; z-index: 1; }
+.v2 .v2-governance-live-empty {
+  position: absolute; inset: 0; display: grid; place-items: center; align-content: center; gap: 8px;
+  color: var(--v2-ink-3); font-size: 14px;
+}
+.v2 .v2-governance-live-empty svg { color: var(--v2-ink-4); }
+
+@media (max-width: 1180px) {
+  .v2 .v2-governance-editor, .v2 .v2-governance-demos { grid-template-columns: 1fr; }
+  .v2 .v2-governance-editor-side { position: static; }
+}
+@media (max-width: 960px) {
+  .v2 .v2-governance-metrics { grid-template-columns: 1fr; }
+  .v2 .v2-governance-readout { flex-direction: column; }
+  .v2 .v2-governance-readout .ok { text-align: left; }
+}
+.v2 .v2-governance-note { font-size: 12px; margin: -8px 0 12px; }
+
+/* ── Policy ── */
+.v2 .v2-policy-issues { margin: 6px 0 0 16px; padding: 0; font-size: 12px; }
+.v2 .v2-policy-issues li { margin: 2px 0; overflow-wrap: anywhere; }
+.v2 .v2-policy-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; align-items: start; }
+.v2 .v2-policy-coverage { font-size: 12px; color: var(--v2-ink-3); }
+.v2 .v2-policy-coverage code { font-size: 12px; }
+.v2 .v2-policy-prefills { display: flex; flex-wrap: wrap; gap: 8px; }
+.v2 .v2-policy-versions { font-size: 12px; }
+.v2 .v2-policy-versions .v2-row { padding: 6px 0; border-bottom: 1px dashed var(--v2-line-2); }
+.v2 .v2-policy-versions .v2-row:last-child { border-bottom: 0; }
+.v2 .v2-policy-outcome { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.v2 .v2-policy-outcome .v2-tag { font-size: 14px; padding: 4px 10px; }
+
+/* 工具策略's empty page: the steps read as a list, not as one centred sentence */
+.v2-policy-empty-guide {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 640px;
+  text-align: left;
+}
+.v2-policy-empty-guide ol {
+  margin: 0;
+  padding-left: 20px;
+}

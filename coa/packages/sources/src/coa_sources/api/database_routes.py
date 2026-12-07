@@ -1,0 +1,3365 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Modified from the upstream original. See NOTICE at the repository root.
+
+"""Database-source route handlers.
+
+Handles all DATABASE source operations:
+  POST   /namespaces/{namespaceId}/sources                                   — create database source
+  GET    /namespaces/{namespaceId}/sources/{sourceId}/tables                 — list tables (metadata store)
+  GET    /namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}       — get table (metadata store)
+  PUT    /namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}/review            — review one table
+  PATCH  /namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}/metadata          — edit table metadata
+  PUT    /namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}/columns/{columnName}/review    — review column
+  PATCH  /namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}/columns/{columnName}/metadata — edit column meta
+  GET    /namespaces/{namespaceId}/sources/{sourceId}/scan/{jobId}           — get scan job
+  PUT    /namespaces/{namespaceId}/sources/{sourceId}/metadata               — update source-level metadata
+"""
+
+from __future__ import annotations
+
+import base64
+import contextlib
+import json
+import os
+import re
+import uuid
+from typing import Any
+from urllib.parse import unquote
+
+import boto3
+import structlog
+from botocore.exceptions import BotoCoreError, ClientError
+from coa_common.constants import VIEW_FORMATS
+from coa_common.dao import QueryParams
+from coa_common.domain_models import Table
+from coa_common.metadata_store import (
+    AssetResult,
+    AssetTooLargeError,
+    MetadataStoreClient,
+    build_metadata_store_client,
+)
+from coa_common.response import api_response, iso_to_epoch
+from coa_common.s3 import get_s3_client, read_file_bytes, upload_json
+from coa_common.sparql_config import (
+    GRAPH_SOURCES_DISABLED_MESSAGE,
+    SparqlConfigurationError,
+    graph_sources_enabled,
+    parse_sparql_configuration,
+)
+from coa_control_plane_server.models.glue_configuration import GlueConfiguration
+from coa_control_plane_server.models.glue_execution_engine import GlueExecutionEngine
+from coa_control_plane_server.models.jdbc_configuration import JdbcConfiguration
+from coa_control_plane_server.models.query_engine import QueryEngine
+from coa_control_plane_server.models.scan_trigger import ScanTrigger
+from coa_control_plane_server.models.source_status import SourceStatus
+from coa_control_plane_server.models.source_sub_type import SourceSubType
+from coa_control_plane_server.models.source_type import SourceType
+from pydantic import ValidationError as PydanticValidationError
+
+from coa_sources.client_errors import CLIENT_SAFE_FLAG, redact
+from coa_sources.database.connectors.glue_connection_provisioner import derive_catalog_name
+from coa_sources.database.connectors.jdbc import DIRECT_QUERY_ENGINES
+from coa_sources.database.glue_ownership import (
+    GlueOwnershipError,
+    assert_namespace_may_catalog,
+    claim_platform_catalog,
+    release_platform_catalog,
+)
+from coa_sources.database.graph_verify import REACHABILITY_SCAN_TYPE, verify_message
+from coa_sources.database.metrics import emit_metric
+from coa_sources.database.rescan_backup import S3_ABSENT_CODES, backup_s3_key
+from coa_sources.database.secret_binding import check_secret_namespace_binding
+
+from .contract import (
+    LIST_SOURCE_SCAN_JOBS_MAX_RESULTS,
+    LIST_SOURCE_TABLES_LEGACY_MAX_RESULTS,
+    LIST_SOURCE_TABLES_MAX_RESULTS,
+    pagination_token_error,
+)
+from .namespace_counters import adjust_namespace_source_count
+from .sources_handler import (
+    _AWS_REGION,
+    _BUCKET_NAME,
+    _GRAPH_VERIFY_QUEUE_URL,
+    _REVIEW_QUEUE_URL,
+    _SCAN_QUEUE_URL,
+    _get_dao,
+    _get_ns_dao,
+    _get_scan_dao,
+    _get_sqs,
+    _now_iso,
+)
+
+logger = structlog.get_logger(__name__)
+
+
+def _get_metadata_store() -> MetadataStoreClient:
+    return build_metadata_store_client(region_name=_AWS_REGION)
+
+
+def _resolve_project_id(namespace_id: str) -> str | None:
+    try:
+        item = _get_ns_dao().get({"PK": f"NS#{namespace_id}", "SK": "METADATA"})
+    except ClientError:
+        logger.exception("ddb_get_namespace_failed", namespace_id=namespace_id)
+        return None
+    if not item or "dataZoneProjectId" not in item:
+        return None
+    return item["dataZoneProjectId"]
+
+
+# Athena's account-default Glue Data Catalog name.
+_DEFAULT_ATHENA_CATALOG = "AwsDataCatalog"
+
+# The mutually-exclusive configuration members of CreateDatabaseSourceInput.
+#
+# Adding an entry here is HALF a change: the sub-type resolution in
+# `_create_database_source` ends in an `else` assigning GLUE_DATABASE, so a member
+# accepted here but unrecognised there is persisted as a Glue source, with the stored
+# blob and the sourceSubType silently disagreeing.
+_CONFIG_MEMBERS = (
+    "glueConfiguration",
+    "jdbcConfiguration",
+    "sparqlConfiguration",
+)
+
+
+def _resolve_glue_athena_catalog(glue_config: Any) -> str:
+    """Resolve the Athena QueryExecutionContext.Catalog for a Glue source.
+
+    - An explicit ``athenaDataCatalogName`` wins (caller knows their catalog).
+    - A nested/cross-account ``catalogId`` of the form ``account:catalogName``
+      maps to the nested catalog name.
+    - A bare account-id ``catalogId`` (the account's root Data Catalog) maps to
+      Athena's default ``AwsDataCatalog``.
+    """
+    if glue_config.athena_data_catalog_name:
+        return glue_config.athena_data_catalog_name
+    catalog_id = (glue_config.catalog_id or "").strip()
+    if ":" in catalog_id:
+        return catalog_id.split(":", 1)[1]
+    return _DEFAULT_ATHENA_CATALOG
+
+
+def _optional_int(value: Any) -> int | None:
+    """Coerce a DynamoDB number to ``int``, passing ``None`` through.
+
+    Needed wherever a response is built as a raw dict rather than through a Smithy
+    model. The DAO reads via boto3's resource interface, so numbers arrive as
+    ``Decimal``, and ``api_response`` serialises with ``default=str`` — so an
+    uncoerced ``Decimal`` ships as a JSON string and a typed client hands its
+    consumer a string where the schema promised a number.
+    """
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        logger.warning("non_numeric_dynamodb_number_ignored", value=repr(value))
+        return None
+
+
+def _scan_total(scan_item: dict[str, Any], source_item: dict[str, Any]) -> Any:
+    """Denominator for scan progress, most authoritative first.
+
+    Only ``tablesTotal`` is guaranteed to match ``tablesProcessed``, but it
+    lands with enrichment and this scan's ``tablesDiscovered`` only once
+    discovery finishes, so the previous scan's count carries the bar until then.
+    """
+    candidates = (
+        scan_item.get("tablesTotal"),
+        scan_item.get("tablesDiscovered"),
+        source_item.get("tablesDiscovered"),
+    )
+    return next((n for n in candidates if n is not None), None)
+
+
+# The credential secret must carry a ``<prefix>:namespace`` tag listing the
+# registering namespace (see ``coa_sources.database.secret_binding``). Checking
+# here keeps an unbound ARN from being persisted; the scan-time re-check in the
+# pipeline handlers catches rows that predate the rule or tags changed since.
+
+
+def _validate_credential_secret_binding(jdbc_config: Any, namespace_id: str) -> dict[str, Any] | None:
+    """Bind a JDBC source's ``credentialSecretArn`` to the registering namespace.
+
+    An IN-ACCOUNT secret must carry a ``<prefix>:namespace`` tag whose value lists
+    the registering namespace; the value is one or more namespace UUIDs separated
+    by a single space, so a shared credential can serve several namespaces.
+
+    Returns an error response, or ``None`` when the binding holds or does not
+    apply. A retryable failure (this deployment's account could not be resolved)
+    is a 503 so the caller retries rather than believing the ARN was rejected;
+    every refusal is a 400.
+    """
+    if jdbc_config is None:
+        return None
+    verdict = check_secret_namespace_binding(getattr(jdbc_config, "credential_secret_arn", None), namespace_id)
+    if verdict.ok:
+        return None
+    return api_response(503 if verdict.retryable else 400, {"error": verdict.message})
+
+
+# Fields a JDBC source cannot re-point after creation: each decides which host
+# receives the source's database credentials, so allowing edits would let
+# `manageSource` redirect them to an attacker-controlled host. Delete and
+# re-create to change them.
+_JDBC_IMMUTABLE_FIELDS = ("host", "port", "engine", "credentialSecretArn")
+
+
+def _apply_jdbc_configuration_update(
+    item: dict[str, Any],
+    new_config: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Reject an update that re-points a JDBC source at a different server or secret.
+
+    Only rejects a value that CHANGES; an update echoing the stored value is
+    allowed, so a client may PUT the whole configuration back to edit a filter. A
+    legacy row with no stored value for a field is not second-guessed — there is
+    nothing to compare against, and refusing would only remove a way to repair it.
+
+    Returns an error response, or ``None`` when the update may proceed.
+    """
+    try:
+        stored = json.loads(item.get("configuration") or "{}")
+    except (json.JSONDecodeError, TypeError):
+        stored = {}
+    if not isinstance(stored, dict):
+        stored = {}
+
+    # `engine` is immutable below only where the row stored one. A row without it must not
+    # be given an engine no new source may name.
+    new_engine = new_config.get("engine")
+    if new_engine and str(new_engine).upper() != str(stored.get("engine") or "").upper():
+        refusal = _jdbc_engine_not_offered(new_engine)
+        if refusal:
+            return api_response(400, {"error": refusal})
+
+    for field in _JDBC_IMMUTABLE_FIELDS:
+        stored_value = stored.get(field)
+        new_value = new_config.get(field)
+        if stored_value in (None, "") or new_value in (None, ""):
+            continue
+        # `port` arrives as an int from the model and may be stored as a
+        # Decimal/str, so compare on the string form rather than by type.
+        if str(stored_value) == str(new_value):
+            continue
+        logger.warning(
+            "jdbc_configuration_immutable_field_rejected",
+            source_id=item.get("sourceId"),
+            field=field,
+        )
+        return api_response(
+            400,
+            {
+                "error": (
+                    f"jdbcConfiguration.{field} cannot be changed after creation. It decides which "
+                    "server receives this source's database credentials, and the discovered tables, "
+                    "their approved metadata and the induced ontology all describe the current one. "
+                    "Delete the source and create it again against the new target."
+                )
+            },
+        )
+    return None
+
+
+# A Glue source is queried through Athena. ``executionEngine: REDSHIFT`` with a Redshift
+# Serverless workgroup is not offered: a source created that way can be registered and
+# scanned in cn-northwest-1 and never answers a question, so the form has no such choice
+# and this route refuses the value by name. It is never read
+# as Athena: the caller asked for an engine and would be told nothing. A source stored
+# with an engine that is no longer offered keeps the ``queryEngine`` and
+# ``redshiftWorkgroup`` it stored, and serve routes it by them.
+_GLUE_REDSHIFT_EXECUTION_NOT_OFFERED = (
+    "glueConfiguration.executionEngine REDSHIFT is not supported in this release: a Glue source is "
+    "queried through Athena. Leave executionEngine and redshiftWorkgroup out. To query the tables of "
+    "a Redshift database, add a JDBC source with engine REDSHIFT."
+)
+
+
+def _asks_for_redshift_execution(execution_engine: Any, redshift_workgroup: Any) -> bool:
+    """Whether a Glue configuration names Redshift Serverless: the engine, or a workgroup."""
+    engine = getattr(execution_engine, "value", execution_engine) or ""
+    names_engine = str(engine).upper() == GlueExecutionEngine.REDSHIFT.value
+    names_workgroup = isinstance(redshift_workgroup, str) and bool(redshift_workgroup.strip())
+    return names_engine or names_workgroup
+
+
+# The engines a new JDBC source may name: the ones the form offers. ORACLE and SNOWFLAKE are
+# in the model and not offered: neither is verified against a real instance, so they are
+# not on the form and this route refuses them by name. An allowlist: an engine added to the
+# model is not offered until it is added here. A source stored with an engine that is no longer
+# offered keeps its row and its configuration; it is scanned, queried through Athena and
+# deleted like any other, and an update may send its engine back unchanged.
+_JDBC_ENGINES_OFFERED = ("POSTGRESQL", "MYSQL", "REDSHIFT", "SQLSERVER")
+
+
+def _jdbc_engine_not_offered(engine: Any) -> str | None:
+    """The refusal for a JDBC engine this release does not offer, or ``None`` for one it does."""
+    name = str(getattr(engine, "value", engine) or "").upper()
+    if name in _JDBC_ENGINES_OFFERED:
+        return None
+    return (
+        f"jdbcConfiguration.engine {name or '(none)'} is not supported in this release. "
+        f"A JDBC source is one of {', '.join(_JDBC_ENGINES_OFFERED)}."
+    )
+
+
+def validation_error_text(error: Any) -> str:
+    """Pydantic's sentence for one validation error of a source request.
+
+    For a JDBC engine the generated model does not know (``oracle`` in lower case), its own
+    sentence lists every member of the enum, the ones this release refuses among them. A
+    reader who then sends ``ORACLE`` is refused again, so this lists the engines offered.
+    """
+    loc = tuple(error.get("loc", ()))
+    names_jdbc_engine = loc[-1:] == ("engine",) and loc[-2:-1] in ((), ("jdbcConfiguration",))
+    if error.get("type") == "enum" and names_jdbc_engine:
+        *first, last = (f"'{engine}'" for engine in _JDBC_ENGINES_OFFERED)
+        return f"Input should be {', '.join(first)} or {last}"
+    return str(error["msg"])
+
+
+def _resolve_query_engine(jdbc_config: Any) -> QueryEngine:
+    """Preferred single-source execution engine for the source.
+
+    ``JDBC`` (direct, low-latency) only when a direct dialect is implemented for
+    the engine (today PostgreSQL, Redshift, MySQL, and SQL Server —
+    ``connectors/jdbc.py:DIRECT_QUERY_ENGINES``). Everything else goes through
+    Athena: a Glue source, and a JDBC engine without a direct path — so serve never
+    routes to a path that doesn't exist.
+    """
+    if jdbc_config is not None:
+        engine = getattr(jdbc_config.engine, "value", jdbc_config.engine) or ""
+        if str(engine).upper() in DIRECT_QUERY_ENGINES:
+            return QueryEngine.JDBC
+    return QueryEngine.ATHENA
+
+
+def _mark_source_scan_failed(namespace_id: str, source_id: str, message: str) -> None:
+    """Move a source row to ``SCAN_FAILED``, which is deletable and re-scannable.
+
+    Best-effort: every caller is already returning a 500.
+    """
+    with contextlib.suppress(ClientError):
+        _get_dao().update(
+            key={"PK": f"NS#{namespace_id}", "SK": f"SRC#{source_id}"},
+            update_fields={
+                "status": SourceStatus.SCAN_FAILED,
+                "errorMessage": message,
+                "updatedAt": _now_iso(),
+            },
+        )
+
+
+def _rollback_unscanned_source(
+    namespace_id: str,
+    source_id: str,
+    catalog_name: str = "",
+) -> bool:
+    """Remove a source row whose scan never started; mark it recoverable if that fails.
+
+    The row is written with ``status=REGISTERED``, which is one of
+    ``SOURCE_ACTIVE_STATUSES``. So a row that survives a failed rollback is
+    genuinely stuck: DELETE returns 409, re-scan is refused (it requires
+    ``SCAN_FAILED``), namespace deletion counts it as blocking, and the scan
+    reaper never fires because no Step Functions execution was ever started —
+    leaving DynamoDB surgery as the only exit.
+
+    Falling back to ``SCAN_FAILED`` costs one extra write and makes the row both
+    deletable and re-scannable, which is the difference between a retryable
+    failure and an operator ticket.
+
+    ``catalog_name`` is the platform catalog this source claimed at create, when it
+    has one. The claim is released with the row so the record does not outlive what
+    it describes; leaving it would be harmless (the name derives from the source id,
+    so nothing else can ever be given it) but misleading in an audit.
+
+    Order matters, and is the same order the delete path uses: claim, then the row.
+    Neither may outlive the record.
+
+    Returns:
+        Whether the row was actually removed — ``False`` when the row's own delete
+        failed. The scan-enqueue caller has incremented the namespace source count by
+        the time it calls this and decrements only on ``True``, so a surviving row
+        stays counted.
+    """
+    if catalog_name:
+        try:
+            release_platform_catalog(_get_dao(), catalog_name=catalog_name)
+        except ClientError:
+            # Logged rather than suppressed silently: a surviving claim is harmless
+            # on its own (the name derives from the source id, so nothing else can
+            # be given it), but a run of these is a DynamoDB health signal, and
+            # swallowing it hides the only place that would show it.
+            logger.warning("rollback_claim_release_failed", source_id=source_id, catalog_name=catalog_name)
+    try:
+        _get_dao().delete({"PK": f"NS#{namespace_id}", "SK": f"SRC#{source_id}"})
+    except ClientError:
+        logger.exception("rollback_source_delete_failed", source_id=source_id)
+        _mark_source_scan_failed(
+            namespace_id,
+            source_id,
+            "Source creation failed before the scan started; delete and re-create it.",
+        )
+        return False
+    return True
+
+
+def _strip_external_id(config_dict: dict[str, Any], existing_config: Any = None) -> dict[str, Any]:
+    """Drop a caller-supplied ``externalId`` from a source configuration.
+
+    The ExternalId presented on a cross-account assume is derived from the
+    namespace at discovery time (``discovery_handler._external_id``). Persisting
+    one from the request would hand the caller back control of the value that
+    binds the assume to its namespace, which is the whole control.
+
+    LEGACY BRIDGE: an ``externalId`` already on the record predates that control
+    and the customer's trust policy still pins it, so it is carried forward on
+    update — updating a source must not break its next scan. Delete this
+    alongside the stored branch in ``discovery_handler._external_id``.
+    """
+    config_dict.pop("externalId", None)
+    # Stored configuration is a JSON string on records written by the API and a
+    # plain dict on some older ones — discovery_handler tolerates both, so this
+    # must too or a legacy ExternalId is dropped and the next scan breaks.
+    if isinstance(existing_config, str):
+        try:
+            existing_config = json.loads(existing_config)
+        except (json.JSONDecodeError, TypeError):
+            existing_config = None
+    if isinstance(existing_config, dict):
+        stored = existing_config.get("externalId")
+        if stored:
+            config_dict["externalId"] = stored
+    return config_dict
+
+
+def _create_sparql_source(sparql_config: Any, name: str, namespace_id: str) -> dict[str, Any]:
+    """Create an RDF_SPARQL (graph) source and enqueue its reachability verify.
+
+    A graph source is bring-your-own-ontology: its instance data lives as triples in
+    the SPARQL store and its classes come from a separately imported ontology, so
+    there is nothing to discover, enrich or federate. The record is written
+    ``REGISTERED`` and not ``queryable``; the graph-verify Lambda probes the endpoint
+    and moves it to ``APPROVED``/``queryable`` or ``SCAN_FAILED``.
+
+    The stored ``configuration`` is the normalised ``SparqlSourceConfig`` contract
+    (:class:`coa_common.sparql_config.SparqlSourceConfig`), with the store, auth mode
+    and signing region defaults filled in, so serve and the verify Lambda never have
+    to re-derive them. Refused before anything is written while graph sources are off.
+    """
+    if not graph_sources_enabled():
+        return api_response(400, {"error": GRAPH_SOURCES_DISABLED_MESSAGE})
+    requested = sparql_config.to_dict()
+    requested.setdefault("region", _AWS_REGION)
+    try:
+        config = parse_sparql_configuration(requested)
+    except SparqlConfigurationError as exc:
+        return api_response(400, {"error": f"Invalid sparqlConfiguration: {exc}"})
+    # The verify probe reaches only clusters of this deployment's region.
+    if config.signing_region(_AWS_REGION) != _AWS_REGION:
+        return api_response(
+            400,
+            {"error": f"Invalid sparqlConfiguration: the cluster must be in this deployment's region {_AWS_REGION}"},
+        )
+
+    source_id = str(uuid.uuid4())
+    now = _now_iso()
+    item: dict[str, Any] = {
+        "PK": f"NS#{namespace_id}",
+        "SK": f"SRC#{source_id}",
+        "sourceId": source_id,
+        "namespaceId": namespace_id,
+        "name": name,
+        "sourceType": SourceType.DATABASE,
+        "sourceSubType": SourceSubType.RDF_SPARQL,
+        "status": SourceStatus.REGISTERED,
+        "configuration": json.dumps(config.to_record()),
+        "region": config.signing_region(_AWS_REGION),
+        # Flipped by the verify once the endpoint answers; never asserted here, where
+        # nothing has proved the endpoint reachable.
+        "queryable": False,
+        "createdAt": now,
+        "updatedAt": now,
+        "sourceTypeCreatedAt": f"{SourceType.DATABASE.value}#{now}",
+    }
+    try:
+        _get_dao().put(item)
+    except ClientError:
+        logger.exception("ddb_put_failed", source_id=source_id)
+        return api_response(500, {"error": "Internal server error"})
+
+    adjust_namespace_source_count(namespace_id, SourceType.DATABASE, 1)
+
+    scan_job_sk = now
+    try:
+        _get_scan_dao().put(
+            {
+                "PK": f"SRC#{source_id}",
+                "SK": scan_job_sk,
+                "sourceId": source_id,
+                "namespaceId": namespace_id,
+                "status": "IN_PROGRESS",
+                "scanType": REACHABILITY_SCAN_TYPE,
+                "triggerType": ScanTrigger.INITIAL,
+                "startedAt": now,
+                "createdAt": now,
+            }
+        )
+    except ClientError:
+        logger.exception("ddb_put_scan_job_failed", source_id=source_id)
+
+    if not _enqueue_graph_verify(source_id, namespace_id, scan_job_sk):
+        # Nothing would ever verify this source, and REGISTERED is an active status
+        # (delete and re-scan both refuse it), so leaving the row would strand it.
+        # Same rollback as a SQL create whose scan could not be enqueued.
+        with contextlib.suppress(ClientError):
+            _get_scan_dao().delete({"PK": f"SRC#{source_id}", "SK": scan_job_sk})
+        if _rollback_unscanned_source(namespace_id, source_id):
+            adjust_namespace_source_count(namespace_id, SourceType.DATABASE, -1)
+        return api_response(500, {"error": "Failed to create source. Please retry."})
+
+    logger.info("sparql_source_created", source_id=source_id, namespace_id=namespace_id, store=config.store.value)
+    return api_response(
+        202,
+        {
+            "sourceId": source_id,
+            "status": SourceStatus.REGISTERED,
+            "scanJobId": scan_job_sk,
+            "createdAt": iso_to_epoch(now),
+        },
+    )
+
+
+def _enqueue_graph_verify(source_id: str, namespace_id: str, scan_job_sk: str) -> bool:
+    """Send the reachability verify for a new graph source; False when it was not sent.
+
+    A deployment without a verify queue counts as a failed send: the source would
+    otherwise sit REGISTERED with nothing to verify it.
+    """
+    if not _GRAPH_VERIFY_QUEUE_URL:
+        logger.error("graph_verify_queue_not_configured", source_id=source_id)
+        return False
+    try:
+        _get_sqs().send_message(
+            QueueUrl=_GRAPH_VERIFY_QUEUE_URL,
+            MessageBody=verify_message(source_id, namespace_id, scan_job_sk),
+        )
+    except (ClientError, BotoCoreError):
+        logger.exception("graph_verify_enqueue_failed", source_id=source_id)
+        return False
+    return True
+
+
+def _create_database_source(db_req: Any, namespace_id: str, *, namespace_language: str) -> dict[str, Any]:
+    """Create a DATABASE source. db_req is a CreateDatabaseSourceInput model instance.
+
+    ``namespace_language`` is the canonical language the caller resolved from the
+    namespace item. It is recorded on the scan job and carried in the scan job
+    input as the enrichment worker's snapshot.
+    """
+    name: str = db_req.name.strip()
+    if not name:
+        return api_response(400, {"error": "name is required"})
+
+    glue_config = db_req.glue_configuration
+    jdbc_config = db_req.jdbc_configuration
+    sparql_config = db_req.sparql_configuration
+    supplied = [c for c in (glue_config, jdbc_config, sparql_config) if c is not None]
+    if not supplied:
+        return api_response(
+            400,
+            {"error": f"One of {', '.join(_CONFIG_MEMBERS)} is required"},
+        )
+    # The config member is what selects the sub-type, so more than one is
+    # ambiguous rather than additive — silently preferring one would persist a
+    # record whose stored blob does not match its sourceSubType.
+    if len(supplied) > 1:
+        return api_response(
+            400,
+            {"error": f"Provide exactly one of {', '.join(_CONFIG_MEMBERS)}"},
+        )
+
+    # A graph source shares none of the catalog, claim or scan machinery below, so it
+    # is created on its own path before any of it runs. Returning here is also what
+    # keeps the trailing `else` of the sub-type resolution from reading it as Glue.
+    if sparql_config is not None:
+        return _create_sparql_source(sparql_config, name, namespace_id)
+
+    if jdbc_config is not None:
+        refusal = _jdbc_engine_not_offered(jdbc_config.engine)
+        if refusal:
+            return api_response(400, {"error": refusal})
+
+    # Bind a JDBC source's credential secret to this namespace before persisting.
+    # An ARN not bound to this namespace never reaches the sources table, so
+    # neither scan-time discovery nor serve-time query can read it.
+    if jdbc_config is not None:
+        error = _validate_credential_secret_binding(jdbc_config, namespace_id)
+        if error:
+            return error
+
+    if glue_config is not None and _asks_for_redshift_execution(
+        getattr(glue_config, "execution_engine", None), getattr(glue_config, "redshift_workgroup", None)
+    ):
+        return api_response(400, {"error": _GLUE_REDSHIFT_EXECUTION_NOT_OFFERED})
+
+    # A Glue source's catalogId/databaseName decide which data discovery reads,
+    # samples through Athena, and self-grants Lake Formation access to. Nothing
+    # upstream binds them to the caller: manageSource authorizes against the
+    # NAMESPACE, and the Smithy shape only checks their form. Bind them here,
+    # before any of it is stored. See coa_sources.database.glue_ownership.
+    if glue_config is not None:
+        try:
+            assert_namespace_may_catalog(
+                _get_dao(),
+                namespace_id=namespace_id,
+                catalog_id=glue_config.catalog_id or "",
+                database_name=glue_config.database_name or "",
+                region=glue_config.region or _AWS_REGION,
+                cross_account_role_arn=getattr(glue_config, "cross_account_role_arn", None),
+                # Create has never required the database to exist — it persists the
+                # config and the async scan reports a bad target — and a source may
+                # legitimately be registered before its database is built. A missing
+                # database has no owner to have opted in, so refusing it here would
+                # be a 403 telling the caller to tag something that isn't there.
+                # Nothing is read at create, and the pipeline re-checks against
+                # whatever exists by then, so deferring costs no ground.
+                allow_missing_database=True,
+            )
+        except GlueOwnershipError as exc:
+            logger.warning(
+                "glue_source_ownership_denied",
+                namespace_id=namespace_id,
+                database_name=glue_config.database_name,
+                catalog_id=glue_config.catalog_id,
+            )
+            return api_response(403, {"error": str(exc)})
+
+    # Extended together with _CONFIG_MEMBERS, never separately: the trailing `else` makes
+    # an unrecognised member a Glue source rather than an error.
+    sub_type = SourceSubType.JDBC_DATABASE if jdbc_config else SourceSubType.GLUE_DATABASE
+    source_id = str(uuid.uuid4())
+    now = _now_iso()
+
+    config_dict = _strip_external_id(supplied[0].to_dict())
+
+    # The federated catalog a JDBC source is given is named from the source id rather
+    # than by the caller: catalog names are account+region-global, so a caller-chosen
+    # name would let two sources collide. Deriving it guarantees a 1:1 source↔catalog
+    # mapping, so teardown removes only this source's catalog — and the name is known
+    # here, before the catalog exists, which is what lets the ownership claim be
+    # written ahead of the resource rather than racing it.
+    provisioned_catalog_name = derive_catalog_name(source_id) if jdbc_config else ""
+
+    item: dict[str, Any] = {
+        "PK": f"NS#{namespace_id}",
+        "SK": f"SRC#{source_id}",
+        "sourceId": source_id,
+        "namespaceId": namespace_id,
+        "name": name,
+        "sourceType": SourceType.DATABASE,
+        "sourceSubType": sub_type,
+        "status": SourceStatus.REGISTERED,
+        "configuration": json.dumps(config_dict),
+        # Glue catalogs resolve from catalogId; JDBC federated catalogs nest under
+        # AwsDataCatalog.
+        "athenaCatalog": (_resolve_glue_athena_catalog(glue_config) if glue_config else _DEFAULT_ATHENA_CATALOG),
+        "queryEngine": _resolve_query_engine(jdbc_config),
+        "region": (glue_config.region if glue_config else _AWS_REGION),
+        "queryable": False,
+        "tablesDiscovered": 0,
+        "tablesApproved": 0,
+        "createdAt": now,
+        "updatedAt": now,
+        "sourceTypeCreatedAt": f"{SourceType.DATABASE.value}#{now}",
+    }
+    # For native Glue sources the Athena Database is the Glue database name.
+    # JDBC federated sources resolve schema per-table, so no single database.
+    if glue_config:
+        item["athenaDatabase"] = glue_config.database_name
+    # Persist the metadata enrichment toggle whenever the caller specifies it;
+    # records that omit it fall back to "enabled" in the enrichment handler.
+    if db_req.metadata_enrichment_enabled is not None:
+        item["metadataEnrichmentEnabled"] = db_req.metadata_enrichment_enabled
+    # A Glue source's caller-declared nested catalog is NOT written to
+    # `athenaDataCatalogName`: DELETE runs a Lake-Formation-admin teardown against
+    # whatever name is stored there, so a caller-supplied value would be a request
+    # to tear down a named catalog. `athenaCatalog` carries it for serve.
+
+    # Ownership-verified marker for a native Glue source in a DISTINCT (non-root)
+    # Athena catalog. Serve's `sql_namespace_scope` authorizes the nested catalog
+    # only when `assert_namespace_may_catalog` (keyed on `catalogId`) covered it.
+    # `athenaCatalog` is taken from a caller-declared `athenaDataCatalogName` when
+    # set, a value that check never saw, so the marker is set only when
+    # `athenaCatalog` was derived from `catalog_id`. Root `AwsDataCatalog` needs
+    # no marker.
+    _declared_catalog_name = getattr(glue_config, "athena_data_catalog_name", None) if glue_config else None
+    if (
+        glue_config
+        and item["athenaCatalog"]
+        and item["athenaCatalog"] != _DEFAULT_ATHENA_CATALOG
+        and not _declared_catalog_name
+    ):
+        item["athenaCatalogOwnershipVerified"] = True
+
+    try:
+        _get_dao().put(item)
+    except ClientError:
+        logger.exception("ddb_put_failed", source_id=source_id)
+        return api_response(500, {"error": "Internal server error"})
+
+    # Record which namespace owns the catalog this source is about to be given, so
+    # that no OTHER namespace can later name it as a Glue source's catalogId and
+    # read this source's data through it. Best-effort by design: an unwritten claim
+    # leaves the catalog owned by nobody, which the ownership check refuses for
+    # every namespace including this one — the fail-closed direction. It does not
+    # affect this source, which reaches its own catalog through its sub-type's
+    # config rather than through the claim.
+    if provisioned_catalog_name:
+        try:
+            claim_platform_catalog(
+                _get_dao(),
+                catalog_name=provisioned_catalog_name,
+                namespace_id=namespace_id,
+                source_id=source_id,
+            )
+        except ClientError:
+            logger.exception(
+                "glue_catalog_claim_failed",
+                source_id=source_id,
+                catalog_name=provisioned_catalog_name,
+            )
+
+    # Increment the namespace sourceCount. Best-effort: counter drift
+    # is undesirable but must never block source creation.
+    adjust_namespace_source_count(namespace_id, SourceType.DATABASE, 1)
+
+    # Write initial scan job record — SK is the ISO timestamp (used as scanJobSK in SFN)
+    scan_job_sk = now
+    try:
+        _get_scan_dao().put(
+            {
+                "PK": f"SRC#{source_id}",
+                "SK": scan_job_sk,
+                "sourceId": source_id,
+                "namespaceId": namespace_id,
+                "namespaceLanguage": namespace_language,
+                "status": "IN_PROGRESS",
+                "scanType": "full",
+                "triggerType": ScanTrigger.INITIAL,
+                "startedAt": now,
+                "createdAt": now,
+            }
+        )
+    except ClientError:
+        logger.exception("ddb_put_scan_job_failed", source_id=source_id)
+
+    # Enqueue to database scan queue — include scanJobPK/scanJobSK so the state machine
+    # can update the correct source-scan-jobs record (PK=SRC#{sourceId}, SK=scanJobSK).
+    # scanJobId uses a fresh UUID (matching old logic) so each execution has a unique name.
+    if _SCAN_QUEUE_URL:
+        try:
+            _get_sqs().send_message(
+                QueueUrl=_SCAN_QUEUE_URL,
+                MessageBody=json.dumps(
+                    {
+                        "datasourceId": f"DS#{source_id}",
+                        "sourceId": source_id,
+                        "scanJobId": f"SCAN#{str(uuid.uuid4())}",
+                        "scanJobPK": f"SRC#{source_id}",
+                        "scanJobSK": scan_job_sk,
+                        "namespaceId": namespace_id,
+                        "namespaceLanguage": namespace_language,
+                        "scanType": "full",
+                    }
+                ),
+            )
+        except ClientError:
+            # The scan never started, so the source must not be left orphaned
+            # (a REGISTERED source that never scans) or mislabeled SCAN_FAILED
+            # (which implies a scan ran and failed). Roll back the partial create
+            # so DDB state matches the 500 the client receives and a retry is clean.
+            logger.exception("sqs_send_failed", source_id=source_id)
+            with contextlib.suppress(ClientError):
+                _get_scan_dao().delete({"PK": f"SRC#{source_id}", "SK": scan_job_sk})
+            source_deleted = _rollback_unscanned_source(
+                namespace_id,
+                source_id,
+                provisioned_catalog_name,
+            )
+            # Only adjust the counter if the source row was actually removed, else
+            # we'd drift the count. adjust_* is itself best-effort, so the 500 below
+            # is always returned.
+            if source_deleted:
+                adjust_namespace_source_count(namespace_id, SourceType.DATABASE, -1)
+            return api_response(
+                500,
+                {"error": "Failed to create source. Please retry."},
+            )
+
+    logger.info("database_source_created", source_id=source_id, namespace_id=namespace_id)
+    return api_response(
+        202,
+        {
+            "sourceId": source_id,
+            "status": SourceStatus.REGISTERED,
+            "scanJobId": scan_job_sk,
+            "createdAt": iso_to_epoch(now),
+        },
+    )
+
+
+def _read_rescan_backup(source_id: str) -> dict[str, Any] | None:
+    """Load a source's re-scan backup blob, or ``None`` when there is none.
+
+    ``None`` means the object genuinely does not exist, which is the normal state
+    for a source with no open re-scan. Every other failure — throttling, denied
+    permission, a corrupt or truncated object — is raised, so callers surface it
+    rather than rendering a page that quietly claims nothing changed.
+
+    That distinction is the point. Treating a failed read as "nothing to report"
+    hid pending deletions from the review page while approve still deleted them
+    (the worker reads this same blob itself), so a steward could approve removals
+    they were never shown. Failing loudly is the safe direction here.
+    """
+    try:
+        raw = read_file_bytes(get_s3_client(), _BUCKET_NAME, backup_s3_key(source_id))
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") in S3_ABSENT_CODES:
+            return None
+        raise
+    return json.loads(raw)
+
+
+def _removed_sets(namespace_id: str, source_id: str) -> tuple[set[str], dict[str, set[str]], set[str]]:
+    """Removed/added tables + removed columns for a re-scan under review, from S3.
+
+    Returns ``(removed_table_ids, removed_columns_by_table, added_table_ids)`` so
+    the list/get handlers can flag ``pendingDeletion`` (removed) and ``added``
+    (net-new) off a single backup read. Non-empty ONLY when the source is in
+    RESCAN_REVIEW — a stale backup from a prior re-scan must not flag an approved
+    source.
+
+    Empty means there is genuinely nothing flagged. A failed backup read is NOT
+    reported as empty — it propagates, because a page that hides pending
+    deletions is worse than an error (see ``_read_rescan_backup``).
+    """
+    empty: tuple[set[str], dict[str, set[str]], set[str]] = (set(), {}, set())
+    if not _BUCKET_NAME:
+        return empty
+    try:
+        item = _get_dao().get({"PK": f"NS#{namespace_id}", "SK": f"SRC#{source_id}"}, projection=["status"])
+    except ClientError:
+        logger.exception("removed_sets_status_read_failed", source_id=source_id)
+        return empty
+    if not item or item.get("status") != SourceStatus.RESCAN_REVIEW:
+        return empty
+    blob = _read_rescan_backup(source_id)
+    if blob is None:
+        logger.info("removed_sets_backup_absent", source_id=source_id)
+        return empty
+    removed_tables = set(blob.get("removed_tables") or [])
+    removed_columns = {tid: set(cols) for tid, cols in (blob.get("removed_columns") or {}).items()}
+    added_tables = set(blob.get("added_tables") or [])
+    return removed_tables, removed_columns, added_tables
+
+
+def _effective_review_status(stored: str | None, *, pending_deletion: bool) -> str | None:
+    """Review status to report for a table/column, accounting for pending deletion.
+
+    A re-scan-dropped table or column is retained (not deleted until the steward
+    approves the removal) and keeps its stored review status — often APPROVED — so
+    it would read "Approved" and be missed by the pending-review filter. Report it
+    as PENDING_REVIEW instead, so it surfaces for the steward to decide
+    delete-vs-Keep. A stored REJECTED status is preserved (mirrors the re-scan
+    merge's status rules). Otherwise the stored value passes through unchanged
+    (``None`` stays ``None`` so callers keep their own default). Derived at read
+    time only — the stored asset is never mutated, so a reject still reverts by
+    doing nothing.
+
+    Pending deletion is reported as PENDING_REVIEW rather than a new status,
+    because a fourth ReviewStatus member would break clients that switch on the
+    enum; the ``pendingDeletion`` flag carries what is unsettled.
+    """
+    from coa_control_plane_server.models.review_status import ReviewStatus
+
+    if pending_deletion and stored != ReviewStatus.REJECTED:
+        return ReviewStatus.PENDING_REVIEW
+    return stored
+
+
+def _rescan_table_diff(namespace_id: str, source_id: str, table_id: str, current: Table) -> dict[str, Any] | None:
+    """Old-vs-new field breakdown for a modified table under re-scan review.
+
+    Reconstructs the pre-rescan (last-approved) form of the table from the S3
+    backup and diffs it against the freshly-merged ``current`` asset, reusing the
+    same pure ``diff_tables`` rules the discovery merge used — so a Data Steward
+    sees exactly what changed before approving. Columns the source dropped are
+    folded in from the backup's ``removed_columns`` because ``diff_tables`` cannot
+    see them: the merge keeps a removed column in the live asset (tagged
+    pendingDeletion), so it is present on both sides of the diff. Returns None (no
+    before/after) unless the source is in RESCAN_REVIEW, this table has a stored
+    pre-image (only *modified* tables do), and there is at least one change to
+    show (a table field, a diffed column, or a backed-up removed column).
+    Degrades to None on any read/parse error — a missing panel beats a 500.
+    """
+    from coa_common.table_forms import deserialize_form
+    from coa_control_plane_server.models.rescan_column_change import RescanColumnChange
+    from coa_control_plane_server.models.rescan_field_change import RescanFieldChange
+    from coa_control_plane_server.models.rescan_table_diff import RescanTableDiff
+
+    from coa_sources.database.rescan import FieldChange, diff_tables
+
+    if not _BUCKET_NAME:
+        return None
+    try:
+        item = _get_dao().get({"PK": f"NS#{namespace_id}", "SK": f"SRC#{source_id}"}, projection=["status"])
+    except ClientError:
+        logger.exception("rescan_diff_status_read_failed", source_id=source_id)
+        return None
+    if not item or item.get("status") != SourceStatus.RESCAN_REVIEW:
+        return None
+    blob = _read_rescan_backup(source_id)
+    if blob is None:
+        logger.info("rescan_diff_backup_absent", source_id=source_id)
+        return None
+    payload = (blob.get("modified_backup") or {}).get(table_id)
+    if not payload:
+        return None  # added / removed / unchanged tables carry no pre-image
+    try:
+        old = deserialize_form(payload, data_source_id=source_id)
+    except Exception:
+        logger.warning("rescan_diff_deserialize_failed", source_id=source_id, table_id=table_id)
+        return None
+
+    diff = diff_tables([old], [current])
+    change = diff.modified[0] if diff.modified else None
+
+    def _fc(fc: FieldChange) -> dict[str, Any]:
+        return RescanFieldChange(field=fc.field, kind=fc.kind.value, old=fc.old or None, new=fc.new or None).to_dict()
+
+    table_fields = [_fc(fc) for fc in change.table_fields] if change else []
+    columns = (
+        [
+            RescanColumnChange(name=cc.name, status=cc.status, fields=[_fc(fc) for fc in cc.fields] or None).to_dict()
+            for cc in change.columns
+        ]
+        if change
+        else []
+    )
+
+    # Fold in columns the source dropped. ``diff_tables`` structurally can't see
+    # them: the discovery merge RETAINS a removed column in the live ``current``
+    # asset (tagged pendingDeletion so the steward can "Keep" it), so the column
+    # is present on BOTH sides of the diff and never registers as a removal. The
+    # backup's ``removed_columns`` is the authoritative record of what the source
+    # dropped — add each as a status="removed" entry the diff missed, skipping any
+    # already surfaced (e.g. if the current asset did not retain it).
+    removed = (blob.get("removed_columns") or {}).get(table_id) or []
+    already = {c["name"] for c in columns}
+    for col_name in removed:
+        if col_name not in already:
+            columns.append(RescanColumnChange(name=col_name, status="removed", fields=None).to_dict())
+
+    # Render whenever there is anything to show. A dropped-columns-only re-scan has
+    # no table_fields and an empty diff, yet must still surface the removals.
+    if not table_fields and not columns:
+        return None
+
+    return RescanTableDiff(
+        tableFields=table_fields or None,
+        columns=columns or None,
+    ).to_dict()
+
+
+def _scl_form_content(forms_data: list[dict[str, Any]] | None) -> str | None:
+    """Content string of the SCL table form in *forms_data*, or ``None``.
+
+    ``None`` covers every shape that carries no usable payload: no forms list at
+    all, a list with no SCL form, and an SCL form whose ``content`` key is
+    absent, ``null`` or empty. Collapsing those into one answer is what lets the
+    caller probe usability at CONTENT level rather than list level — DataZone
+    ``Search`` with ``additionalAttributes=["FORMS"]`` can return a *non-empty*
+    ``formsOutput`` whose matching form has no content, and a list-level probe
+    calls that usable, then dies on ``json.loads(form["content"])``
+    (``KeyError``/``TypeError``, neither caught by the JSON except) — a 500 for
+    the whole page instead of a per-asset skip.
+    """
+    from coa_common.table_forms import FORM_TYPE_NAME
+
+    for form in forms_data or []:
+        if form.get("formName") == FORM_TYPE_NAME:
+            return form.get("content") or None
+    return None
+
+
+def _find_table_asset(
+    client: MetadataStoreClient,
+    project_id: str,
+    source_id: str,
+    table_id: str,
+) -> AssetResult | None:
+    """Find one table, tolerating temporary disagreement between search indexes.
+
+    The exact-name lookup restricts metadata store search to the name attribute,
+    while list-tables uses the normal search index. Immediately after asset
+    creation, the latter can expose a table before the former does. On an
+    exact-name miss, issue one unrestricted search for the full asset name and
+    verify candidates by exact equality.
+
+    The fallback deliberately does not paginate: synchronous review and
+    key-validation requests can resolve several assets, so each miss must cost
+    at most one additional metadata store call rather than multiplying a source-wide
+    page budget.
+    """
+    ds_key = f"DS#{source_id}"
+    asset_name = f"{ds_key}:{table_id}"
+    asset = client.find_asset_by_name(project_id=project_id, name=asset_name)
+    if asset is not None:
+        return asset
+
+    result = client.search_assets(
+        project_id=project_id,
+        search_text=asset_name,
+        max_results=50,
+        next_token=None,
+    )
+    for candidate in result.items:
+        if candidate.name == asset_name:
+            logger.info(
+                "table_asset_source_search_fallback_recovered",
+                source_id=source_id,
+                table_id=table_id,
+                asset_id=candidate.asset_id,
+            )
+            return candidate
+
+    logger.info(
+        "table_asset_source_search_fallback_missed",
+        source_id=source_id,
+        table_id=table_id,
+        additional_results_available=bool(result.next_token),
+    )
+    return None
+
+
+def _is_search_validation_error(exc: BaseException) -> bool:
+    """True if ``exc`` (or the client error it wraps) is the catalog refusing the request as invalid.
+
+    Matches the ``ValidationException`` code and, for any other code, a plain
+    400 status: throttling, access and not-found refusals carry their own
+    statuses, so a 400 can only be a malformed request.
+    """
+    cause = exc if isinstance(exc, ClientError) else exc.__cause__
+    if not isinstance(cause, ClientError):
+        return False
+    if cause.response.get("Error", {}).get("Code") == "ValidationException":
+        return True
+    return cause.response.get("ResponseMetadata", {}).get("HTTPStatusCode") == 400
+
+
+# Names the range the route actually accepts (1-1000, values above 50 reduced to
+# 50), not the model's 1-50, so a caller is not told that 60 is invalid when it works.
+_MSG_LIST_SOURCE_TABLES_MAX_RESULTS = (
+    f"maxResults must be between 1 and {LIST_SOURCE_TABLES_LEGACY_MAX_RESULTS}; "
+    f"values above {LIST_SOURCE_TABLES_MAX_RESULTS} return at most {LIST_SOURCE_TABLES_MAX_RESULTS} tables"
+)
+
+
+def _handle_list_tables(event: dict[str, Any], namespace_id: str, source_id: str) -> dict[str, Any]:
+    """GET /namespaces/{namespaceId}/sources/{sourceId}/tables."""
+    from coa_common.table_forms import FORM_TYPE_NAME
+    from coa_control_plane_server.models.review_status import ReviewStatus
+    from coa_control_plane_server.models.table_summary import TableSummary
+
+    qs = event.get("queryStringParameters") or {}
+    review_status_filter = qs.get("reviewStatus")
+    next_token = qs.get("nextToken")
+    token_error = pagination_token_error(next_token)
+    if token_error:
+        return api_response(400, {"error": token_error})
+    try:
+        max_results = int(qs.get("maxResults", str(LIST_SOURCE_TABLES_MAX_RESULTS)))
+    except (ValueError, TypeError):
+        return api_response(400, {"error": "maxResults must be a valid integer"})
+    # The model bound is 1-50 (the DataZone Search page limit). 51-1000 was valid
+    # under the earlier bound, so it is still reduced to 50 rather than rejected.
+    if not 1 <= max_results <= LIST_SOURCE_TABLES_LEGACY_MAX_RESULTS:
+        return api_response(400, {"error": _MSG_LIST_SOURCE_TABLES_MAX_RESULTS})
+    max_results = min(max_results, LIST_SOURCE_TABLES_MAX_RESULTS)
+
+    if review_status_filter:
+        try:
+            ReviewStatus(review_status_filter)
+        except ValueError:
+            allowed = ", ".join(s.value for s in ReviewStatus)
+            return api_response(400, {"error": f"reviewStatus must be one of: {allowed}"})
+
+    project_id = _resolve_project_id(namespace_id)
+    if not project_id:
+        return api_response(404, {"error": f"Namespace {namespace_id} not found"})
+
+    client = _get_metadata_store()
+    removed_tables, removed_columns, added_tables = _removed_sets(namespace_id, source_id)
+    ds_key = f"DS#{source_id}"
+    try:
+        result = client.search_assets(
+            project_id=project_id,
+            search_text=ds_key,
+            max_results=max_results,
+            next_token=next_token,
+            include_forms=True,
+        )
+    except Exception as exc:
+        # The token is the catalog search's own opaque cursor, passed through
+        # unchanged, so it cannot be checked here. Every other search parameter
+        # is built by this route, so a request the search rejects as invalid
+        # while carrying a caller token was rejected for that token.
+        if next_token and _is_search_validation_error(exc):
+            return api_response(400, {"error": "Invalid nextToken"})
+        logger.exception("list_tables_search_failed", source_id=source_id, project_id=project_id)
+        return api_response(500, {"error": "Failed to search tables"})
+
+    items: list[dict[str, Any]] = []
+    skipped_assets: int = 0
+    fallback_count: int = 0
+    for asset in result.items:
+        if not asset.name.startswith(f"{ds_key}:"):
+            continue
+
+        # Prefer inline forms from search; fall back to get_asset_forms per-asset
+        # when the inline payload carries no usable SCL form content. The probe is
+        # deliberately at content level (see _scl_form_content): a non-empty
+        # forms_output whose SCL form has null/absent content is exactly the
+        # empty-form-content case this fallback exists for, so treating it as
+        # usable would both 500 the page and silently drop the table.
+        content = _scl_form_content(asset.forms_output)
+        if content is None:
+            fallback_count += 1
+            logger.info(
+                "list_tables_forms_fallback",
+                source_id=source_id,
+                asset_id=asset.asset_id,
+                asset_name=asset.name,
+            )
+            try:
+                detail = client.get_asset_forms(asset_id=asset.asset_id)
+                content = _scl_form_content(detail.get("formsOutput"))
+            except Exception:
+                skipped_assets += 1
+                logger.warning(
+                    "list_tables_asset_forms_failed",
+                    source_id=source_id,
+                    asset_id=asset.asset_id,
+                    asset_name=asset.name,
+                    exc_info=True,
+                )
+                continue
+
+        if content is None:
+            skipped_assets += 1
+            logger.warning(
+                "list_tables_asset_forms_failed",
+                source_id=source_id,
+                asset_id=asset.asset_id,
+                asset_name=asset.name,
+            )
+            continue
+
+        try:
+            payload = json.loads(content)
+        except (json.JSONDecodeError, ValueError):
+            skipped_assets += 1
+            logger.warning(
+                "list_tables_form_parse_failed",
+                source_id=source_id,
+                asset_id=asset.asset_id,
+                asset_name=asset.name,
+                form_name=FORM_TYPE_NAME,
+            )
+            continue
+        table_id = f"{payload.get('databaseName', '')}.{payload.get('tableName', '')}"
+        cols_field = payload.get("columns", "[]")
+        try:
+            columns_raw = json.loads(cols_field) if isinstance(cols_field, str) else (cols_field or [])
+        except (json.JSONDecodeError, ValueError):
+            skipped_assets += 1
+            logger.warning(
+                "list_tables_columns_parse_failed",
+                source_id=source_id,
+                asset_id=asset.asset_id,
+                asset_name=asset.name,
+                table_id=table_id,
+            )
+            continue
+        # A re-scan RETAINS a dropped column in the merged asset (tagged
+        # pending-deletion) so the steward can Keep it, so the merged
+        # columns list is the honest total. A column slated for deletion is
+        # not "approved" even if its stored review_status still says so.
+        removed_for_table = removed_columns.get(table_id, set())
+        columns_approved = sum(
+            1
+            for c in columns_raw
+            if isinstance(c, dict)
+            and c.get("business_metadata", {}).get("review_status") == ReviewStatus.APPROVED
+            and c.get("name") not in removed_for_table
+        )
+        columns_pending_deletion = sum(
+            1 for c in columns_raw if isinstance(c, dict) and c.get("name") in removed_for_table
+        )
+        # Cross-source inference from a later-onboarded source can propose new
+        # relationships on this table AFTER the source was approved. Bulk approve
+        # doesn't re-enter APPROVED, so those PENDING FKs would be invisible
+        # without a per-table drill-in. Surface a count so the UI can badge the
+        # table; the steward reviews per-relationship (PATCH /keys) or clicks
+        # per-table Approve to settle them.
+        fks_field = payload.get("foreignKeys", "[]")
+        try:
+            fks_raw = json.loads(fks_field) if isinstance(fks_field, str) else (fks_field or [])
+        except (json.JSONDecodeError, ValueError):
+            fks_raw = []
+        pending_relationships = sum(
+            1 for fk in fks_raw if isinstance(fk, dict) and fk.get("review_status") == ReviewStatus.PENDING_REVIEW
+        )
+        summary = TableSummary(
+            tableId=table_id,
+            name=payload.get("tableName", ""),
+            database=payload.get("databaseName", ""),
+            columnCount=len(columns_raw),
+            columnsApproved=columns_approved,
+            columnsPendingDeletion=columns_pending_deletion or None,
+            pendingRelationships=pending_relationships or None,
+            # A fully-removed table is retained (deleted only on approve) with
+            # its old status (often APPROVED); report it as PENDING_REVIEW so it
+            # shows in the pending filter/count. A column-losing table already
+            # reads PENDING_REVIEW (the merge reset it).
+            reviewStatus=_effective_review_status(
+                payload.get("reviewStatus"), pending_deletion=table_id in removed_tables
+            )
+            or ReviewStatus.PENDING_REVIEW,
+            enrichmentSource=payload.get("enrichmentSource"),
+            pendingDeletion=(table_id in removed_tables) or None,
+            added=(table_id in added_tables) or None,
+            # The kind the scan stored, read as serve's registry reads it: what is
+            # listed as a view here is what the SQL firewall treats as one.
+            isView=(str(payload.get("format") or "").strip().upper() in VIEW_FORMATS) or None,
+        )
+        if review_status_filter and summary.review_status != review_status_filter:
+            continue
+        items.append(summary.to_dict())
+
+    if fallback_count > 0:
+        logger.info(
+            "list_tables_forms_fallback_summary",
+            source_id=source_id,
+            fallback_count=fallback_count,
+            total_assets=len(result.items),
+        )
+
+    response: dict[str, Any] = {"items": items}
+    if skipped_assets > 0:
+        response["skippedAssets"] = skipped_assets
+    if result.next_token:
+        response["nextToken"] = result.next_token
+    return api_response(200, response)
+
+
+def _handle_get_table(
+    namespace_id: str, source_id: str, table_id: str, *, withhold_sampled_values: bool = True
+) -> dict[str, Any]:
+    """GET /namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}.
+
+    ``withhold_sampled_values`` leaves every column's ``distinctValues`` out: the
+    values a scan sampled are data, and ``viewSource`` is a right to see names. It
+    is off only for a caller whose grants on the namespace deny no column
+    (``columnRestricted`` of the authorizer context). All of them go, not only
+    the denied columns': which column a grant means is the firewall's judgment,
+    and this handler does not make a second one.
+    """
+    from coa_common.table_forms import FORM_TYPE_NAME, deserialize_form
+    from coa_control_plane_server.models.business_metadata_output import BusinessMetadataOutput
+    from coa_control_plane_server.models.column_metadata import ColumnMetadata
+    from coa_control_plane_server.models.foreign_key_output import ForeignKeyOutput
+    from coa_control_plane_server.models.primary_key_output import PrimaryKeyOutput
+    from coa_control_plane_server.models.review_status import ReviewStatus as RS
+    from coa_control_plane_server.models.technical_metadata_output import TechnicalMetadataOutput
+
+    project_id = _resolve_project_id(namespace_id)
+    if not project_id:
+        return api_response(404, {"error": f"Namespace {namespace_id} not found"})
+
+    client = _get_metadata_store()
+    removed_tables, removed_columns, added_tables = _removed_sets(namespace_id, source_id)
+    try:
+        asset = _find_table_asset(client, project_id, source_id, table_id)
+    except Exception:
+        logger.exception("get_table_search_failed", source_id=source_id, table_id=table_id)
+        return api_response(500, {"error": "Failed to search for table"})
+
+    if asset is None:
+        return api_response(404, {"error": f"Table {table_id} not found"})
+
+    try:
+        detail = client.get_asset_forms(asset_id=asset.asset_id)
+    except Exception:
+        logger.exception("get_table_forms_failed", source_id=source_id, table_id=table_id)
+        return api_response(500, {"error": "Failed to retrieve table metadata"})
+
+    for form in detail.get("formsOutput", []):
+        if form.get("formName") != FORM_TYPE_NAME:
+            continue
+        try:
+            payload = json.loads(form["content"])
+            table = deserialize_form(payload, data_source_id=source_id)
+        except Exception:
+            logger.exception("get_table_deserialize_failed", source_id=source_id)
+            return api_response(500, {"error": "Failed to parse table metadata"})
+
+        biz = table.business_metadata
+        # A re-scan-dropped table is retained (deleted only on approve) with its
+        # stored status; report the table AND its columns as PENDING_REVIEW so a
+        # dropped table is never shown as still-Approved.
+        table_removed = table_id in removed_tables
+        pk = None
+        if table.primary_key and table.primary_key.columns:
+            pk = PrimaryKeyOutput(
+                columns=table.primary_key.columns,
+                source=table.primary_key.source or None,
+                confidence=table.primary_key.confidence or None,
+            ).to_dict()
+        fks = [
+            ForeignKeyOutput(
+                column=fk.column,
+                targetTable=fk.target_table,
+                targetColumn=fk.target_column or None,
+                source=fk.source or None,
+                confidence=fk.confidence or None,
+                reviewStatus=fk.review_status or None,
+                targetDatasourceId=fk.target_datasource_id or None,
+                provenance=fk.provenance or None,
+            ).to_dict()
+            for fk in table.foreign_keys
+        ] or None
+        columns = []
+        for col in table.columns:
+            col_removed = col.name in removed_columns.get(table_id, set())
+            col_biz = None
+            if col.business_metadata:
+                col_biz = BusinessMetadataOutput(
+                    description=col.business_metadata.description or None,
+                    synonyms=col.business_metadata.synonyms or None,
+                    glossaryTerms=col.business_metadata.glossary_terms or None,
+                    tags=col.business_metadata.tags or None,
+                    enrichmentSource=col.business_metadata.enrichment_source or None,
+                    # A pending-deletion column — or any column of a dropped
+                    # table — reads as PENDING_REVIEW (see _effective_review_status)
+                    # so it isn't shown as still-Approved.
+                    reviewStatus=_effective_review_status(
+                        col.business_metadata.review_status,
+                        pending_deletion=col_removed or table_removed,
+                    )
+                    or None,
+                    confidence=col.business_metadata.confidence or None,
+                ).to_dict()
+            columns.append(
+                ColumnMetadata(
+                    name=col.name,
+                    dataType=col.data_type,
+                    nullable=col.nullable,
+                    isPartitionKey=col.is_partition_key or None,
+                    description=col.business_metadata.description or None,
+                    businessMetadata=col_biz,
+                    distinctValues=None if withhold_sampled_values else (col.distinct_values or None),
+                    pendingDeletion=col_removed or None,
+                ).to_dict()
+            )
+        tech = TechnicalMetadataOutput(
+            columnCount=table.technical_metadata.column_count or None,
+            partitionKeys=table.technical_metadata.partition_keys or None,
+            format=table.technical_metadata.format or None,
+            location=table.technical_metadata.location or None,
+        ).to_dict()
+        rescan_diff = _rescan_table_diff(namespace_id, source_id, table_id, table)
+        # A re-scan-discovered new table has no old-vs-new diff; the UI shows a
+        # "new table" note instead of the before/after panel.
+        table_added = table_id in added_tables
+        effective_status = _effective_review_status(biz.review_status, pending_deletion=table_removed)
+        return api_response(
+            200,
+            {
+                "tableId": table.table_id,
+                "name": table.name,
+                "database": table.database,
+                "reviewStatus": effective_status or RS.PENDING_REVIEW,
+                "businessMetadata": BusinessMetadataOutput(
+                    description=biz.description or None,
+                    synonyms=biz.synonyms or None,
+                    glossaryTerms=biz.glossary_terms or None,
+                    tags=biz.tags or None,
+                    enrichmentSource=biz.enrichment_source or None,
+                    reviewStatus=effective_status or None,
+                ).to_dict(),
+                "primaryKey": pk,
+                "foreignKeys": fks,
+                "columns": columns,
+                "technicalMetadata": tech,
+                "pendingDeletion": table_removed or None,
+                "rescanDiff": rescan_diff,
+                "added": table_added or None,
+            },
+        )
+
+    return api_response(404, {"error": f"Table {table_id} not found"})
+
+
+# REVIEW: single-asset endpoints. Approving a table cascades to its PENDING
+# columns (never overriding REJECTED); rejecting sets all non-REJECTED columns to
+# REJECTED. Edit endpoints never change reviewStatus. A review that changes
+# nothing writes no metadata store revision and leaves the counter alone.
+
+
+def _table_too_large_response(exc: AssetTooLargeError, table_id: str) -> dict[str, Any]:
+    """413 for a table whose metadata the catalog cannot store; names the table and the sizes.
+
+    Only a catalog with a per-asset size limit raises this (the DynamoDB
+    metadata store). The edit was not applied; the stored table is unchanged.
+    """
+    measure = getattr(exc, "measure", None) or "after compression"
+    size = f"{exc.stored_bytes} bytes {measure}" if exc.stored_bytes is not None else "its size"
+    limit = f" (limit {exc.limit_bytes} bytes)" if exc.limit_bytes is not None else ""
+    return api_response(
+        413,
+        {
+            "error": (
+                f"Table '{table_id}' metadata is too large to store: {size}{limit}. "
+                "The change was not saved. Shorten descriptions, synonyms or sample values and try again."
+            )
+        },
+    )
+
+
+def _project_or_404(namespace_id: str) -> tuple[str | None, dict[str, Any] | None]:
+    """Resolve namespace → metadata store project ID, or return 404."""
+    project_id = _resolve_project_id(namespace_id)
+    if not project_id:
+        return None, api_response(404, {"error": f"Namespace {namespace_id} not found"})
+    return project_id, None
+
+
+def _load_single_asset(
+    client: MetadataStoreClient,
+    project_id: str,
+    source_id: str,
+    table_id: str,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Search-and-load a single table asset by exact name match.
+
+    The normal path performs an exact-name search followed by
+    ``get_asset_forms``. If the exact-name index lags, the lookup performs one
+    additional unrestricted search for the full asset name before loading
+    forms or returning 404. Returns ``(asset_dict, None)`` or
+    ``(None, error_response)``.
+    """
+    try:
+        asset = _find_table_asset(client, project_id, source_id, table_id)
+    except Exception:
+        logger.exception("load_single_asset_search_failed", source_id=source_id, table_id=table_id)
+        return None, api_response(500, {"error": "Failed to load table from catalog"})
+
+    if asset is None:
+        return None, api_response(404, {"error": f"Table '{table_id}' not found"})
+
+    return _load_asset_metadata(client, source_id, table_id, asset)
+
+
+def _load_asset_metadata(
+    client: MetadataStoreClient,
+    source_id: str,
+    table_id: str,
+    asset: AssetResult,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Load and deserialize a table when its exact catalog asset is known."""
+    from coa_common.table_forms import FORM_TYPE_NAME, deserialize_form
+
+    try:
+        detail = client.get_asset_forms(asset_id=asset.asset_id)
+    except Exception:
+        logger.exception("load_single_asset_forms_failed", source_id=source_id, table_id=table_id)
+        return None, api_response(500, {"error": "Failed to retrieve table metadata"})
+
+    for form in detail.get("formsOutput", []):
+        if form.get("formName") != FORM_TYPE_NAME:
+            continue
+        try:
+            payload = json.loads(form["content"])
+            table = deserialize_form(payload, data_source_id=source_id)
+        except Exception:
+            logger.exception("load_single_asset_deserialize_failed", source_id=source_id, table_id=table_id)
+            return None, api_response(500, {"error": "Failed to parse table metadata"})
+        return {"asset_id": asset.asset_id, "asset_name": asset.name, "table": table}, None
+
+    return None, api_response(500, {"error": "Asset is missing CoaTableMetadata form"})
+
+
+def _find_source_table_assets_by_name(
+    client: MetadataStoreClient,
+    project_id: str,
+    source_id: str,
+    table_name: str,
+    schemas: list[str],
+) -> tuple[dict[str, AssetResult] | None, dict[str, Any] | None]:
+    """Return source-local assets matching one bare table name.
+
+    Foreign-key targets are source-local: the request carries no target source
+    identifier, and persisting a reference outside this source would make the
+    relationship impossible to validate or resolve later. The source record's
+    discovered schema list is the complete namespace for its canonical
+    ``schema.table`` IDs, so probe each possible full asset name. Each schema
+    costs one exact-name lookup and, only while that index lags, one bounded
+    non-paginated fallback search. The worst case is therefore two metadata store
+    calls per schema; probing stops as soon as a second match proves ambiguity.
+    This preserves completeness without catalog-wide pagination and retains the
+    matched asset for metadata loading.
+    """
+    if not schemas:
+        logger.warning("find_fk_target_tables_missing_schema_index", source_id=source_id, project_id=project_id)
+        return None, api_response(500, {"error": "Source schema index is unavailable"})
+
+    matching_assets: dict[str, AssetResult] = {}
+    try:
+        for schema in sorted(set(schemas)):
+            table_id = f"{schema}.{table_name}"
+            asset = _find_table_asset(client, project_id, source_id, table_id)
+            if asset is not None:
+                matching_assets[table_id] = asset
+                # Once two exact matches exist, the bare name is known to be
+                # ambiguous; no remaining schema can change that conclusion.
+                if len(matching_assets) > 1:
+                    return matching_assets, None
+    except Exception:
+        logger.exception(
+            "find_fk_target_tables_failed",
+            source_id=source_id,
+            project_id=project_id,
+            table_name=table_name,
+        )
+        return None, api_response(500, {"error": "Failed to validate foreign key target tables"})
+
+    return matching_assets, None
+
+
+def _resolve_fk_target_table(
+    client: MetadataStoreClient,
+    project_id: str,
+    target_source_id: str,
+    target_source: dict[str, Any],
+    target: str,
+    *,
+    current_source_id: str,
+    current_table: Table,
+    current_asset: dict[str, Any],
+) -> tuple[Table | None, dict[str, Any] | None]:
+    """Resolve one FK target table in its owning source, including legacy bare names."""
+    if "." in target:
+        target_table_id = target
+        if target_source_id == current_source_id and target_table_id == current_table.table_id:
+            return current_table, None
+        target_asset, target_err = _load_single_asset(client, project_id, target_source_id, target_table_id)
+    else:
+        schemas = target_source.get("discoveredSchemas")
+        if not isinstance(schemas, list) or not all(isinstance(schema, str) for schema in schemas):
+            return None, api_response(500, {"error": "Source schema index is unavailable"})
+        matching_assets, find_err = _find_source_table_assets_by_name(
+            client,
+            project_id,
+            target_source_id,
+            target,
+            schemas,
+        )
+        if find_err:
+            return None, find_err
+        if matching_assets is None:
+            return None, api_response(500, {"error": "Failed to validate foreign key target tables"})
+        if target_source_id == current_source_id and current_table.table_id.rsplit(".", 1)[-1] == target:
+            matching_assets.setdefault(
+                current_table.table_id,
+                AssetResult(
+                    asset_id=current_asset["asset_id"],
+                    name=current_asset["asset_name"],
+                    project_id=project_id,
+                ),
+            )
+        matches = sorted(matching_assets)
+        if not matches:
+            return None, api_response(400, {"error": f"Unknown foreign key target table: {target}"})
+        if len(matches) > 1:
+            return None, api_response(
+                400,
+                {"error": f"Ambiguous foreign key target table '{target}'; use its database.table identifier"},
+            )
+        target_table_id = matches[0]
+        if target_source_id == current_source_id and target_table_id == current_table.table_id:
+            return current_table, None
+        target_asset, target_err = _load_asset_metadata(
+            client,
+            target_source_id,
+            target_table_id,
+            matching_assets[target_table_id],
+        )
+
+    if target_err:
+        if target_err.get("statusCode") == 404:
+            return None, api_response(400, {"error": f"Unknown foreign key target table: {target}"})
+        return None, target_err
+    if target_asset is None:
+        return None, api_response(500, {"error": "Failed to load foreign key target table"})
+    return target_asset["table"], None
+
+
+def _decision_to_status(decision: str) -> str:
+    """Map a ReviewDecision value to its corresponding ReviewStatus value."""
+    from coa_control_plane_server.models.review_decision import ReviewDecision
+    from coa_control_plane_server.models.review_status import ReviewStatus
+
+    return ReviewStatus.APPROVED if decision == ReviewDecision.APPROVED else ReviewStatus.REJECTED
+
+
+def _approval_delta(old_status: str, new_status: str) -> int:
+    """Compute the change to apply to tablesApproved when a table transitions.
+
+    +1 when entering APPROVED, -1 when leaving APPROVED, 0 otherwise.
+    """
+    from coa_control_plane_server.models.review_status import ReviewStatus
+
+    was_approved = old_status == ReviewStatus.APPROVED
+    is_approved = new_status == ReviewStatus.APPROVED
+    if was_approved == is_approved:
+        return 0
+    return 1 if is_approved else -1
+
+
+def _adjust_approval_counter(namespace_id: str, source_id: str, delta: int) -> None:
+    """Atomically adjust the tablesApproved counter on the source record.
+
+    Failures are logged but not raised — the metadata store asset is the source of
+    truth; counter drift can be reconciled by re-deriving the count from
+    DataZone (re-aggregation). To make systematic drift observable, every
+    failed increment emits an ``ApprovalCounterUpdateFailed`` metric so an
+    alarm can fire when increments fail repeatedly (manual reconciliation:
+    recompute tablesApproved from the APPROVED assets in the metadata store and PUT it
+    back on the source record).
+    """
+    if delta == 0:
+        return
+    try:
+        _get_dao().atomic_increment(
+            {"PK": f"NS#{namespace_id}", "SK": f"SRC#{source_id}"},
+            "tablesApproved",
+            amount=delta,
+        )
+    except ClientError:
+        logger.exception(
+            "tables_approved_counter_failed",
+            namespace_id=namespace_id,
+            source_id=source_id,
+            delta=delta,
+        )
+        # Emit a metric so ops can alarm on systematic counter drift.
+        emit_metric("ApprovalCounterUpdateFailed", 1, "Count")
+
+
+def _apply_business_overrides(biz: Any, overrides: dict[str, Any]) -> bool:
+    """Apply MetadataOverrides fields to a BusinessMetadata object.
+
+    Returns True if any field was changed (forces enrichmentSource to
+    STEWARD_EDITED on change). Only non-None values mutate state — passing
+    null/missing leaves the existing field untouched.
+
+    Each changed field also loses its internal ``generated_fields`` marker: the
+    steward's text (or the steward's mix of generated and own values) is no
+    longer wholly COA-generated. Unchanged fields keep theirs.
+    """
+    from coa_common.domain_models import GENERATED_FIELD_ATTRIBUTES, EnrichmentSource
+
+    changed_fields: set[str] = set()
+    for generated_field, out_attr in GENERATED_FIELD_ATTRIBUTES.items():
+        in_field = generated_field.value
+        if in_field in overrides and overrides[in_field] is not None:
+            new_value = overrides[in_field]
+            if getattr(biz, out_attr) != new_value:
+                setattr(biz, out_attr, new_value)
+                changed_fields.add(in_field)
+    if changed_fields:
+        # Record-level and coarse by design (one edited field marks the record); generated_fields tracks fields.
+        biz.enrichment_source = EnrichmentSource.STEWARD_EDITED
+        biz.generated_fields = [f for f in biz.generated_fields if f not in changed_fields]
+    return bool(changed_fields)
+
+
+def _parse_decision(body: dict[str, Any]) -> tuple[str | None, dict[str, Any] | None]:
+    """Validate and extract a ReviewDecision from a request body."""
+    from coa_control_plane_server.models.review_decision import ReviewDecision
+
+    decision = body.get("decision")
+    if not decision:
+        return None, api_response(400, {"error": "decision is required"})
+    try:
+        ReviewDecision(decision)
+    except ValueError:
+        allowed = ", ".join(d.value for d in ReviewDecision)
+        return None, api_response(400, {"error": f"decision must be one of: {allowed}"})
+    return decision, None
+
+
+# Source statuses where per-table/column review or edit is allowed.
+# Excludes transient bulk states (APPROVING, REJECTING) where the worker
+# owns the source, and pre-review states (REGISTERED, SCANNING, ENRICHING).
+# After-review states (APPROVED, REJECTED) and failure states
+# (APPROVAL_FAILED, REJECTION_FAILED) are reviewable so stewards can adjust
+# decisions or recover from a failed bulk run.
+_REVIEWABLE_STATES: frozenset[str] = frozenset(
+    {
+        # REJECTED is absent: a rejected source is terminal.
+        "PENDING_REVIEW",
+        # RESCAN_REVIEW is reviewable like PENDING_REVIEW on a first scan.
+        "RESCAN_REVIEW",
+        "APPROVED",
+        "APPROVAL_FAILED",
+        "REJECTION_FAILED",
+    }
+)
+
+
+def _reviewable_source_or_error(
+    namespace_id: str, source_id: str
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Load a reviewable source or return its validation error.
+
+    Prevents per-table/column review/edit operations from racing with bulk
+    approve/reject workers (or from running before discovery/enrichment is
+    complete). The schema list is included so key edits can resolve bare
+    foreign-key targets without a second DynamoDB read.
+    """
+    try:
+        item = _get_dao().get(
+            {"PK": f"NS#{namespace_id}", "SK": f"SRC#{source_id}"},
+            projection=["status", "sourceType", "discoveredSchemas"],
+        )
+    except ClientError:
+        logger.exception("assert_reviewable_get_failed", source_id=source_id)
+        return None, api_response(500, {"error": "Internal server error"})
+
+    if not item:
+        return None, api_response(404, {"error": f"Source '{source_id}' not found"})
+    if item.get("sourceType") != SourceType.DATABASE:
+        return None, api_response(400, {"error": "Review operations only apply to DATABASE sources"})
+
+    status = item.get("status")
+    if status not in _REVIEWABLE_STATES:
+        return (
+            None,
+            api_response(
+                409,
+                {
+                    "error": (
+                        f"Source is in '{status}' state; review operations require one of: {sorted(_REVIEWABLE_STATES)}"
+                    )
+                },
+            ),
+        )
+    return item, None
+
+
+def _assert_source_reviewable(namespace_id: str, source_id: str) -> dict[str, Any] | None:
+    """Return an error response if the source is not reviewable."""
+    _, err = _reviewable_source_or_error(namespace_id, source_id)
+    return err
+
+
+def _terminal_edit_block(review_status: str, kind: str) -> dict[str, Any] | None:
+    """Return a 409 if the asset is in a terminal review state.
+
+    Metadata and key edits are disabled once a table or column is REJECTED —
+    the steward must re-onboard. PENDING_REVIEW and APPROVED items can still
+    be edited (editing does not change the reviewStatus).
+    """
+    from coa_control_plane_server.models.review_status import ReviewStatus
+
+    if review_status == ReviewStatus.REJECTED:
+        return api_response(
+            409,
+            {
+                "error": (
+                    f"Cannot edit {kind} metadata: review status is '{review_status}' (terminal). "
+                    f"Editing is only allowed while the {kind} is PENDING_REVIEW or APPROVED."
+                )
+            },
+        )
+    return None
+
+
+def _handle_review_table(event: dict[str, Any], namespace_id: str, source_id: str, table_id: str) -> dict[str, Any]:
+    """PUT /namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}/review.
+
+    Apply a review decision to a single table. Cascades to columns per the
+    shared rules in ``coa_common.review_logic``. Idempotent —
+    only writes a metadata store revision if the table's reviewStatus changes.
+    """
+    from coa_common.review_logic import apply_decision_to_table
+    from coa_common.table_forms import build_forms_input
+
+    try:
+        body: dict[str, Any] = json.loads(event.get("body") or "{}")
+    except (json.JSONDecodeError, TypeError):
+        return api_response(400, {"error": "Invalid JSON body"})
+
+    decision, err = _parse_decision(body)
+    if err:
+        return err
+    assert decision is not None
+
+    err = _assert_source_reviewable(namespace_id, source_id)
+    if err:
+        return err
+
+    client = _get_metadata_store()
+    project_id, err = _project_or_404(namespace_id)
+    if err:
+        return err
+    assert project_id is not None
+    asset, err = _load_single_asset(client, project_id, source_id, table_id)
+    if err:
+        return err
+    assert asset is not None
+
+    table = asset["table"]
+    old_table_status = table.business_metadata.review_status
+
+    # Cascade to columns first, then the table (see review_logic). Per-asset
+    # APPROVE flips PENDING columns to APPROVED; REJECT flips every
+    # non-REJECTED column to REJECTED. Persisted atomically below.
+    changed = apply_decision_to_table(table, decision)
+    new_table_status = table.business_metadata.review_status
+
+    if changed:
+        # Write whenever the table OR any column changed — an aggressive reject
+        # can flip a still-APPROVED column even when the table was already
+        # REJECTED, and that column change must be persisted.
+        try:
+            client.create_asset_revision(
+                asset_id=asset["asset_id"],
+                name=asset["asset_name"],
+                description=table.business_metadata.description or "",
+                forms_input=build_forms_input(table),
+            )
+        except AssetTooLargeError as exc:
+            logger.warning("table_metadata_too_large", source_id=source_id, table_id=table_id)
+            return _table_too_large_response(exc, table_id)
+        except Exception:
+            logger.exception("review_table_revision_failed", source_id=source_id, table_id=table_id)
+            return api_response(500, {"error": "Failed to write review"})
+        if old_table_status != new_table_status:
+            _adjust_approval_counter(namespace_id, source_id, _approval_delta(old_table_status, new_table_status))
+            # Acceptance rate, single-table half. Only transitions count — a
+            # re-approve of an already-APPROVED table is not a new decision.
+            from coa_control_plane_server.models.review_status import ReviewStatus
+
+            if new_table_status == ReviewStatus.APPROVED:
+                emit_metric("TablesApprovedByReview", 1, "Count", ReviewScope="Table")
+            elif new_table_status == ReviewStatus.REJECTED:
+                emit_metric("TablesRejectedByReview", 1, "Count", ReviewScope="Table")
+
+    return api_response(200, {"tableId": table_id, "reviewStatus": new_table_status})
+
+
+def _handle_keep_rescan_removal(
+    event: dict[str, Any], namespace_id: str, source_id: str, table_id: str
+) -> dict[str, Any]:
+    """PUT /namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}/keep.
+
+    Decline a re-scan-flagged removal so approving the re-scan will NOT delete
+    the table (or, when ``columnName`` is given in the body, one column of it).
+    "Removed from the source" is not always "deleted" — a partial scan, a
+    permission change, or a narrowed include/exclude filter can drop something
+    the steward wants to keep.
+
+    Drops the item from the removal set in the S3 backup blob that the approve
+    worker reads (``removed_tables`` / ``removed_columns``), so no worker change
+    is needed: approve simply stops deleting it, and the surfaced
+    ``pendingDeletion`` marker clears on the next read. Only valid while the
+    source is in RESCAN_REVIEW. Idempotent — keeping an item that is not in the
+    removal set is a 200 no-op.
+    """
+    try:
+        body: dict[str, Any] = json.loads(event.get("body") or "{}")
+    except (json.JSONDecodeError, TypeError):
+        return api_response(400, {"error": "Invalid JSON body"})
+    column_name = body.get("columnName") or None
+
+    if not _BUCKET_NAME:
+        logger.error("keep_removal_no_bucket", source_id=source_id)
+        return api_response(500, {"error": "Backup bucket not configured"})
+
+    try:
+        item = _get_dao().get(
+            {"PK": f"NS#{namespace_id}", "SK": f"SRC#{source_id}"},
+            projection=["status", "sourceType"],
+        )
+    except ClientError:
+        logger.exception("keep_removal_status_read_failed", source_id=source_id)
+        return api_response(500, {"error": "Internal server error"})
+    if not item:
+        return api_response(404, {"error": f"Source '{source_id}' not found"})
+    if item.get("sourceType") != SourceType.DATABASE:
+        return api_response(400, {"error": "Keep operations only apply to DATABASE sources"})
+    status = item.get("status")
+    if status != SourceStatus.RESCAN_REVIEW:
+        return api_response(
+            409,
+            {"error": f"Source is in '{status}' state; keeping a removal requires RESCAN_REVIEW"},
+        )
+
+    s3 = get_s3_client()
+    key = backup_s3_key(source_id)
+    try:
+        blob = _read_rescan_backup(source_id)
+    except ClientError:
+        # Throttling, a denied permission, or a transport fault. Answering 404
+        # here would read as "there is nothing to keep" and stop the caller
+        # retrying, so report it as the server-side fault it actually is.
+        logger.exception("keep_removal_backup_read_failed", source_id=source_id)
+        return api_response(500, {"error": "Re-scan backup temporarily unavailable; retry the request"})
+    if blob is None:
+        return api_response(404, {"error": "No re-scan removal set found for this source"})
+
+    changed = False
+    if column_name:
+        removed_columns: dict[str, list[str]] = blob.get("removed_columns") or {}
+        cols = removed_columns.get(table_id) or []
+        if column_name in cols:
+            remaining = [c for c in cols if c != column_name]
+            if remaining:
+                removed_columns[table_id] = remaining
+            else:
+                # Drop the now-empty table entry so it does not linger as a key.
+                removed_columns.pop(table_id, None)
+            blob["removed_columns"] = removed_columns
+            changed = True
+    else:
+        removed_tables: list[str] = blob.get("removed_tables") or []
+        if table_id in removed_tables:
+            blob["removed_tables"] = [t for t in removed_tables if t != table_id]
+            changed = True
+
+    if changed:
+        try:
+            upload_json(s3, _BUCKET_NAME, key, blob)
+        except Exception:
+            logger.exception("keep_removal_backup_write_failed", source_id=source_id, table_id=table_id)
+            return api_response(500, {"error": "Failed to record kept removal"})
+        logger.info("rescan_removal_kept", source_id=source_id, table_id=table_id, column_name=column_name)
+
+    resp: dict[str, Any] = {"tableId": table_id, "pendingDeletion": False}
+    if column_name:
+        resp["columnName"] = column_name
+    return api_response(200, resp)
+
+
+def _handle_update_table_metadata(
+    event: dict[str, Any], namespace_id: str, source_id: str, table_id: str
+) -> dict[str, Any]:
+    """PATCH /namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}/metadata.
+
+    Edit the table's business metadata fields. Sets enrichmentSource =
+    STEWARD_EDITED. Does NOT change reviewStatus.
+    """
+    from coa_common.table_forms import build_forms_input
+
+    try:
+        body: dict[str, Any] = json.loads(event.get("body") or "{}")
+    except (json.JSONDecodeError, TypeError):
+        return api_response(400, {"error": "Invalid JSON body"})
+
+    overrides = body.get("overrides")
+    if not isinstance(overrides, dict) or not overrides:
+        return api_response(400, {"error": "overrides is required"})
+
+    err = _assert_source_reviewable(namespace_id, source_id)
+    if err:
+        return err
+
+    client = _get_metadata_store()
+    project_id, err = _project_or_404(namespace_id)
+    if err:
+        return err
+    assert project_id is not None
+    asset, err = _load_single_asset(client, project_id, source_id, table_id)
+    if err:
+        return err
+    assert asset is not None
+
+    table = asset["table"]
+    if (blocked := _terminal_edit_block(table.business_metadata.review_status, "table")) is not None:
+        return blocked
+    if _apply_business_overrides(table.business_metadata, overrides):
+        try:
+            client.create_asset_revision(
+                asset_id=asset["asset_id"],
+                name=asset["asset_name"],
+                description=table.business_metadata.description or "",
+                forms_input=build_forms_input(table),
+            )
+        except AssetTooLargeError as exc:
+            logger.warning("table_metadata_too_large", source_id=source_id, table_id=table_id)
+            return _table_too_large_response(exc, table_id)
+        except Exception:
+            logger.exception("update_table_metadata_revision_failed", source_id=source_id, table_id=table_id)
+            return api_response(500, {"error": "Failed to write metadata update"})
+
+    return api_response(
+        200,
+        {"tableId": table_id, "reviewStatus": table.business_metadata.review_status},
+    )
+
+
+def _handle_update_table_keys(
+    event: dict[str, Any], namespace_id: str, source_id: str, table_id: str
+) -> dict[str, Any]:
+    """PATCH /namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}/keys.
+
+    Replace the table's primary key and/or foreign keys. Steward edits are
+    authoritative: keys that actually change are stored with
+    source = STEWARD_SPECIFIED, overriding deterministic or AI-inferred keys.
+    Keys that are unchanged keep their original provenance, so editing one key
+    never re-stamps the others. An omitted field is left unchanged; an empty
+    list clears it. Local key columns are validated against the edited table;
+    foreign-key targets and target columns are validated against tables in the
+    same source. Does NOT change reviewStatus.
+    """
+    import dataclasses
+
+    from coa_common.domain_models import EnrichmentSource, ForeignKey, PrimaryKey, ReviewStatus
+    from coa_common.table_forms import build_forms_input
+
+    try:
+        body: dict[str, Any] = json.loads(event.get("body") or "{}")
+    except (json.JSONDecodeError, TypeError):
+        return api_response(400, {"error": "Invalid JSON body"})
+
+    pk_in = body.get("primaryKey")
+    fks_in = body.get("foreignKeys")
+    if pk_in is None and fks_in is None:
+        return api_response(400, {"error": "primaryKey or foreignKeys is required"})
+
+    source, err = _reviewable_source_or_error(namespace_id, source_id)
+    if err:
+        return err
+    if source is None:
+        return api_response(500, {"error": "Internal server error"})
+    client = _get_metadata_store()
+    project_id, err = _project_or_404(namespace_id)
+    if err:
+        return err
+    assert project_id is not None
+    asset, err = _load_single_asset(client, project_id, source_id, table_id)
+    if err:
+        return err
+    assert asset is not None
+
+    table = asset["table"]
+    if (blocked := _terminal_edit_block(table.business_metadata.review_status, "table")) is not None:
+        return blocked
+    valid_cols = {c.name for c in table.columns}
+
+    if pk_in is not None:
+        cols = pk_in.get("columns")
+        if not isinstance(cols, list):
+            return api_response(400, {"error": "primaryKey.columns must be a list"})
+        unknown = [c for c in cols if c not in valid_cols]
+        if unknown:
+            return api_response(400, {"error": f"Unknown primary key column(s): {unknown}"})
+        # De-duplicate while preserving composite-key order.
+        cols = list(dict.fromkeys(cols))
+        existing_pk = table.primary_key
+        # Only stamp STEWARD_SPECIFIED when the key actually changed; an
+        # unchanged key keeps its original provenance (DETERMINISTIC / AI_INFERRED).
+        if existing_pk and cols == existing_pk.columns:
+            table.primary_key = PrimaryKey(columns=cols, source=existing_pk.source, confidence=existing_pk.confidence)
+        else:
+            table.primary_key = PrimaryKey(columns=cols, source=EnrichmentSource.STEWARD_SPECIFIED)
+
+    if fks_in is not None:
+        if not isinstance(fks_in, list):
+            return api_response(400, {"error": "foreignKeys must be a list"})
+        parsed_fks: list[tuple[str, str, str, str]] = []
+        for fk in fks_in:
+            col = fk.get("column") if isinstance(fk, dict) else None
+            target = fk.get("targetTable") if isinstance(fk, dict) else None
+            if not isinstance(col, str) or not col or not isinstance(target, str) or not target:
+                return api_response(400, {"error": "Each foreign key requires column and targetTable"})
+            target_column = fk.get("targetColumn")
+            if target_column is not None and not isinstance(target_column, str):
+                return api_response(400, {"error": "foreignKeys.targetColumn must be a string"})
+            tcol = target_column or ""
+            # Optional steward decision on an inferred relationship: APPROVED or
+            # REJECTED ("" leaves it unchanged). PENDING_REVIEW is not settable.
+            review_status = fk.get("reviewStatus") or "" if isinstance(fk, dict) else ""
+            if review_status and review_status not in (ReviewStatus.APPROVED, ReviewStatus.REJECTED):
+                return api_response(
+                    400,
+                    {
+                        "error": (
+                            "foreign key reviewStatus must be one of: "
+                            f"{ReviewStatus.APPROVED.value}, {ReviewStatus.REJECTED.value}"
+                        )
+                    },
+                )
+            parsed_fks.append((col, target, tcol, review_status))
+
+        # Existing rows are already persisted catalog state. The UI re-sends
+        # the complete FK list even when the steward edits only a primary key
+        # or adds one relationship, so revalidating unchanged legacy rows can
+        # make an unrelated edit impossible. Validate only new or changed rows.
+        existing_fk_by_key = {(fk.column, fk.target_table, fk.target_column or ""): fk for fk in table.foreign_keys}
+        target_table_cache: dict[tuple[str, str], Table] = {(source_id, table.table_id): table}
+
+        def _target_validation_error(
+            target_source_id: str,
+            target_source: dict[str, Any],
+            target: str,
+            target_column: str,
+        ) -> dict[str, Any] | None:
+            cache_key = (target_source_id, target)
+            target_table = target_table_cache.get(cache_key)
+            if target_table is None:
+                target_table, target_err = _resolve_fk_target_table(
+                    client,
+                    project_id,
+                    target_source_id,
+                    target_source,
+                    target,
+                    current_source_id=source_id,
+                    current_table=table,
+                    current_asset=asset,
+                )
+                if target_err:
+                    return target_err
+                if target_table is None:
+                    return api_response(500, {"error": "Failed to load foreign key target table"})
+                target_table_cache[cache_key] = target_table
+            if target_column and target_column not in {column.name for column in target_table.columns}:
+                return api_response(
+                    400,
+                    {"error": f"Unknown target column '{target_column}' on foreign key target table '{target}'"},
+                )
+            return None
+
+        new_fks: list[ForeignKey] = []
+        for col, target, tcol, review_status in parsed_fks:
+            existing = existing_fk_by_key.get((col, target, tcol))
+            if existing is not None:
+                # Review action: APPROVE/REJECT flips review_status on the existing
+                # inferred relationship, preserving source, target and provenance.
+                if review_status and review_status != existing.review_status:
+                    if review_status == ReviewStatus.APPROVED:
+                        target_source_id = source_id
+                        target_source = source
+                        # A cross-source relationship must point at a source in THIS
+                        # namespace. Approval is when the edge becomes ontology-visible,
+                        # so validate both its source membership and target schema now.
+                        if existing.target_datasource_id:
+                            target_source_id = existing.target_datasource_id.removeprefix("DS#")
+                            target_source = _get_dao().get(
+                                {"PK": f"NS#{namespace_id}", "SK": f"SRC#{target_source_id}"}
+                            )
+                            if target_source is None:
+                                return api_response(
+                                    400,
+                                    {
+                                        "error": (
+                                            f"Cross-source foreign key on '{col}' targets datasource "
+                                            f"'{existing.target_datasource_id}', which is not in this namespace"
+                                        )
+                                    },
+                                )
+                        target_err = _target_validation_error(target_source_id, target_source, target, tcol)
+                        if target_err:
+                            return target_err
+                    new_fks.append(dataclasses.replace(existing, review_status=review_status))
+                else:
+                    new_fks.append(existing)
+                continue
+            if col not in valid_cols:
+                return api_response(400, {"error": f"Unknown foreign key column: {col}"})
+
+            target_err = _target_validation_error(source_id, source, target, tcol)
+            if target_err:
+                return target_err
+            new_fks.append(
+                ForeignKey(
+                    column=col, target_table=target, target_column=tcol, source=EnrichmentSource.STEWARD_SPECIFIED
+                )
+            )
+        table.foreign_keys = new_fks
+
+    try:
+        client.create_asset_revision(
+            asset_id=asset["asset_id"],
+            name=asset["asset_name"],
+            description=table.business_metadata.description or "",
+            forms_input=build_forms_input(table),
+        )
+    except AssetTooLargeError as exc:
+        logger.warning("table_metadata_too_large", source_id=source_id, table_id=table_id)
+        return _table_too_large_response(exc, table_id)
+    except Exception:
+        logger.exception("update_table_keys_revision_failed", source_id=source_id, table_id=table_id)
+        return api_response(500, {"error": "Failed to write keys update"})
+
+    return api_response(
+        200,
+        {"tableId": table_id, "reviewStatus": table.business_metadata.review_status},
+    )
+
+
+def _handle_review_column(
+    event: dict[str, Any],
+    namespace_id: str,
+    source_id: str,
+    table_id: str,
+    column_name: str,
+) -> dict[str, Any]:
+    """PUT /namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}/columns/{columnName}/review.
+
+    Apply a review decision to a single column. Idempotent — only writes a
+    metadata store revision if the column's reviewStatus changes. Does NOT change
+    table-level review status or the tablesApproved counter.
+    """
+    from coa_common.table_forms import build_forms_input
+
+    try:
+        body: dict[str, Any] = json.loads(event.get("body") or "{}")
+    except (json.JSONDecodeError, TypeError):
+        return api_response(400, {"error": "Invalid JSON body"})
+
+    decision, err = _parse_decision(body)
+    if err:
+        return err
+    assert decision is not None
+
+    err = _assert_source_reviewable(namespace_id, source_id)
+    if err:
+        return err
+
+    client = _get_metadata_store()
+    project_id, err = _project_or_404(namespace_id)
+    if err:
+        return err
+    assert project_id is not None
+    asset, err = _load_single_asset(client, project_id, source_id, table_id)
+    if err:
+        return err
+    assert asset is not None
+
+    table = asset["table"]
+    column = next((c for c in table.columns if c.name == column_name), None)
+    if column is None:
+        return api_response(404, {"error": f"Column '{column_name}' not found on table '{table_id}'"})
+
+    old_col_status = column.business_metadata.review_status
+    new_col_status = _decision_to_status(decision)
+
+    if old_col_status != new_col_status:
+        column.business_metadata.review_status = new_col_status
+        try:
+            client.create_asset_revision(
+                asset_id=asset["asset_id"],
+                name=asset["asset_name"],
+                description=table.business_metadata.description or "",
+                forms_input=build_forms_input(table),
+            )
+        except AssetTooLargeError as exc:
+            logger.warning("table_metadata_too_large", source_id=source_id, table_id=table_id)
+            return _table_too_large_response(exc, table_id)
+        except Exception:
+            logger.exception(
+                "review_column_revision_failed",
+                source_id=source_id,
+                table_id=table_id,
+                column_name=column_name,
+            )
+            return api_response(500, {"error": "Failed to write column review"})
+
+    return api_response(
+        200,
+        {
+            "tableId": table_id,
+            "columnName": column_name,
+            "reviewStatus": new_col_status,
+        },
+    )
+
+
+def _handle_update_column_metadata(
+    event: dict[str, Any],
+    namespace_id: str,
+    source_id: str,
+    table_id: str,
+    column_name: str,
+) -> dict[str, Any]:
+    """PATCH /namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}/columns/{columnName}/metadata.
+
+    Edit a single column's business metadata. Sets enrichmentSource =
+    STEWARD_EDITED. Does NOT change reviewStatus.
+    """
+    from coa_common.table_forms import build_forms_input
+
+    try:
+        body: dict[str, Any] = json.loads(event.get("body") or "{}")
+    except (json.JSONDecodeError, TypeError):
+        return api_response(400, {"error": "Invalid JSON body"})
+
+    overrides = body.get("overrides")
+    if not isinstance(overrides, dict) or not overrides:
+        return api_response(400, {"error": "overrides is required"})
+
+    err = _assert_source_reviewable(namespace_id, source_id)
+    if err:
+        return err
+
+    client = _get_metadata_store()
+    project_id, err = _project_or_404(namespace_id)
+    if err:
+        return err
+    assert project_id is not None
+    asset, err = _load_single_asset(client, project_id, source_id, table_id)
+    if err:
+        return err
+    assert asset is not None
+
+    table = asset["table"]
+    column = next((c for c in table.columns if c.name == column_name), None)
+    if column is None:
+        return api_response(404, {"error": f"Column '{column_name}' not found on table '{table_id}'"})
+
+    if (blocked := _terminal_edit_block(column.business_metadata.review_status, "column")) is not None:
+        return blocked
+
+    if _apply_business_overrides(column.business_metadata, overrides):
+        try:
+            client.create_asset_revision(
+                asset_id=asset["asset_id"],
+                name=asset["asset_name"],
+                description=table.business_metadata.description or "",
+                forms_input=build_forms_input(table),
+            )
+        except AssetTooLargeError as exc:
+            logger.warning("table_metadata_too_large", source_id=source_id, table_id=table_id)
+            return _table_too_large_response(exc, table_id)
+        except Exception:
+            logger.exception(
+                "update_column_metadata_revision_failed",
+                source_id=source_id,
+                table_id=table_id,
+                column_name=column_name,
+            )
+            return api_response(500, {"error": "Failed to write metadata update"})
+
+    return api_response(
+        200,
+        {
+            "tableId": table_id,
+            "columnName": column_name,
+            "reviewStatus": column.business_metadata.review_status,
+        },
+    )
+
+
+# Bulk approve/reject run asynchronously via the SQS worker.
+
+
+def _bulk_lifecycle(decision: str) -> tuple[str, str, tuple[str, ...]]:
+    """Return (transient, failed, allowed_entry_states) for a decision.
+
+    RESCAN_REVIEW is an allowed entry for BOTH approve and reject: a re-scan of
+    an approved source lands in RESCAN_REVIEW and the steward finalizes it with
+    the same approve/reject actions (the worker handles the re-scan specifics).
+    """
+    from coa_control_plane_server.models.review_decision import ReviewDecision
+
+    if decision == ReviewDecision.APPROVED:
+        return (
+            SourceStatus.APPROVING,
+            SourceStatus.APPROVAL_FAILED,
+            (SourceStatus.PENDING_REVIEW, SourceStatus.APPROVAL_FAILED, SourceStatus.RESCAN_REVIEW),
+        )
+    if decision == ReviewDecision.REJECTED:
+        return (
+            SourceStatus.REJECTING,
+            SourceStatus.REJECTION_FAILED,
+            (SourceStatus.PENDING_REVIEW, SourceStatus.REJECTION_FAILED, SourceStatus.RESCAN_REVIEW),
+        )
+    raise ValueError(f"Unsupported decision: {decision}")
+
+
+def _enqueue_bulk_review(
+    namespace_id: str, source_id: str, decision: str, *, is_rescan: bool = False
+) -> dict[str, Any] | None:
+    """Send a bulk-review SQS message. Returns an error response on failure."""
+    if not _REVIEW_QUEUE_URL:
+        return api_response(500, {"error": "REVIEW_QUEUE_URL not configured"})
+    payload = {
+        "namespaceId": namespace_id,
+        "sourceId": source_id,
+        "decision": decision,
+        # Tells the worker to finalize a re-scan (approve deletes removed items;
+        # reject restores the pre-rescan state and returns the source to APPROVED).
+        "isRescan": is_rescan,
+    }
+    try:
+        _get_sqs().send_message(
+            QueueUrl=_REVIEW_QUEUE_URL,
+            MessageBody=json.dumps(payload),
+        )
+    except ClientError:
+        logger.exception("enqueue_bulk_review_failed", source_id=source_id)
+        return api_response(500, {"error": "Failed to enqueue bulk review"})
+    return None
+
+
+def _transition_to_transient(
+    namespace_id: str,
+    source_id: str,
+    transient_status: str,
+    allowed_entry_states: tuple[str, ...],
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Atomically transition source status to a bulk transient state.
+
+    The conditional update only fires if the source is currently in one of
+    ``allowed_entry_states`` (typically PENDING_REVIEW or the matching
+    *_FAILED). On condition failure we return 409 with the actual current
+    status. Returns (source_item, None) on success, (None, error_response)
+    on failure.
+    """
+    try:
+        item = _get_dao().get({"PK": f"NS#{namespace_id}", "SK": f"SRC#{source_id}"})
+    except ClientError:
+        logger.exception("ddb_get_for_transition_failed", source_id=source_id)
+        return None, api_response(500, {"error": "Internal server error"})
+    if not item:
+        return None, api_response(404, {"error": f"Source '{source_id}' not found"})
+    if item.get("sourceType") != SourceType.DATABASE:
+        return None, api_response(400, {"error": "Bulk review only applies to DATABASE sources"})
+
+    # Bulk approve / reject is meaningless when no tables have been discovered
+    # yet (the worker would no-op against an empty asset set). Reject the
+    # request rather than transition the source into a transient state and
+    # leave the user staring at an APPROVING / REJECTING badge that never
+    # resolves. The UI also disables the buttons in this case but we enforce
+    # here to prevent direct API misuse.
+    tables_discovered = int(item.get("tablesDiscovered") or 0)
+    if tables_discovered <= 0:
+        return None, api_response(
+            400,
+            {
+                "error": (
+                    "Bulk review requires at least one discovered table; "
+                    "the source has 0 tables. Wait for the scan to complete or re-scan the source first."
+                ),
+                "sourceId": source_id,
+                "tablesDiscovered": tables_discovered,
+            },
+        )
+
+    # Build IN-clause placeholders dynamically so the helper supports any tuple
+    # of allowed entry states.
+    placeholders = [f":entry{i}" for i in range(len(allowed_entry_states))]
+    condition = f"#status IN ({', '.join(placeholders)})"
+    condition_values = dict(zip(placeholders, allowed_entry_states, strict=True))
+
+    try:
+        _get_dao().update(
+            {"PK": f"NS#{namespace_id}", "SK": f"SRC#{source_id}"},
+            {"status": transient_status},
+            condition=condition,
+            condition_names={"#status": "status"},
+            condition_values=condition_values,
+            raise_on_error=True,
+        )
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return None, api_response(
+                409,
+                {
+                    "error": (
+                        f"Source is in '{item.get('status')}' state; "
+                        f"bulk review requires one of: {list(allowed_entry_states)}"
+                    )
+                },
+            )
+        logger.exception("transition_to_transient_failed", source_id=source_id)
+        return None, api_response(500, {"error": "Internal server error"})
+
+    return item, None
+
+
+def _handle_bulk_review(
+    event: dict[str, Any],  # noqa: ARG001 — body is unused; decision is path-derived
+    namespace_id: str,
+    source_id: str,
+    decision: str,
+) -> dict[str, Any]:
+    """Shared implementation for ApproveSource / RejectSource.
+
+    Action endpoints — no body is consumed. Returns 202 with the new
+    transient status, leaving the actual metadata store writes to the worker.
+    """
+    transient, failed, allowed_entry = _bulk_lifecycle(decision)
+
+    item, err = _transition_to_transient(namespace_id, source_id, transient, allowed_entry)
+    if err:
+        return err
+
+    # A re-scan is finalized differently by the worker (approve deletes the
+    # removed items; reject restores the pre-rescan state and returns to
+    # APPROVED). Detect it from the status the source held BEFORE this
+    # transition — RESCAN_REVIEW — captured in the returned item.
+    is_rescan = bool(item and item.get("status") == SourceStatus.RESCAN_REVIEW)
+
+    err = _enqueue_bulk_review(namespace_id, source_id, decision, is_rescan=is_rescan)
+    if err:
+        # Best-effort rollback: if SQS enqueue failed, restore status so the user
+        # can retry. We don't fail-fast on rollback errors; the worker has its
+        # own status check and the source can be manually un-stuck.
+        try:
+            _get_dao().update(
+                {"PK": f"NS#{namespace_id}", "SK": f"SRC#{source_id}"},
+                {"status": failed},
+                raise_on_error=False,
+            )
+        except Exception:
+            logger.exception("rollback_to_failed_state_failed", source_id=source_id)
+        return err
+
+    return api_response(202, {"sourceId": source_id, "status": transient})
+
+
+def _handle_approve_source(event: dict[str, Any], namespace_id: str, source_id: str) -> dict[str, Any]:
+    """POST /namespaces/{namespaceId}/sources/{sourceId}/approve (202)."""
+    from coa_control_plane_server.models.review_decision import ReviewDecision
+
+    return _handle_bulk_review(event, namespace_id, source_id, ReviewDecision.APPROVED)
+
+
+def _handle_reject_source(event: dict[str, Any], namespace_id: str, source_id: str) -> dict[str, Any]:
+    """POST /namespaces/{namespaceId}/sources/{sourceId}/reject (202)."""
+    from coa_control_plane_server.models.review_decision import ReviewDecision
+
+    return _handle_bulk_review(event, namespace_id, source_id, ReviewDecision.REJECTED)
+
+
+def _handle_get_scan_job(namespace_id: str, source_id: str, job_id: str) -> dict[str, Any]:
+    """GET /namespaces/{namespaceId}/sources/{sourceId}/scan/{jobId}.
+
+    Reads from source-scan-jobs table.
+    PK = SRC#{sourceId}, SK = <ISO timestamp stored at job creation>
+    The jobId path param is the ISO timestamp SK.
+    """
+    job_id = unquote(job_id)
+    try:
+        source_item = _get_dao().get({"PK": f"NS#{namespace_id}", "SK": f"SRC#{source_id}"})
+    except ClientError:
+        logger.exception("ddb_get_failed", source_id=source_id)
+        return api_response(500, {"error": "Internal server error"})
+
+    if not source_item:
+        return api_response(404, {"error": f"Source '{source_id}' not found"})
+
+    try:
+        scan_item = _get_scan_dao().get({"PK": f"SRC#{source_id}", "SK": job_id})
+    except ClientError:
+        logger.exception("ddb_get_scan_job_failed", source_id=source_id, job_id=job_id)
+        return api_response(500, {"error": "Internal server error"})
+
+    if not scan_item:
+        return api_response(404, {"error": f"Scan job '{job_id}' not found"})
+
+    response: dict[str, Any] = {
+        "scanJobId": job_id,
+        "sourceId": source_id,
+        "status": scan_item.get("status"),
+        "scanType": scan_item.get("scanType"),
+        "tablesDiscovered": _optional_int(scan_item.get("tablesDiscovered")),
+        "columnsDiscovered": _optional_int(scan_item.get("columnsDiscovered")),
+        "tablesProcessed": _optional_int(scan_item.get("tablesProcessed")),
+        "tablesTotal": _optional_int(_scan_total(scan_item, source_item)),
+        "startedAt": iso_to_epoch(scan_item.get("startedAt")),
+        "completedAt": iso_to_epoch(scan_item.get("completedAt")),
+        # Redacted on read too, so rows written before the write side stored
+        # client-safe text do not return raw exception text.
+        "errorMessage": _client_error_text(scan_item),
+        # Filters that looked like a regex and matched nothing (filters are globs),
+        # so the scan succeeded without the intended filtering. Absent when none.
+        "filterWarnings": scan_item.get("filterWarnings"),
+        # Schemas whose primary keys or foreign keys the scan could not read from the
+        # engine; the keys shown for their tables were not read. Absent when none.
+        "keysNotRead": scan_item.get("keysNotRead"),
+        # Enrichment can fail per table while the scan completes; absent on a clean scan.
+        "enrichmentPartialFailure": scan_item.get("enrichmentPartialFailure"),
+        "enrichmentFailedTables": scan_item.get("enrichmentFailedTables"),
+    }
+    return api_response(200, {k: v for k, v in response.items() if v is not None})
+
+
+def _client_error_text(item: dict[str, Any]) -> str | None:
+    """A stored scan-job ``errorMessage`` as returned to the caller, or None.
+
+    Redacted, except for a message the writer flagged as written for the caller
+    (``CLIENT_SAFE_FLAG``), which is returned unchanged.
+    """
+    value = item.get("errorMessage")
+    if not value:
+        return None
+    return redact(str(value), client_safe=item.get(CLIENT_SAFE_FLAG) is True)
+
+
+def _scan_job_to_entry(item: dict[str, Any]) -> dict[str, Any]:
+    """Map one source-scan-jobs row to a ListSourceScanJobs entry.
+
+    Rows written before the review-event feature carry no ``eventType``; those
+    are scans, so a missing ``eventType`` defaults to ``"SCAN"``. ``at`` is the
+    row's SK (the ISO timestamp it was written at). None-valued fields are
+    dropped by the caller so the response only carries what applies to the row.
+    """
+    entry: dict[str, Any] = {
+        "at": iso_to_epoch(item.get("SK")),
+        "eventType": item.get("eventType") or "SCAN",
+        "status": item.get("status"),
+        "scanType": item.get("scanType"),
+        "triggerType": item.get("triggerType"),
+        "tablesDiscovered": item.get("tablesDiscovered"),
+        "tablesApproved": item.get("tablesApproved"),
+        "completedAt": iso_to_epoch(item.get("completedAt")),
+        "errorMessage": _client_error_text(item),
+        "decision": item.get("decision"),
+        "isRescan": item.get("isRescan"),
+    }
+    return {k: v for k, v in entry.items() if v is not None}
+
+
+def _encode_scan_jobs_token(last_evaluated_key: dict[str, Any]) -> str:
+    """Opaque cursor carrying only the last row's SK; the PK is re-derived from the route."""
+    return base64.urlsafe_b64encode(json.dumps({"SK": str(last_evaluated_key["SK"])}).encode()).decode()
+
+
+def _decode_scan_jobs_token(token: str, source_id: str) -> dict[str, Any] | None:
+    """The DynamoDB start key for ``token`` within ``source_id``'s partition, or None if malformed.
+
+    Only the SK comes from the caller; the PK is this route's own, so a token
+    can never start a query in another source's history.
+    """
+    try:
+        decoded = json.loads(base64.urlsafe_b64decode(token.encode()).decode())
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(decoded, dict) or set(decoded) != {"SK"} or not isinstance(decoded["SK"], str):
+        return None
+    if not decoded["SK"] or len(decoded["SK"]) > _MAX_SCAN_JOB_SK_LENGTH:
+        return None
+    return {"PK": f"SRC#{source_id}", "SK": decoded["SK"]}
+
+
+# Scan-job SKs are ISO timestamps; GetSourceScanJob bounds a jobId (the SK) at 128.
+_MAX_SCAN_JOB_SK_LENGTH = 128
+
+
+def _handle_list_scan_jobs(event: dict[str, Any], namespace_id: str, source_id: str) -> dict[str, Any]:
+    """GET /namespaces/{namespaceId}/sources/{sourceId}/scan.
+
+    Lists the source's scan-job and review-event rows, newest first, one page at
+    a time. PK = SRC#{sourceId}; rows are read by SK (ISO timestamp) descending.
+    No ``nextToken`` returns the newest page; ``maxResults`` defaults to the
+    maximum (``LIST_SOURCE_SCAN_JOBS_MAX_RESULTS``, 1000), which covers a typical
+    source's whole history in one page.
+    """
+    qs = event.get("queryStringParameters") or {}
+    next_token = qs.get("nextToken")
+    token_error = pagination_token_error(next_token)
+    if token_error:
+        return api_response(400, {"error": token_error})
+    try:
+        max_results = int(qs.get("maxResults", str(LIST_SOURCE_SCAN_JOBS_MAX_RESULTS)))
+    except (ValueError, TypeError):
+        return api_response(400, {"error": "maxResults must be a valid integer"})
+    if not 1 <= max_results <= LIST_SOURCE_SCAN_JOBS_MAX_RESULTS:
+        return api_response(400, {"error": f"maxResults must be between 1 and {LIST_SOURCE_SCAN_JOBS_MAX_RESULTS}"})
+    start_key: dict[str, Any] | None = None
+    if next_token:
+        start_key = _decode_scan_jobs_token(next_token, source_id)
+        if start_key is None:
+            return api_response(400, {"error": "Invalid nextToken"})
+
+    try:
+        source_item = _get_dao().get({"PK": f"NS#{namespace_id}", "SK": f"SRC#{source_id}"})
+    except ClientError:
+        logger.exception("ddb_get_failed", source_id=source_id)
+        return api_response(500, {"error": "Internal server error"})
+
+    if not source_item:
+        return api_response(404, {"error": f"Source '{source_id}' not found"})
+
+    try:
+        page = _get_scan_dao().query(
+            QueryParams(
+                key_condition="#pk = :pk",
+                expression_values={":pk": f"SRC#{source_id}"},
+                expression_names={"#pk": "PK"},
+                limit=max_results,
+                exclusive_start_key=start_key,
+                scan_forward=False,
+            )
+        )
+    except ClientError:
+        logger.exception("ddb_query_scan_jobs_failed", source_id=source_id)
+        return api_response(500, {"error": "Internal server error"})
+
+    # Sort newest-first by SK regardless of the store's return order (belt and
+    # suspenders alongside scan_forward=False).
+    rows = sorted(page.items, key=lambda r: str(r.get("SK", "")), reverse=True)
+    body: dict[str, Any] = {"items": [_scan_job_to_entry(r) for r in rows]}
+    if page.last_evaluated_key and page.last_evaluated_key.get("SK"):
+        body["nextToken"] = _encode_scan_jobs_token(page.last_evaluated_key)
+    return api_response(200, body)
+
+
+# EventBridge Scheduler wiring, injected by the sources stack. The schedule
+# targets the Sources API Lambda itself with a synthetic {"scheduledRescan":
+# true, ...} payload (handled in sources_handler.handler), so there is no
+# separate invoker function.
+_RESCAN_SCHEDULE_GROUP: str = os.environ.get("RESCAN_SCHEDULE_GROUP", "")
+_RESCAN_TARGET_ARN: str = os.environ.get("RESCAN_TARGET_ARN", "")
+_RESCAN_SCHEDULE_ROLE_ARN: str = os.environ.get("RESCAN_SCHEDULE_ROLE_ARN", "")
+# Floor on how often a source may re-scan itself. EventBridge only syntax-checks
+# the expression, and every tick is a full discovery plus enrichment, so an
+# unbounded cadence bills one Bedrock pass per table per tick.
+try:
+    _MIN_RESCAN_INTERVAL_S: int = int(os.environ.get("MIN_RESCAN_INTERVAL_S", "3600"))
+except (ValueError, TypeError):
+    _MIN_RESCAN_INTERVAL_S = 3600
+
+_RATE_UNIT_SECONDS: dict[str, int] = {"minute": 60, "hour": 3600, "day": 86400}
+_RATE_RE = re.compile(r"^rate\(\s*(\d+)\s+(minute|minutes|hour|hours|day|days)\s*\)$", re.IGNORECASE)
+_CRON_RE = re.compile(r"^cron\((.+)\)$", re.IGNORECASE)
+
+_scheduler = None
+
+
+def _get_scheduler():
+    global _scheduler
+    if _scheduler is None:
+        _scheduler = boto3.client("scheduler", region_name=_AWS_REGION)
+    return _scheduler
+
+
+def _schedule_name(source_id: str) -> str:
+    """Deterministic EventBridge schedule name for a source (<=64 chars)."""
+    return f"rescan-{source_id}"[:64]
+
+
+def _scheduling_configured() -> bool:
+    return bool(_RESCAN_SCHEDULE_GROUP and _RESCAN_TARGET_ARN and _RESCAN_SCHEDULE_ROLE_ARN)
+
+
+def _schedule_expression_error(expression: str) -> str | None:
+    """Reject a cadence that would re-scan faster than the floor, else None.
+
+    ``rate()`` is parsed and measured. ``cron()`` cannot be reduced to an
+    interval in general, so instead its minute field must be a single literal,
+    which caps it at hourly and rejects the steps, lists, ranges and wildcards
+    that fire sub-hourly. ``at()`` fires once and would leave a dead schedule
+    behind, so it is not a cadence at all.
+
+    Syntax is still EventBridge's job; this only bounds the frequency.
+    """
+    expr = (expression or "").strip()
+    if expr.lower().startswith("at("):
+        return "one-time at() schedules are not supported; use rate() or cron()"
+
+    rate = _RATE_RE.match(expr)
+    if rate:
+        every = int(rate.group(1)) * _RATE_UNIT_SECONDS[rate.group(2).rstrip("s").lower()]
+        if every < _MIN_RESCAN_INTERVAL_S:
+            return f"rescans may run at most every {_MIN_RESCAN_INTERVAL_S}s; this expression asks for every {every}s"
+        return None
+
+    cron = _CRON_RE.match(expr)
+    if cron:
+        minute = (cron.group(1).strip().split() or [""])[0]
+        if not minute.isdigit():
+            return "cron minute field must be a single value so the cadence can be bounded"
+        # A literal minute bounds it at hourly, which is the strongest bound
+        # available without a full cron interval analysis.
+        if _MIN_RESCAN_INTERVAL_S > 3600:
+            return f"cron cannot be bounded below {_MIN_RESCAN_INTERVAL_S}s; use rate() for a longer cadence"
+        return None
+
+    return "scheduleExpression must be a rate() or cron() expression"
+
+
+def _upsert_rescan_schedule(namespace_id: str, source_id: str, expression: str, timezone: str) -> None:
+    """Create or update the source's EventBridge schedule (idempotent)."""
+    params: dict[str, Any] = {
+        "Name": _schedule_name(source_id),
+        "GroupName": _RESCAN_SCHEDULE_GROUP,
+        "ScheduleExpression": expression,
+        "ScheduleExpressionTimezone": timezone,
+        "FlexibleTimeWindow": {"Mode": "OFF"},
+        "State": "ENABLED",
+        "Target": {
+            "Arn": _RESCAN_TARGET_ARN,
+            "RoleArn": _RESCAN_SCHEDULE_ROLE_ARN,
+            "Input": json.dumps({"scheduledRescan": True, "namespaceId": namespace_id, "sourceId": source_id}),
+        },
+    }
+    scheduler = _get_scheduler()
+    try:
+        scheduler.create_schedule(**params)
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") == "ConflictException":
+            scheduler.update_schedule(**params)
+        else:
+            raise
+
+
+def _delete_rescan_schedule(source_id: str) -> bool:
+    """Delete a source's rescan schedule.
+
+    Returns True when the schedule is gone (deleted, already absent, or
+    scheduling not configured) and False when the delete failed and the
+    schedule may still be live. Never raises, so cleanup callers can treat it
+    as best-effort; the disable route reads the result instead.
+    """
+    if not _RESCAN_SCHEDULE_GROUP:
+        return True
+    try:
+        _get_scheduler().delete_schedule(Name=_schedule_name(source_id), GroupName=_RESCAN_SCHEDULE_GROUP)
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") != "ResourceNotFoundException":
+            logger.warning("rescan_schedule_delete_failed", source_id=source_id, exc_info=True)
+            return False
+    return True
+
+
+def _handle_put_rescan_schedule(event: dict[str, Any], namespace_id: str, source_id: str) -> dict[str, Any]:
+    """PUT /namespaces/{namespaceId}/sources/{sourceId}/rescan-schedule.
+
+    Configure or disable a recurring rescan. enabled=true creates/updates an
+    EventBridge schedule that fires a SCHEDULED rescan on the given cadence;
+    enabled=false removes it. The cadence is persisted on the source record.
+    """
+    try:
+        raw: dict[str, Any] = json.loads(event.get("body") or "{}")
+    except (json.JSONDecodeError, TypeError):
+        return api_response(400, {"error": "Invalid JSON body"})
+
+    enabled = bool(raw.get("enabled"))
+    expression = raw.get("scheduleExpression")
+    timezone = raw.get("timezone") or "UTC"
+
+    try:
+        item = _get_dao().get({"PK": f"NS#{namespace_id}", "SK": f"SRC#{source_id}"})
+    except ClientError:
+        logger.exception("ddb_get_failed", source_id=source_id)
+        return api_response(500, {"error": "Internal server error"})
+    if not item:
+        return api_response(404, {"error": f"Source '{source_id}' not found"})
+    if item.get("sourceType") != SourceType.DATABASE:
+        return api_response(400, {"error": "Rescan schedules are only supported for DATABASE sources"})
+
+    if enabled:
+        if not expression:
+            return api_response(400, {"error": "scheduleExpression is required when enabled=true"})
+        cadence_error = _schedule_expression_error(str(expression))
+        if cadence_error:
+            return api_response(400, {"error": f"Invalid schedule: {cadence_error}"})
+        if not _scheduling_configured():
+            logger.error("rescan_scheduling_not_configured", source_id=source_id)
+            return api_response(500, {"error": "Rescan scheduling is not configured"})
+        try:
+            _upsert_rescan_schedule(namespace_id, source_id, expression, timezone)
+        except ClientError as exc:
+            code = exc.response.get("Error", {}).get("Code", "")
+            if code == "ValidationException":
+                # EventBridge's own message is not forwarded: it is raw service text.
+                logger.info("rescan_schedule_rejected_by_scheduler", source_id=source_id, exc_info=True)
+                return api_response(
+                    400,
+                    {"error": "Invalid schedule: EventBridge Scheduler rejected the scheduleExpression or timezone"},
+                )
+            logger.exception("rescan_schedule_upsert_failed", source_id=source_id)
+            return api_response(500, {"error": "Failed to configure schedule"})
+        schedule: dict[str, Any] = {"enabled": True, "scheduleExpression": expression, "timezone": timezone}
+    else:
+        # A schedule that survived a failed delete keeps firing, so recording
+        # OFF here would tell the steward the source is frozen when it is not.
+        # Leave the record as it was and let the caller retry.
+        if not _delete_rescan_schedule(source_id):
+            return api_response(500, {"error": "Failed to remove schedule"})
+        schedule = {"enabled": False}
+
+    try:
+        _get_dao().update(
+            {"PK": f"NS#{namespace_id}", "SK": f"SRC#{source_id}"},
+            {"rescanSchedule": schedule, "updatedAt": _now_iso()},
+            condition="attribute_exists(PK)",
+        )
+    except ClientError:
+        logger.exception("ddb_update_schedule_failed", source_id=source_id)
+        if enabled:
+            # The schedule is already live. Leaving it would re-scan the source on
+            # a cadence its record does not carry, so nothing would show it in the
+            # console and only source deletion would reap it.
+            logger.warning("rescan_schedule_rolled_back", source_id=source_id)
+            _delete_rescan_schedule(source_id)
+        return api_response(500, {"error": "Internal server error"})
+
+    return api_response(200, {"sourceId": source_id, "rescanSchedule": schedule})
+
+
+# Per-source EventBridge rules match the source's Glue Data Catalog changes and
+# route them to the Glue-event SQS queue (queue policy allows EventBridge), which
+# a consumer Lambda drains into EVENT rescans. Injected by the sources stack.
+_GLUE_EVENT_QUEUE_ARN: str = os.environ.get("GLUE_EVENT_QUEUE_ARN", "")
+_GLUE_EVENT_RULE_PREFIX: str = os.environ.get("GLUE_EVENT_RULE_PREFIX", "")
+
+# Glue typeOfChange values worth a re-scan. Partition operations are excluded:
+# partition values are data, not schema (partition KEYS change via UpdateTable),
+# so including them would re-scan a partitioned table every cooldown window.
+_GLUE_RESCAN_TYPES_OF_CHANGE: tuple[str, ...] = (
+    "CreateTable",
+    "DeleteTable",
+    "BatchDeleteTable",
+    "UpdateTable",
+    "CreateDatabase",
+    "DeleteDatabase",
+)
+
+_events = None
+
+
+def _get_events():
+    global _events
+    if _events is None:
+        _events = boto3.client("events", region_name=_AWS_REGION)
+    return _events
+
+
+def _event_rule_name(source_id: str) -> str:
+    """Deterministic EventBridge rule name for a source (<=64 chars)."""
+    return f"{_GLUE_EVENT_RULE_PREFIX}-{source_id}"[:64]
+
+
+def _event_config_ready() -> bool:
+    return bool(_GLUE_EVENT_QUEUE_ARN and _GLUE_EVENT_RULE_PREFIX)
+
+
+def _glue_database_name(item: dict[str, Any]) -> str | None:
+    """Resolve the Glue database name from a source record's stored config."""
+    return _glue_config(item).get("databaseName") or None
+
+
+def _glue_config(item: dict[str, Any]) -> dict[str, Any]:
+    """The source's Glue configuration, whichever key and shape it is stored under."""
+    for key in ("configuration", "glueConfiguration"):
+        raw = item.get(key)
+        if not raw:
+            continue
+        cfg = raw
+        if isinstance(raw, str):
+            try:
+                cfg = json.loads(raw)
+            except (json.JSONDecodeError, ValueError):
+                continue
+        if isinstance(cfg, dict) and cfg.get("databaseName"):
+            return cfg
+    return {}
+
+
+def _own_account_id() -> str:
+    """This deployment's account, taken from an injected ARN to avoid an STS call."""
+    for arn in (_GLUE_EVENT_QUEUE_ARN, _RESCAN_TARGET_ARN):
+        parts = (arn or "").split(":")
+        if len(parts) > 4 and parts[4]:
+            return parts[4]
+    return ""
+
+
+def _event_rescan_scope_error(item: dict[str, Any]) -> str | None:
+    """Reject a Glue catalog this deployment's event bus cannot observe.
+
+    Glue publishes catalog changes to the default bus in its own account and
+    region, and the rule is created on ours, so a remote catalog silently never
+    delivers while the API reports success.
+    """
+    cfg = _glue_config(item)
+    region = str(cfg.get("region") or "").strip()
+    if region and region != _AWS_REGION:
+        return f"the Glue catalog must be in {_AWS_REGION}; this source uses {region}"
+    if cfg.get("crossAccountRoleArn"):
+        return "cross-account Glue catalogs are not supported"
+    catalog_account = str(cfg.get("catalogId") or "").split(":")[0].strip()
+    own = _own_account_id()
+    if catalog_account and own and catalog_account != own:
+        return f"the Glue catalog must be in account {own}; this source uses {catalog_account}"
+    return None
+
+
+def _enable_event_rule(namespace_id: str, source_id: str, database_name: str) -> None:
+    """Create/update the EventBridge rule that routes Glue changes to the queue."""
+    events = _get_events()
+    name = _event_rule_name(source_id)
+    pattern = json.dumps(
+        {
+            "source": ["aws.glue"],
+            "detail-type": [
+                "Glue Data Catalog Database State Change",
+                "Glue Data Catalog Table State Change",
+            ],
+            "detail": {
+                "databaseName": [database_name],
+                "typeOfChange": list(_GLUE_RESCAN_TYPES_OF_CHANGE),
+            },
+        }
+    )
+    events.put_rule(
+        Name=name,
+        EventPattern=pattern,
+        State="ENABLED",
+        Description=f"Event-driven rescan for source {source_id}",
+    )
+    events.put_targets(
+        Rule=name,
+        Targets=[
+            {
+                "Id": "glue-event-queue",
+                "Arn": _GLUE_EVENT_QUEUE_ARN,
+                # Constant payload: the consumer only needs to know which source
+                # to rescan, not the Glue event detail.
+                "InputTransformer": {
+                    "InputPathsMap": {},
+                    "InputTemplate": json.dumps(
+                        {"namespaceId": namespace_id, "sourceId": source_id, "trigger": "EVENT"}
+                    ),
+                },
+            }
+        ],
+    )
+
+
+def _disable_event_rule(source_id: str) -> bool:
+    """Delete a source's Glue-event rule and its target.
+
+    Returns True when the rule is gone (deleted, already absent, or event
+    rescans not configured) and False when either call failed and the rule may
+    still route events to the queue. Never raises, so cleanup callers can treat
+    it as best-effort; the disable route reads the result instead.
+    """
+    if not _GLUE_EVENT_RULE_PREFIX:
+        return True
+    events = _get_events()
+    name = _event_rule_name(source_id)
+    try:
+        resp = events.remove_targets(Rule=name, Ids=["glue-event-queue"])
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") != "ResourceNotFoundException":
+            logger.warning("event_rule_target_remove_failed", source_id=source_id, exc_info=True)
+            return False
+    else:
+        # RemoveTargets reports per-target failures in the body, not as an error.
+        if isinstance(resp, dict) and resp.get("FailedEntryCount"):
+            logger.warning(
+                "event_rule_target_remove_failed",
+                source_id=source_id,
+                failed_entries=resp.get("FailedEntries"),
+            )
+            return False
+    try:
+        events.delete_rule(Name=name)
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") != "ResourceNotFoundException":
+            logger.warning("event_rule_delete_failed", source_id=source_id, exc_info=True)
+            return False
+    return True
+
+
+def _handle_put_event_rescan(event: dict[str, Any], namespace_id: str, source_id: str) -> dict[str, Any]:
+    """PUT /namespaces/{namespaceId}/sources/{sourceId}/event-rescan.
+
+    Enable/disable event-driven rescans for a Glue source. enabled=true creates
+    an EventBridge rule matching the source's Glue Data Catalog changes;
+    enabled=false removes it. The config is persisted on the source record.
+    """
+    try:
+        raw: dict[str, Any] = json.loads(event.get("body") or "{}")
+    except (json.JSONDecodeError, TypeError):
+        return api_response(400, {"error": "Invalid JSON body"})
+
+    enabled = bool(raw.get("enabled"))
+
+    try:
+        item = _get_dao().get({"PK": f"NS#{namespace_id}", "SK": f"SRC#{source_id}"})
+    except ClientError:
+        logger.exception("ddb_get_failed", source_id=source_id)
+        return api_response(500, {"error": "Internal server error"})
+    if not item:
+        return api_response(404, {"error": f"Source '{source_id}' not found"})
+    if item.get("sourceType") != SourceType.DATABASE:
+        return api_response(400, {"error": "Event-driven rescans are only supported for DATABASE sources"})
+    if item.get("sourceSubType") != SourceSubType.GLUE_DATABASE:
+        # JDBC engines have no upstream change-event feed.
+        return api_response(400, {"error": "Event-driven rescans are only supported for Glue Data Catalog sources"})
+
+    if enabled:
+        if not _event_config_ready():
+            logger.error("event_rescan_not_configured", source_id=source_id)
+            return api_response(500, {"error": "Event-driven rescans are not configured"})
+        scope_error = _event_rescan_scope_error(item)
+        if scope_error:
+            return api_response(400, {"error": f"Event-driven rescans unavailable: {scope_error}"})
+        database_name = _glue_database_name(item)
+        if not database_name:
+            return api_response(500, {"error": "Could not resolve the source's Glue database name"})
+        try:
+            _enable_event_rule(namespace_id, source_id, database_name)
+        except ClientError:
+            logger.exception("event_rule_upsert_failed", source_id=source_id)
+            return api_response(500, {"error": "Failed to configure event-driven rescans"})
+        config: dict[str, Any] = {"enabled": True}
+    else:
+        # A rule that survived a failed delete keeps routing Glue changes to
+        # the queue, so recording OFF would be untrue. Leave the record as it
+        # was and let the caller retry.
+        if not _disable_event_rule(source_id):
+            return api_response(500, {"error": "Failed to remove event-driven rescans"})
+        config = {"enabled": False}
+
+    try:
+        _get_dao().update(
+            {"PK": f"NS#{namespace_id}", "SK": f"SRC#{source_id}"},
+            {"eventRescan": config, "updatedAt": _now_iso()},
+            condition="attribute_exists(PK)",
+        )
+    except ClientError:
+        logger.exception("ddb_update_event_rescan_failed", source_id=source_id)
+        if enabled:
+            # The rule is live by now, so leaving it means it keeps firing while
+            # the record and the console both read OFF.
+            logger.warning("event_rule_rolled_back", source_id=source_id)
+            _disable_event_rule(source_id)
+        return api_response(500, {"error": "Internal server error"})
+
+    return api_response(200, {"sourceId": source_id, "eventRescan": config})
+
+
+def _validate_configuration_blob(config_key: str, blob: Any) -> dict[str, Any] | None:
+    """Validate a configuration blob against its Smithy model.
+
+    Returns an error response, or ``None`` when the blob is valid. Validating here
+    rather than trusting the caller is what keeps a stored blob loadable by the GET
+    path, which reconstructs it through the same model.
+    """
+    models = {
+        "glueConfiguration": GlueConfiguration,
+        "jdbcConfiguration": JdbcConfiguration,
+    }
+    model = models.get(config_key)
+    if model is None:
+        # Reachable only for a legacy row with no sourceSubType, where the caller's key is
+        # taken as authoritative. A 400 rather than a KeyError.
+        return api_response(400, {"error": f"Configuration updates are not supported for '{config_key}'."})
+    try:
+        model.model_validate(blob)
+    except PydanticValidationError as exc:
+        return api_response(400, {"error": f"Invalid {config_key}: {validation_error_text(exc.errors()[0])}"})
+    return None
+
+
+def _apply_glue_configuration_update(
+    item: dict[str, Any],
+    new_config: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Guard a ``glueConfiguration`` update: the target database is not re-bindable.
+
+    ``catalogId`` and ``databaseName`` are what source-create checked the caller's
+    namespace against, and discovery reads the stored blob on the next scan.
+    Accepting a change would let a steward repoint a source at a database their
+    namespace does not own. Delete and re-create re-runs the ownership check.
+
+    Only a CHANGE is rejected; echoing the stored value is allowed, so a client can
+    PUT the whole configuration back to edit another member of it.
+
+    Returns an error response, or ``None`` when the update may proceed.
+    """
+    try:
+        stored = json.loads(item.get("configuration") or "{}")
+    except (json.JSONDecodeError, TypeError):
+        stored = {}
+
+    # databaseName is mirrored to the top-level athenaDatabase at create, so fall
+    # back to it: a row whose blob predates a field, or whose mirror write was
+    # lost, must not read as "changed" for an unchanged value.
+    for field, stored_value in (
+        ("catalogId", stored.get("catalogId") or None),
+        ("databaseName", stored.get("databaseName") or item.get("athenaDatabase") or None),
+    ):
+        new_value = new_config.get(field) or None
+        if new_value and stored_value and new_value != stored_value:
+            return api_response(
+                400,
+                {
+                    "error": (
+                        f"glueConfiguration.{field} cannot be changed after creation: the source's namespace was "
+                        f"authorized against the current catalog and database, and the discovered tables, their "
+                        f"approved metadata and the induced ontology all describe them. Delete the source and "
+                        f"create it again against the new target."
+                    )
+                },
+            )
+    # A source that already runs on Redshift Serverless may send its configuration back as it
+    # reads it, to edit a filter; no update turns that engine on or names another workgroup.
+    if _asks_for_redshift_execution(new_config.get("executionEngine"), new_config.get("redshiftWorkgroup")):
+        runs_on_redshift = str(item.get("queryEngine") or "").upper() == QueryEngine.REDSHIFT.value
+        workgroup = stored.get("redshiftWorkgroup") or item.get("redshiftWorkgroup")
+        if not runs_on_redshift or new_config.get("redshiftWorkgroup") != workgroup:
+            return api_response(400, {"error": _GLUE_REDSHIFT_EXECUTION_NOT_OFFERED})
+    return None
+
+
+def _handle_update_metadata(event: dict[str, Any], namespace_id: str, source_id: str) -> dict[str, Any]:
+    """PUT /namespaces/{namespaceId}/sources/{sourceId}/metadata.
+
+    Updates mutable fields on a DATABASE source: name, configuration,
+    metadataEnrichmentEnabled.
+    """
+    try:
+        body: dict[str, Any] = json.loads(event.get("body") or "{}")
+    except (json.JSONDecodeError, TypeError):
+        return api_response(400, {"error": "Invalid JSON body"})
+
+    if not body:
+        return api_response(400, {"error": "Request body must not be empty"})
+
+    try:
+        item = _get_dao().get({"PK": f"NS#{namespace_id}", "SK": f"SRC#{source_id}"})
+    except ClientError:
+        logger.exception("ddb_get_failed", source_id=source_id)
+        return api_response(500, {"error": "Internal server error"})
+
+    if not item:
+        return api_response(404, {"error": f"Source '{source_id}' not found"})
+
+    if item.get("sourceType") != SourceType.DATABASE:
+        return api_response(400, {"error": "Metadata update is only supported for DATABASE sources"})
+
+    update_fields: dict[str, Any] = {}
+
+    if "name" in body and body["name"] is not None:
+        name = str(body["name"]).strip()
+        if not name:
+            return api_response(400, {"error": "name must not be blank"})
+        update_fields["name"] = name
+
+    if "metadataEnrichmentEnabled" in body and body["metadataEnrichmentEnabled"] is not None:
+        update_fields["metadataEnrichmentEnabled"] = bool(body["metadataEnrichmentEnabled"])
+
+    # The stored `configuration` blob is untyped, so an update must write the
+    # shape the row's own sub-type declares, or GET 500s on the mismatch.
+    config_key_for_sub_type = {
+        SourceSubType.GLUE_DATABASE.value: "glueConfiguration",
+        SourceSubType.JDBC_DATABASE.value: "jdbcConfiguration",
+    }
+    # ALL the create-input members, not just the mapped ones: a body carrying an unmapped
+    # member would otherwise fall through this block and return 200 while changing nothing.
+    supplied_config_keys = [k for k in _CONFIG_MEMBERS if body.get(k)]
+    if len(supplied_config_keys) > 1:
+        return api_response(
+            400,
+            {"error": f"Cannot update more than one configuration at a time: {', '.join(supplied_config_keys)}"},
+        )
+    if supplied_config_keys:
+        supplied_key = supplied_config_keys[0]
+        stored_sub_type = item.get("sourceSubType", "")
+        expected_key = config_key_for_sub_type.get(stored_sub_type)
+        if expected_key is None and stored_sub_type:
+            # Recognised-but-unmapped, or an unknown value: there is no shape to
+            # check against, and guessing would be how the blob and the sub-type
+            # come apart.
+            return api_response(
+                400,
+                {"error": f"Configuration update is not supported for sub-type '{stored_sub_type}'"},
+            )
+        if expected_key is None:
+            # No sub-type at all — a legacy row. It already fails GET validation on
+            # that member alone, so refusing the update here would only remove a
+            # way to work with it. Accept whatever was supplied, as before.
+            logger.warning("update_configuration_without_sub_type", source_id=source_id, config_key=supplied_key)
+            expected_key = supplied_key
+        if supplied_key != expected_key:
+            return api_response(
+                400,
+                {
+                    "error": (
+                        f"This source is a {item['sourceSubType']} source, so its configuration must be "
+                        f"supplied as '{expected_key}', not '{supplied_key}'."
+                    )
+                },
+            )
+        error = _validate_configuration_blob(supplied_key, body[supplied_key])
+        if error:
+            return error
+        # Re-run the namespace binding on an update, so a JDBC source's
+        # credentialSecretArn cannot be repointed at a secret bound to a
+        # different namespace after creation (the create-time check alone would
+        # leave this path open).
+        if supplied_key == "jdbcConfiguration":
+            error = _validate_credential_secret_binding(
+                JdbcConfiguration.model_validate(body[supplied_key]), namespace_id
+            )
+            if error:
+                return error
+            # The binding above proves the secret still lists this namespace. It
+            # says nothing about where the credentials get sent, which is what
+            # this guards.
+            error = _apply_jdbc_configuration_update(item, body[supplied_key])
+            if error:
+                return error
+        if supplied_key == "glueConfiguration":
+            error = _apply_glue_configuration_update(item, body[supplied_key])
+            if error:
+                return error
+        update_fields["configuration"] = json.dumps(_strip_external_id(body[supplied_key], item.get("configuration")))
+
+    if not update_fields:
+        return api_response(400, {"error": "No updatable fields provided"})
+
+    try:
+        _get_dao().update(
+            {"PK": f"NS#{namespace_id}", "SK": f"SRC#{source_id}"},
+            update_fields,
+        )
+    except ClientError:
+        logger.exception("ddb_update_failed", source_id=source_id)
+        return api_response(500, {"error": "Internal server error"})
+
+    updated = _get_dao().get({"PK": f"NS#{namespace_id}", "SK": f"SRC#{source_id}"})
+    return api_response(
+        200,
+        {
+            "sourceId": source_id,
+            "status": (updated or item).get("status"),
+            "updatedAt": iso_to_epoch((updated or item).get("updatedAt")),
+        },
+    )

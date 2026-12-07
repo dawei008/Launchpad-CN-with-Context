@@ -1,0 +1,22 @@
+[project]
+name = "coa-entry"
+version = "1.0.8"
+description = "COA unified entry: one HTTPS origin in front of the web app, the API, the identity provider and AgentCore"
+requires-python = ">=3.12"
+license = {text = "Apache-2.0"}
+# Deliberately not a member of the repository's uv workspace: the image installs from requirements.txt in this
+# directory, and adding a member would change the root lock file. The floors on aiohttp and multidict are the
+# security floors the root pyproject.toml applies to the workspace.
+dependencies = [
+    "aiohttp>=3.14.4",
+    "multidict>=6.9.1",
+    "boto3>=1.35.0",
+    "PyJWT[crypto]>=2.15.1",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/coa_entry"]

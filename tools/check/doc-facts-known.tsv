@@ -1,0 +1,2 @@
+# 已经知道、还没改的“不对”。tools/check/doc_facts.py 查出来的要和这里正好一致（tools/check/tests/test_doc_facts.py）。
+# 每行四列，制表符分隔：类、文件、东西、理由。改好一处就删掉它那一行；新查出来的先改文档，确实改不了才带着理由加进来。

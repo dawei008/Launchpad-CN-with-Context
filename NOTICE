@@ -1,0 +1,63 @@
+Launchpad-CN with Context
+Copyright 2026 dawei008
+
+Licensed under the Apache License, Version 2.0. The full text is in the
+LICENSE file next to this one.
+
+This is an unofficial derivative of the two projects named below. It is not
+affiliated with or endorsed by their publishers and does not speak for them.
+It is a reference implementation for test and development environments, not
+a product ready for production use.
+
+--------------------------------------------------------------------------------
+This product includes software from the following projects
+--------------------------------------------------------------------------------
+
+Context Ontology Accelerator, v0.3.11
+  https://github.com/aws/context-ontology-accelerator
+  Apache License, Version 2.0 (coa/LICENSE)
+  In this repository: coa/, launchpad/frontend/src/coa/ and
+  launchpad/frontend/vendor/coa-shared/.
+
+AgentCore Launchpad sample, main branch at commit 4e27b1f4
+  https://github.com/aws-samples/sample-agentcore-launchpad
+  MIT No Attribution (launchpad/LICENSE)
+  In this repository: launchpad/.
+  Its source comments say that parts of it are adapted from agentcore_eva_opt
+  (https://github.com/xiehust/agentcore_eva_opt): the deployer's package and
+  deploy internals, the evaluation ledger models and routers, and the Strands
+  agent template. Those comments are kept where the code is.
+
+Both have been changed here and are no longer kept in step with their
+upstreams. A file taken from Context Ontology Accelerator and changed says so
+under its license header; changed files in formats that cannot carry a comment
+are listed in MODIFICATIONS.md.
+
+--------------------------------------------------------------------------------
+Attribution notices carried over from Context Ontology Accelerator
+--------------------------------------------------------------------------------
+
+The NOTICE file of Context Ontology Accelerator states:
+
+  Context Ontology Accelerator
+  Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+
+It goes on to list the third-party Python packages that project depends on,
+with their licenses. That list is kept in coa/NOTICE.
+
+--------------------------------------------------------------------------------
+Third-party files distributed in this repository
+--------------------------------------------------------------------------------
+
+launchpad/frontend/src/theme/fonts/
+coa/idp/keycloak/themes/platform/login/resources/fonts/
+  Two Open Sans font files, copied unchanged from the stylesheet package
+  @cloudscape-design/global-styles 1.0.62. That package's notice for them is
+  in the LICENSE.txt in each directory.
+
+coa/models/gradle/wrapper/gradle-wrapper.jar
+  The Gradle Wrapper, as shipped by Context Ontology Accelerator.
+  Apache License, Version 2.0.
+
+Everything else this product depends on is downloaded at build time and is not
+part of this repository.

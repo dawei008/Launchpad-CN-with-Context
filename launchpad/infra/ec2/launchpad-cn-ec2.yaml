@@ -1,0 +1,1737 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  AgentCore Launchpad CN control-plane host: an ARM64 Ubuntu Server 24.04 LTS
+  EC2 instance in cn-northwest-1, reachable only from AllowedCidr (no CloudFront,
+  no public ALB). It creates no network: the VPC, the
+  public subnet of the instance and the two private subnets of the policy
+  interceptor are given by id. Takes the git bundle of GitCommit from
+  CodeBucket, checks out the launchpad/ subdirectory, runs `make bootstrap` with the pinned
+  CDK CLI against the account's existing CDK bootstrap stack (which it never creates
+  or upgrades), and starts the console under systemd + nginx.
+
+Metadata:
+  cfn-lint:
+    config:
+      # W2506 wants AmiId typed AWS::EC2::Image::Id. That type makes CloudFormation
+      # check, on every update, that the image still exists — and publishers retire old
+      # images, so a host that runs fine could no longer take an unrelated update. The
+      # id is a literal the stack keeps (see the parameter); its pattern is checked here.
+      ignore_checks: [W2506]
+
+Parameters:
+  AllowedCidr:
+    Type: String
+    Description: >
+      CIDR allowed to reach the console on 80/443 (office/VPN egress, or your
+      current public IP as a /32). No default — an operator must choose one;
+      0.0.0.0/0 is refused by AllowedPattern.
+    AllowedPattern: "^([0-9]{1,3}\\.){3}[0-9]{1,3}/([1-9]|[12][0-9]|3[0-2])$"
+    ConstraintDescription: a specific CIDR block with a /1-/32 prefix, not 0.0.0.0/0 or any /0
+  IdentityProviderCidr:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^([0-9]{1,3}\\.){3}[0-9]{1,3}/([1-9]|[12][0-9]|3[0-2])$"
+    ConstraintDescription: empty, or one CIDR block with a /1-/32 prefix (no /0)
+    Description: >
+      The address the identity provider's own calls come from: the public address
+      of the NAT gateway of the network it runs in, as a /32. The provider tells
+      the console that a user's session ended (back-channel logout) by calling
+      the console's public address on ConsolePort; when set, the console security
+      group admits this block on that port in addition to AllowedCidr. There is
+      no default and no built-in value: it is an output of the other deployment.
+      Empty: only AllowedCidr reaches the port, and such a notification never
+      arrives (the console's sessions then end only at their own lifetime).
+  InstanceType:
+    Type: String
+    Default: m7g.large
+    Description: Graviton (arm64) instance type for the control plane.
+    AllowedValues:
+      - m7g.large
+      - m7g.xlarge
+      - m6g.large
+      - m6g.xlarge
+  RootVolumeSize:
+    Type: Number
+    Default: 60
+    MinValue: 40
+    MaxValue: 200
+    Description: Root EBS volume size in GiB.
+  DataVolumeId:
+    Type: String
+    # NO Default: the host never runs without its data volume. Type String, not
+    # AWS::EC2::Volume::Id, so the pattern (and its message) is the template's own.
+    AllowedPattern: "^vol-[0-9a-f]{8,17}$"
+    ConstraintDescription: an EBS volume id - the DataVolumeId output of the host state stack
+    Description: >
+      The data volume of this environment: the DataVolumeId output of the host
+      state stack (infra/ec2/launchpad-host-state.yaml, launchpad-cn-host-state-<EnvName>).
+      Attached to the instance as /dev/sdf; infra/ec2/data-volume.sh formats it on
+      its very first use only (and records that on the volume as the tag
+      launchpad:formatted), mounts it at /var/lib/launchpad-state and puts the
+      checkout's data/ directory (the SQLite ledger) and /home/ubuntu/launchpad-media
+      on it. It is not a resource of THIS stack: deleting the stack, or the
+      instance, detaches the volume and leaves it and its data in place, and a
+      new host stack created with the same id mounts the same data.
+  CodeBucket:
+    Type: String
+    # bounded: the name is written into the role's policy, whose size IAM limits
+    MaxLength: 63
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+    ConstraintDescription: an S3 bucket name
+    Description: >
+      The bucket the host takes its code from, in this account and region: the
+      environment's artifact bucket (platform/buildhost). The code is the git
+      bundle of GitCommit, `bundles/<GitCommit>.bundle`, with its checksum
+      `bundles/<GitCommit>.bundle.sha256` beside it — both put there from the
+      operator's machine (platform/buildhost/buildhost.py send-bundle). The host
+      reaches no git remote, at first boot or later: an update names a bundle in
+      this bucket too (scripts/host-update.sh --bundle), and the role reads
+      `bundles/*` of this bucket and nothing else of it.
+  GitCommit:
+    Type: String
+    Description: >
+      The commit the first boot checks out, a full 40-character commit id. No
+      default — which version a host runs is always an explicit choice. The host
+      is pinned to it (detached HEAD) and does not move on its own: every later
+      update or rollback names its target, `scripts/host-update.sh --ref
+      <tag|commit> --bundle <the bundle that carries it>`.
+    AllowedPattern: "^[0-9a-f]{40}$"
+    ConstraintDescription: a full commit id, 40 lower-case hexadecimal digits
+  PipIndexUrl:
+    Type: String
+    Default: https://pypi.tuna.tsinghua.edu.cn/simple
+    Description: >-
+      PyPI index mirror for the HOST's own uv/pip (China network).
+      Not used by CodeBuild — see CodeBuildPipIndexUrl.
+  CodeBuildPipIndexUrl:
+    Type: String
+    Default: https://mirror.nju.edu.cn/pypi/web/simple
+    Description: >-
+      PyPI index the CodeBuild projects (hub + spokes)
+      resolve from: tuna answers CodeBuild's NAT egress with an immediate
+      4xx while this host gets 200 from it, so the build mirror is its own knob. Must be
+      uv-complete (NJU is; mirrors.aliyun.com is NOT). Written to /etc/launchpad/env as
+      LAUNCHPAD_CODEBUILD_PIP_INDEX_URL and passed to the hub stack through
+      LAUNCHPAD_CDK_CONTEXT. docs/cn/interfaces/deploy.md §6.2.
+  CodeBuildPipFallbackIndexUrl:
+    Type: String
+    Default: https://mirrors.cloud.tencent.com/pypi/simple
+    Description: >-
+      Fallback PyPI index for CodeBuild: the worker Dockerfile retries
+      on it when CodeBuildPipIndexUrl refuses the build egress; the buildspec pre-flight
+      fails fast only when neither answers. Written as
+      LAUNCHPAD_CODEBUILD_PIP_FALLBACK_INDEX_URL + the CDK context.
+  PipExtraIndexUrl:
+    Type: String
+    Default: ""
+    Description: >-
+      Optional secondary PyPI index: consulted when the primary mirror
+      has an outage. Must be uv-complete (serves the PEP 658 metadata it advertises) —
+      https://mirror.nju.edu.cn/pypi/web/simple is; mirrors.aliyun.com is NOT (uv 404s
+      on its .metadata files). Empty = primary only. docs/cn/interfaces/deploy.md §6.1.
+  NpmRegistry:
+    Type: String
+    Default: https://registry.npmmirror.com
+    Description: npm registry mirror (China network).
+  ConsolePasswordParameter:
+    Type: String
+    # bounded: the name is written into the role's policies, whose size IAM limits
+    MaxLength: 128
+    AllowedPattern: "^[A-Za-z0-9_.-]+$"
+    ConstraintDescription: flat SSM parameter name without slashes (the IAM resource is parameter/<name>)
+    Description: >
+      Name of an SSM SecureString parameter (in this region) holding the
+      console admin password. Required: UserData
+      sets LAUNCHPAD_RUN_MODE=prod, and
+      app.main._assert_production_is_authenticated refuses to even build the
+      app without a password configured — an unauthenticated production
+      launch is a boot failure here, not an open console. UserData reads it
+      with the instance role and writes it to /etc/launchpad/env (mode 600)
+      — never logged, never passed as a CloudFormation parameter value.
+  ModelKeyParameter:
+    Type: String
+    Default: ""
+    # bounded: the name is written into the role's policies, whose size IAM limits
+    MaxLength: 128
+    AllowedPattern: "^[A-Za-z0-9_.-]*$"
+    ConstraintDescription: flat SSM parameter name without slashes (the IAM resource is parameter/<name>), or empty
+    Description: >
+      Optional. Name of an SSM SecureString parameter (in this region) the operator
+      already has, holding the model gateway's key. The model gateway belongs to no
+      environment, so its key need not be copied into a parameter of each one: the
+      instance role is given the read of exactly this parameter — it neither writes,
+      tags nor deletes it — and an administrator may point a model provider at it. The
+      parameter must be encrypted with the account's default key (alias/aws/ssm): the
+      role holds no kms:Decrypt. Empty (default): the console reads only its own
+      launchpad-<provider>-<EnvName>-api-key parameters. The name is not passed to the
+      host through UserData; scripts/deploy_cn.py writes it into the back end's settings.
+  ConsolePort:
+    Type: Number
+    Default: 8443
+    MinValue: 1024
+    MaxValue: 65535
+    Description: >
+      TCP port nginx serves the console on and the only inbound port the
+      security group opens (from AllowedCidr).
+      In the China partition inbound 80/443 to an EC2 public IP is blocked
+      unless the site has an ICP filing (备案) - a console on 443 is
+      unreachable, one on 8443 is reachable - so the default is a high port
+      and 80/443 are rejected by the template.
+  TlsMode:
+    Type: String
+    Default: selfsigned
+    AllowedValues:
+      - selfsigned
+      - none
+    Description: >
+      "selfsigned" (default): nginx generates a self-signed cert and listens on
+      ConsolePort (TLS); the browser must be told to trust it once.
+      "none": nginx listens on ConsolePort plain HTTP (AllowedCidr is assumed to be a
+      trusted private network). Note: the session cookie is always Secure in
+      production (routers/auth.py::cookie_secure() is `auth_cookie_secure OR
+      run_mode=="prod"`, and this template always sets run_mode=prod), so
+      sign-in over plain HTTP only works through an SSM port-forward to
+      localhost (a browser-trusted secure context even without TLS) — never
+      a direct http://<public-ip> visit, which silently drops the cookie.
+  ConsoleTlsSecretName:
+    Type: String
+    Default: ''
+    MaxLength: 96
+    AllowedPattern: '^$|^[A-Za-z0-9][A-Za-z0-9_+=.@-]*-entry/launchpad-tls$'
+    ConstraintDescription: >
+      must be empty or the name (not the ARN) of the identity stack's
+      "<prefix>-<env>-entry/launchpad-tls" secret
+    Description: >
+      Name of the Secrets Manager secret that holds the console's server
+      certificate, issued for the console's address by the certificate
+      authority of the identity provider's entry:
+      {"certificate": PEM, "privateKey": PEM}. The identity stack writes it
+      ("<prefix>-<env>-entry/launchpad-tls", output LaunchpadTlsSecretArn).
+      When set, nginx serves this certificate and the instance role may read
+      this one secret and nothing else in Secrets Manager; a user who imported
+      the entry's CA then trusts the console too, and unified sign-in does not
+      stop at a second certificate warning. Requires TlsMode=selfsigned.
+      Empty: the host generates its own self-signed certificate at first boot
+      (infra/ec2/tls-cert.sh), unrelated to that CA.
+  UnifiedSignInSecretName:
+    Type: String
+    Default: ''
+    MaxLength: 96
+    AllowedPattern: '^$|^[A-Za-z0-9][A-Za-z0-9_+=.@-]*-idp/login/launchpad-web$'
+    ConstraintDescription: >
+      must be empty or the name (not the ARN) of the identity stack's
+      "<prefix>-<env>-idp/login/launchpad-web" secret
+    Description: >
+      Name of the Secrets Manager secret with the console's unified sign-in
+      credentials, written by the identity stack's initializer when it creates
+      the "launchpad-web" login client:
+      {"clientId", "clientSecret", "issuer", "redirectUris", ...}
+      ("<prefix>-<env>-idp/login/launchpad-web"; the stack's
+      LoginClientSecretPrefix output plus "launchpad-web"). When set, the
+      backend signs users in at that identity provider (issuer, client id and
+      secret come from the document, the console's public address from its
+      registered redirect URI) and the instance role may read this one secret.
+      Requires EntryCaCertificateParameter and TlsMode=selfsigned. Empty: no
+      identity provider is configured and only the built-in administrator can
+      sign in.
+  EntryCaCertificateParameter:
+    Type: String
+    Default: ''
+    MaxLength: 128
+    AllowedPattern: '^$|^/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/entry/ca-certificate$'
+    ConstraintDescription: >
+      must be empty or the identity stack's
+      "/<prefix>/<env>/entry/ca-certificate" parameter name
+    Description: >
+      Name of the SSM parameter that holds the entry's CA certificate (public,
+      PEM), "/<prefix>/<env>/entry/ca-certificate". The backend trusts it for
+      its calls to the identity provider only (discovery, token exchange,
+      signing keys). Required with UnifiedSignInSecretName.
+  IdentityDirectoryFunctionName:
+    Type: String
+    Default: ''
+    MaxLength: 64
+    AllowedPattern: '^$|^[A-Za-z0-9][A-Za-z0-9_-]*-idp-directory$'
+    ConstraintDescription: >
+      must be empty or the name (not the ARN) of the identity stack's
+      "<prefix>-<env>-idp-directory" function
+    Description: >
+      Name of the identity stack's read-only function
+      ("<prefix>-<env>-idp-directory"). When set, the backend asks it ("get-user")
+      whether a person may still sign in at the identity provider — on every
+      logout notification and every 15 minutes — and disables the console
+      account and the /v1 API keys of someone disabled or deleted there; the
+      instance role may invoke this function and the one next to it in the same
+      stack, "<prefix>-<env>-idp-applications" (applications for an account:
+      list, approve, reject — nothing else), and no other. Requires
+      UnifiedSignInSecretName. Empty: disabling a person at the identity
+      provider does NOT stop their console account or keys.
+  CoaEntryOrigin:
+    Type: String
+    Default: ''
+    MaxLength: 128
+    AllowedPattern: '^$|^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$'
+    ConstraintDescription: >
+      must be empty or an https origin without a path: https://<address>:<port>
+    Description: >
+      Origin of COA's entry (https://<entry address>:<port>, the address the
+      identity provider's issuer is on). When set, the console serves its data
+      pages: nginx answers /runtime-config.json and forwards a fixed list of
+      paths (/api/coa/data/, /api/coa/agentcore/serve/, /api/coa/files/ for a
+      signed-in user, with the token the back end names; /questions/ and
+      /downloads/ for anybody) to this ONE origin, verifying its certificate
+      against the entry CA (EntryCaCertificateParameter). The browser holds no
+      token and never calls the entry itself. The entry
+      must admit this host's public address. Kept in the SSM parameter
+      /launchpad/<EnvName>/data-pages, which the host reads at first boot and
+      on every scripts/host-update.sh (a changed value needs no new instance).
+      Requires UnifiedSignInSecretName. Empty: no data pages.
+  DataPagesClientId:
+    Type: String
+    Default: coa-mcp-cli
+    MaxLength: 64
+    AllowedPattern: '^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$'
+    Description: >
+      Client id the MCP page shows to people who set up an MCP client of their
+      own: COA's public client for that, "coa-mcp-cli". The data pages sign in
+      nowhere with it (the console's back end holds their token). Only used
+      with CoaEntryOrigin.
+  EnvName:
+    Type: String
+    # NO Default: the stack must be created with an explicit name; the pattern refuses
+    # the empty one and rule EnvNameIsNamedAndNotFrozen says why. The pattern literal is
+    # identical to infra/stacks/naming.py::ENV_NAME_PATTERN and
+    # backend/app/core/config.py::Settings.env_name — the three layers validate
+    # the same regex so a bad value fails fast everywhere. Three characters
+    # because the OpenSearch domain name (28 max) is the binding limit.
+    AllowedPattern: "^[a-z][a-z0-9]{0,2}$"
+    ConstraintDescription: >
+      1-3 lowercase letters/digits, the first a letter — appended as "-<EnvName>" to every fixed
+      launchpad-* resource and stack name
+    Description: >
+      The environment's name — required, there is no default. An empty name is the
+      frozen default environment of this account+region (its resources carry no
+      suffix) and is refused, as is the reserved "kb". "v3"
+      names this template's ops role launchpad-cn-ops-<region>-v3 and is handed
+      to the host as LAUNCHPAD_ENV_NAME plus `-c env_name=v3` for `cdk deploy`, so
+      the CDK stacks are launchpad-base-v3 / launchpad-memory-v3 /
+      launchpad-memory-domain-v3 (every environment owns its OpenSearch domain)
+      and the backend looks up / creates launchpad-gw-v3, launchpad-agents-v3,
+      etc. The IAM role and bucket patterns below end in this name, so this
+      host writes its own environment's and no other's. The SSM parameter names
+      above are independent of EnvName (docs/cn/interfaces/deploy.md §3).
+
+  VpcId:
+    Type: String
+    # NO Default. Type String, not AWS::EC2::VPC::Id (and the same for the three
+    # parameters below), so the pattern and its message are the template's own.
+    AllowedPattern: "^vpc-[0-9a-f]{8,17}$"
+    ConstraintDescription: a VPC id (vpc-...)
+    Description: >
+      The VPC the host lives in. This stack creates no network - no VPC, subnet,
+      route table, route, gateway or endpoint - and changes or tags none: it
+      creates its two security groups in this VPC and places the instance and
+      the policy interceptor in the subnets named below. The VPC is the
+      environment's own (platform/network) or one the operator already has.
+  PublicSubnetId:
+    Type: String
+    AllowedPattern: "^subnet-[0-9a-f]{8,17}$"
+    ConstraintDescription: a subnet id (subnet-...)
+    Description: >
+      The subnet the instance is placed in: a public subnet of VpcId (its route
+      table sends 0.0.0.0/0 to an internet gateway). The instance asks for a
+      public address itself, so the subnet need not assign one. The host's data
+      volume must be in this subnet's availability zone: scripts/deploy_cn.py
+      reads the zone and creates the host state stack with it.
+  PrivateSubnetIds:
+    Type: String
+    # String, not a list type: the pattern is what says "exactly two".
+    AllowedPattern: "^subnet-[0-9a-f]{8,17},subnet-[0-9a-f]{8,17}$"
+    ConstraintDescription: exactly two subnet ids separated by one comma, without spaces
+    Description: >
+      Two private subnets of VpcId, in two availability zones, comma separated:
+      where the gateway policy interceptor function runs. From there it reaches
+      the policy engine on this host (7443-7444) inside the VPC, and S3 by
+      whatever route the subnets have to it. The host's role may attach a
+      function to these two subnets and to no other.
+  S3PrefixListId:
+    Type: String
+    AllowedPattern: "^pl-[0-9a-f]{8,17}$"
+    ConstraintDescription: a prefix list id (pl-...)
+    Description: >
+      The AWS-managed prefix list of S3 in this region (named
+      com.amazonaws.<region>.s3; `aws ec2 describe-prefix-lists`). The
+      interceptor's security group lets HTTPS out to this list and, beside the
+      policy engine's two ports, to nothing else.
+
+  HostEipAllocationId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^eipalloc-[0-9a-f]{8,17}$"
+    ConstraintDescription: the allocation id of an existing Elastic IP (eipalloc-...), or empty
+    Description: >
+      Allocation id of this host's own Elastic IP: the HostAllocationId output of
+      the addresses stack (platform/addresses), which exists before COA and before
+      this stack, so that COA's entry is told the host's address the first time it
+      is deployed. This stack associates the address with the instance and never
+      allocates or releases it: a new host on the same data (host_rebuild) keeps
+      the address. scripts/deploy_cn.py gives it from the config's host_address
+      and refuses to create a host stack without it. The address survives a
+      stop/start; the Instance resource is untouched by the association.
+      Empty ONLY on a host stack that owns its address: this stack's own
+      ElasticIp resource (below). Such a stack keeps updating in place with the
+      value left empty.
+  HostIpAddress:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$"
+    ConstraintDescription: an IPv4 address, or empty
+    Description: >
+      The address of that Elastic IP (the HostIpAddress output of the addresses
+      stack). CloudFormation cannot read it from the allocation id; it is only
+      used to compose this stack's PublicIp and ConsoleUrl outputs, and
+      scripts/deploy_cn.py checks that the two belong together before creating
+      the stack. Given exactly when HostEipAllocationId is.
+
+  PolicyPrincipalSigningKey:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: >
+      "true"
+      creates the principal-token signing key: an asymmetric KMS key (ECC_NIST_P256,
+      SIGN_VERIFY) plus the alias alias/launchpad-principal[-<EnvName>]. Only this host's
+      ops role may kms:Sign with it (the key policy names the role; the account root keeps
+      key administration but not Sign). The key is retained on stack delete and on
+      replacement. Set the PolicyPrincipalKeyArn output as policy_principal_kms_key_id in
+      config/launchpad.yaml. "false" (the default) creates nothing, so an update with the
+      defaults changes nothing. Enabling it is an UPDATE without replacement (pass
+      AmiId=<running AMI>, deploy.md section 3).
+
+  AmiId:
+    Type: String
+    # NO Default and no "latest image" lookup in this template. A dynamic reference
+    # ({{resolve:ssm:…}}) is re-resolved by CloudFormation on EVERY stack update, so a
+    # stack created from one marks its Instance for replacement the day Canonical
+    # publishes a newer image. The image is therefore always a literal,
+    # chosen once: scripts/deploy_cn.py looks the newest Ubuntu 24.04 arm64 image up when
+    # the host is first created, records it and passes it here. Type String, not
+    # AWS::EC2::Image::Id (Metadata above says why).
+    AllowedPattern: "^ami-[0-9a-f]{8,17}$"
+    ConstraintDescription: >
+      one AMI id — "ami-" followed by 8 to 17 lowercase hex digits — as printed by
+      `aws ec2 describe-instances`
+    Description: >
+      The image the instance runs: an Ubuntu Server 24.04 arm64 AMI id, required.
+      It is fixed for the life of the stack: an update that keeps the previous
+      value (scripts/host_stack_update.py always does) leaves the instance alone.
+      A different value REPLACES the instance — which fails at the data volume,
+      still attached to the old one, after disturbing the stack. Never change it
+      on a live stack: a host on a newer image is a new host stack created on the
+      same data volume (docs/cn/interfaces/deploy.md §12 "A new host on the same
+      data"), and scripts/host_stack_update.py refuses any change set that
+      replaces the Instance.
+
+Rules:
+  EnvNameIsNamedAndNotFrozen:
+    # The same refusals as scripts/env_guard.py: the account and region may also hold a
+    # frozen default environment, whose resources are the unsuffixed names.
+    Assertions:
+      - Assert: !Not [!Equals [!Ref EnvName, ""]]
+        AssertDescription: >
+          EnvName is required: an empty name is the frozen default environment.
+  EnvNameIsNotReserved:
+    # Every environment prefixes its OpenSearch indices
+    # `launchpad-<EnvName>-`; "kb" would collide with the default environment's
+    # `launchpad-kb-<id>` indices. Same reserved set as infra/stacks/naming.py and
+    # backend/app/core/naming.py (RESERVED_ENV_NAMES); a Rule because the three layers
+    # share the AllowedPattern literal, which cannot express a negative match.
+    Assertions:
+      - Assert: !Not [!Equals [!Ref EnvName, "kb"]]
+        AssertDescription: >
+          EnvName "kb" is reserved: its OpenSearch index prefix launchpad-kb- would
+          overlap the default environment's launchpad-kb-* indices.
+  ConsolePortIsNotAnIcpGatedPort:
+    Assertions:
+      - Assert: !Not [!Or [!Equals [!Ref ConsolePort, "80"], !Equals [!Ref ConsolePort, "443"]]]
+        AssertDescription: >
+          Ports 80 and 443 are not reachable on China-partition public IPs
+          without an ICP filing; choose a high port (default 8443).
+  UnifiedSignInNeedsTheEntryCa:
+    # the backend reaches the identity provider over https behind a private CA; without
+    # the CA every sign-in fails at the first call to it
+    RuleCondition: !Not [!Equals [!Ref UnifiedSignInSecretName, ""]]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref EntryCaCertificateParameter, ""]]
+        AssertDescription: >
+          UnifiedSignInSecretName needs EntryCaCertificateParameter (the entry's CA
+          certificate, /<prefix>/<env>/entry/ca-certificate).
+      - Assert: !Equals [!Ref TlsMode, selfsigned]
+        AssertDescription: >
+          Unified sign-in needs the console on https: the registered redirect URI is
+          an https address and the session cookie is Secure.
+  TheDataPagesNeedUnifiedSignIn:
+    # the pages take their token from the realm the console signs in at, and nginx checks
+    # the entry's certificate against the entry CA that sign-in brings to the host
+    RuleCondition: !Not [!Equals [!Ref CoaEntryOrigin, ""]]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref UnifiedSignInSecretName, ""]]
+        AssertDescription: >
+          CoaEntryOrigin needs UnifiedSignInSecretName (and with it
+          EntryCaCertificateParameter): the data pages use the same identity
+          provider and the same CA.
+  TheHostAddressIsGivenWhole:
+    # The host always has a fixed address (COA's entry is told it: requests of the data
+    # pages reach the entry from there, so that address may hold half of every per-address
+    # allowance and is the only one the console's tokens are accepted from). It is the one
+    # handed in, allocation id and address together ...
+    RuleCondition: !Not [!Equals [!Ref HostEipAllocationId, ""]]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref HostIpAddress, ""]]
+        AssertDescription: >
+          HostEipAllocationId needs HostIpAddress: the address of that allocation
+          (the addresses stack's HostIpAddress output).
+  AStackThatOwnsItsAddressIsGivenNone:
+    # ... or, on a host stack that owns its address, the stack's own: then neither is given.
+    RuleCondition: !Equals [!Ref HostEipAllocationId, ""]
+    Assertions:
+      - Assert: !Equals [!Ref HostIpAddress, ""]
+        AssertDescription: >
+          HostIpAddress without HostEipAllocationId: give both (the addresses
+          stack's HostAllocationId and HostIpAddress outputs).
+  TheIdentityDirectoryNeedsUnifiedSignIn:
+    RuleCondition: !Not [!Equals [!Ref IdentityDirectoryFunctionName, ""]]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref UnifiedSignInSecretName, ""]]
+        AssertDescription: >
+          IdentityDirectoryFunctionName needs UnifiedSignInSecretName: without the
+          sign-in there are no accounts to ask the identity provider about.
+  EntryCertificateNeedsTls:
+    RuleCondition: !Not [!Equals [!Ref ConsoleTlsSecretName, ""]]
+    Assertions:
+      - Assert: !Equals [!Ref TlsMode, selfsigned]
+        AssertDescription: >
+          ConsoleTlsSecretName names a certificate for nginx to serve; with
+          TlsMode=none nginx serves no certificate at all.
+
+Conditions:
+  UseTls: !Equals [!Ref TlsMode, selfsigned]
+  UseEntryCertificate: !Not [!Equals [!Ref ConsoleTlsSecretName, '']]
+  HasIdentityProviderCidr: !Not [!Equals [!Ref IdentityProviderCidr, ""]]
+  UseUnifiedSignIn: !Not [!Equals [!Ref UnifiedSignInSecretName, '']]
+  UseIdentityDirectory: !Not [!Equals [!Ref IdentityDirectoryFunctionName, '']]
+  UseDataPages: !Not [!Equals [!Ref CoaEntryOrigin, '']]
+  HasEnvName: !Not [!Equals [!Ref EnvName, ""]]
+  HasModelKeyParameter: !Not [!Equals [!Ref ModelKeyParameter, ""]]
+  # A host stack that owns its address: no address handed in, the stack has its own.
+  OwnsHostAddress: !Equals [!Ref HostEipAllocationId, ""]
+  HostAddressGiven: !Not [!Equals [!Ref HostEipAllocationId, ""]]
+  UsePolicyPrincipalKey: !Equals [!Ref PolicyPrincipalSigningKey, "true"]
+
+Resources:
+  ConsoleSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub
+        - "Launchpad console${EnvLabel} - inbound ConsolePort from AllowedCidr only."
+        - EnvLabel: !If [HasEnvName, !Sub " (${EnvName})", ""]
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: !Ref ConsolePort
+          ToPort: !Ref ConsolePort
+          CidrIp: !Ref AllowedCidr
+          Description: console (HTTP when TlsMode=none, HTTPS when selfsigned)
+      SecurityGroupEgress:
+        - IpProtocol: "-1"
+          CidrIp: 0.0.0.0/0
+          Description: package mirrors, AWS API, the model gateway
+      VpcId: !Ref VpcId
+
+  # The identity provider's back-channel logout call (IdentityProviderCidr).
+  IdentityProviderIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: HasIdentityProviderCidr
+    # W1035: cfn-lint resolves CidrIp with the parameter's empty default; this resource
+    # exists only when the parameter is set.
+    Metadata:
+      cfn-lint:
+        config:
+          ignore_checks: [W1035]
+    Properties:
+      GroupId: !Ref ConsoleSecurityGroup
+      IpProtocol: tcp
+      FromPort: !Ref ConsolePort
+      ToPort: !Ref ConsolePort
+      CidrIp: !Ref IdentityProviderCidr
+      Description: identity provider back-channel logout (its NAT egress address)
+
+  # The gateway policy interceptor function (backend/app/services/policy_interceptor.py)
+  # runs in PrivateSubnetIds behind this group. It needs two things and the group lets out
+  # exactly those: the policy engine on this host (the two rules below) and S3, for the
+  # gateway's policy bundle and keys.
+  #
+  # The subnets are not this stack's and usually have a route to the Internet (a NAT
+  # gateway), so the route table limits nothing here: the group does. HTTPS leaves to the
+  # S3 prefix list only, never to 0.0.0.0/0. WHICH objects the function may read is not
+  # decided in the network at all - no endpoint policy of this stack stands in the way -
+  # but by the function role's own policy, which the back end writes: s3:GetObject on
+  # policy/gateway/* of this environment's artifacts bucket (policy_interceptor.role_policy),
+  # under the permissions boundary.
+  PolicyInterceptorSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub
+        - "Launchpad policy interceptor${EnvLabel} - engine on the hub host + S3 only."
+        - EnvLabel: !If [HasEnvName, !Sub " (${EnvName})", ""]
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          DestinationPrefixListId: !Ref S3PrefixListId
+          Description: S3 only (its prefix list) - the gateway policy bundle and keys
+      VpcId: !Ref VpcId
+      Tags:
+        - Key: Name
+          Value: !Sub
+            - "launchpad-cn-policy-interceptor${EnvSuffix}"
+            - EnvSuffix: !If [HasEnvName, !Sub "-${EnvName}", ""]
+
+  PolicyInterceptorToEngineEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: !Ref PolicyInterceptorSecurityGroup
+      IpProtocol: tcp
+      FromPort: 7443
+      ToPort: 7444
+      DestinationSecurityGroupId: !Ref ConsoleSecurityGroup
+      Description: policy engine shards 0 / 1 on the hub host
+
+  PolicyEngineFromInterceptorIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref ConsoleSecurityGroup
+      IpProtocol: tcp
+      FromPort: 7443
+      ToPort: 7444
+      SourceSecurityGroupId: !Ref PolicyInterceptorSecurityGroup
+      Description: policy engine shards 0 / 1, from the interceptor Lambda only
+
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      # `-<EnvName>` is appended at the END, after the region. The name begins
+      # with `launchpad-` like the roles this role makes — which is why the Iam*
+      # statements below name those roles by kind and deny this one by name.
+      RoleName: !Sub
+        - "launchpad-cn-ops-${AWS::Region}${EnvSuffix}"
+        - EnvSuffix: !If [HasEnvName, !Sub "-${EnvName}", ""]
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com  # cn-lint: allow — EC2 principal, unchanged in aws-cn
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        # The SSM agent's policy, and no other managed policy. No parameter attaches
+        # an administrator's: a host that is an administrator makes every statement
+        # below meaningless (infra/tests/test_ec2_template.py pins the list).
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+        # this stack's own two (below): the roles the host makes, the code it runs
+        - !Ref HostRoleMakesRoles
+        - !Ref HostRoleRunsCode
+      Policies:
+        # Scoped to what `make bootstrap` (`cdk deploy` + the AgentCore stages) needs
+        # to provision the launchpad-base substrate from the host itself. The account's
+        # CDK bootstrap stack is NOT this host's to create or change — it is shared by
+        # everything that deploys with CDK here — so nothing below grants a write on
+        # its roles, its repository or its version parameter (infra/ec2/cdk-cli.sh;
+        # infra/tests/test_ec2_template.py pins that). (This is a
+        # deployment identity, not a runtime identity — it provisions IAM roles,
+        # S3 buckets, an ECR repo and a CodeBuild project, so it necessarily holds
+        # the IAM/S3/ECR/CodeBuild control-plane actions those
+        # services gate behind; it never gets an administrator's policy, and every
+        # resource-level ARN is scoped to the launchpad-* naming convention this
+        # repo's bootstrap uses throughout).
+        #
+        # Making roles and running code under them is what this product does, and
+        # unrestricted it is every permission of the account. So: a role is made, and
+        # written, only under the environment's permissions boundary (the host state
+        # stack's launchpad-role-boundary-<EnvName>); only the kinds of role the back
+        # end makes, by name; passed to three services; no managed policy; no stack
+        # write; no bucket but this environment's. infra/tests/test_host_role_escalation.py
+        # evaluates each of those; docs/cn/interfaces/deploy.md §14 says what is left.
+        - PolicyName: launchpad-bootstrap
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: StackOutputsRead
+                # Reads only: scripts/bootstrap.py and the back end read the outputs of
+                # this environment's CDK stacks, infra/ec2/data-volume.sh this stack's own
+                # parameters. The host changes no stack with its own credentials — `cdk
+                # deploy` works through the bootstrap's deploy role (CdkAssumeBootstrapRoles).
+                # Nothing wider, on purpose: a stack that already has a service role (every
+                # CDK-deployed stack has the bootstrap's execution role) is changed UNDER
+                # that role by whoever may update it, with no PassRole check, so
+                # cloudformation:UpdateStack on "*" is that role's permissions.
+                Effect: Allow
+                Action: cloudformation:DescribeStacks
+                Resource: "*"
+              - Sid: BootSignal
+                # The one stack write: this stack's creation waits for the first boot to
+                # report (the Instance's CreationPolicy; infra/ec2/bootstrap-host.sh).
+                Effect: Allow
+                Action: cloudformation:SignalResource
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AWS::StackName}/*"
+              - Sid: BucketNames
+                # the workspace bootstrap's access probe (list_buckets): names, no content
+                Effect: Allow
+                Action: s3:ListAllMyBuckets
+                Resource: "*"
+              - Sid: ArtifactBuckets
+                # This environment's artifacts buckets — the hub's (made by the CDK stack)
+                # and one per workspace region (made, configured and filled by the
+                # workspace bootstrap): agent sources, skill bundles, memory snapshots,
+                # evaluation artefacts, the policy bundle and the policy engine's package.
+                # No other bucket with these credentials: not another environment's, not
+                # the bucket the operator uploads this very template to before a stack
+                # update, not the CDK bootstrap's asset bucket. (That last one the host
+                # still WRITES through the bootstrap's file-publishing role, which it may
+                # assume — CdkAssumeBootstrapRoles below says what that means.)
+                Effect: Allow
+                Action: s3:*
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:s3:::launchpad-artifacts-${AWS::AccountId}-*-${EnvName}"
+                  - !Sub "arn:${AWS::Partition}:s3:::launchpad-artifacts-${AWS::AccountId}-*-${EnvName}/*"
+              - Sid: CodeBundles
+                # Where the host's code comes from: the git bundles the operator puts
+                # into the environment's artifact bucket (CodeBucket). Read, of that
+                # one prefix: the first boot's and every scripts/host-update.sh --bundle.
+                Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:s3:::${CodeBucket}/bundles/*"
+              - Sid: CdkAssumeBootstrapRoles
+                # CDK v2's modern bootstrap has `cdk deploy` assume the bootstrap's deploy
+                # and publishing roles, so that CloudFormation executes under
+                # cdk-<qualifier>-cfn-exec-role-... and not under this role (first boot and
+                # `host-update.sh --with-cdk`; docs/cn/interfaces/deploy.md §0). The four
+                # roles of the pinned qualifier (infra/ec2/cdk-cli.sh), in this region, by
+                # name — not role/cdk-*.
+                #
+                # What this still is: the deploy role may create, update and delete ANY
+                # stack of the account (one that has a service role is changed under that
+                # role) and hand any template to the bootstrap's execution role, which a
+                # default `cdk bootstrap` makes an administrator; the file-publishing role
+                # writes the asset bucket every CDK deployment of the account reads.
+                # Whoever controls this host can therefore do whatever that execution role
+                # can. A narrower execution policy (`cdk bootstrap
+                # --cloudformation-execution-policies`) is not enough — the deploy role's
+                # statements stay on "*"; what ends it is a bootstrap of the environment's
+                # own (infra/ec2/launchpad-cdk-bootstrap.yaml, not used yet;
+                # docs/cn/interfaces/deploy.md §14.3). This template cannot.
+                Effect: Allow
+                Action: sts:AssumeRole
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-hnb659fds-deploy-role-${AWS::AccountId}-${AWS::Region}"
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-hnb659fds-file-publishing-role-${AWS::AccountId}-${AWS::Region}"
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-hnb659fds-image-publishing-role-${AWS::AccountId}-${AWS::Region}"
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-hnb659fds-lookup-role-${AWS::AccountId}-${AWS::Region}"
+              - Sid: MemoryAdminAssume
+                # The environment's OpenSearch domain (CDK stack
+                # launchpad-memory-domain-<EnvName>) has the stack-owned role
+                # launchpad-memory-admin-<region>-<EnvName> as its FGAC master, which
+                # this host's backend assumes for every OpenSearch call (bootstrap of
+                # its own indices + FGAC role, console reads/writes). That one role, by
+                # name: the domain is in this stack's region and is this environment's.
+                # Not launchpad-memory-admin-* — the role trusts the whole account, so a
+                # wildcard here would let this host become ANOTHER environment's OpenSearch
+                # administrator.
+                Effect: Allow
+                Action: sts:AssumeRole
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-memory-admin-${AWS::Region}-${EnvName}"
+              - Sid: AgentCoreControlPlane
+                Effect: Allow
+                Action:
+                  # The IAM action namespace is `bedrock-agentcore` for both data-
+                  # and control-plane calls; `bedrock-agentcore-control` is only
+                  # the botocore *client* name (see backend/app/services/
+                  # agentcore/client.py) and is not a valid IAM action prefix.
+                  - bedrock-agentcore:*
+                Resource: "*"
+              - Sid: IdentityCredentialProviderSecrets
+                # AgentCore Identity stores every API-key /
+                # OAuth2 credential provider as a Secrets Manager secret in the
+                # caller's account under the reserved
+                # `bedrock-agentcore-identity!` prefix, and
+                # CreateApiKeyCredentialProvider is authorised against the
+                # CALLER for secretsmanager:CreateSecret on that secret. Without
+                # this the `model-credential` bootstrap stage fails with exactly
+                # that AccessDenied.
+                Effect: Allow
+                Action:
+                  - secretsmanager:CreateSecret
+                  - secretsmanager:PutSecretValue
+                  - secretsmanager:UpdateSecret
+                  - secretsmanager:DescribeSecret
+                  - secretsmanager:DeleteSecret
+                  - secretsmanager:TagResource
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:bedrock-agentcore-identity!*"
+              - Sid: ObservabilityForBootstrap
+                # Enabling CloudWatch Transaction Search
+                # (UpdateTraceSegmentDestination -> CloudWatchLogs) is
+                # authorised against the caller for application-signals:
+                # StartDiscovery as well, and may create the Application
+                # Signals service-linked role; the API itself is available in
+                # cn-northwest-1.
+                Effect: Allow
+                Action:
+                  - logs:*
+                  - xray:GetTraceSegmentDestination
+                  - xray:UpdateTraceSegmentDestination
+                  - xray:GetIndexingRules
+                  - xray:UpdateIndexingRule
+                  - application-signals:StartDiscovery
+                Resource: "*"
+              - Sid: ApplicationSignalsServiceLinkedRole
+                Effect: Allow
+                Action: iam:CreateServiceLinkedRole
+                Resource:
+                  # service-linked-role paths use the partition-invariant
+                  # service principal name
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-service-role/application-signals.cloudwatch.amazonaws.com/*"  # cn-lint: allow
+              - Sid: ApplicationSignalsCloudTrailChannel
+                # The same UpdateTraceSegmentDestination
+                # call then needs cloudtrail:CreateServiceLinkedChannel —
+                # Application Signals discovery provisions a CloudTrail
+                # service-linked channel in the caller's account.
+                Effect: Allow
+                Action:
+                  - cloudtrail:CreateServiceLinkedChannel
+                  - cloudtrail:GetChannel
+                  - cloudtrail:ListChannels
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:cloudtrail:${AWS::Region}:${AWS::AccountId}:channel/aws-service-channel/*"
+              - Sid: ReadLaunchpadSecretParameters
+                Effect: Allow
+                Action: ssm:GetParameter
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${ConsolePasswordParameter}"
+                  # Every model-provider key the registry may name —
+                  # the hub reads `launchpad-<provider>-<EnvName>-api-key` itself and hands
+                  # it to AgentCore Identity (docs/cn/interfaces/model-registry.md
+                  # §8); the explicit parameter above stays for the boot path.
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/launchpad-*-${EnvName}-api-key"
+                  # ...and the operator's own parameter with the model gateway's key, when
+                  # the stack names one: that parameter, read only (it is in none of the
+                  # write statements below).
+                  - !If
+                    - HasModelKeyParameter
+                    - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${ModelKeyParameter}"
+                    - !Ref "AWS::NoValue"
+              - Sid: SsmWriteLaunchpadSecretParameters
+                # A model-provider API key typed in the console is
+                # written to its SSM SecureString BY THE CONSOLE HOST (PutParameter
+                # Overwrite=True; tagged launchpad:managed) and deleted with the provider —
+                # the same `launchpad-*-<EnvName>-api-key` family the read statement above grants,
+                # never the two boot-path parameters (they do not match the pattern). The
+                # default `alias/aws/ssm` key encrypts SecureStrings without a KMS grant, as
+                # the read statement already relies on (docs/cn/interfaces/model-registry.md
+                # §8.1, deploy.md §8.9).
+                Effect: Allow
+                Action:
+                  - ssm:PutParameter
+                  - ssm:DeleteParameter
+                  - ssm:AddTagsToResource
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/launchpad-*-${EnvName}-api-key"
+              - Sid: SsmReadCdkBootstrapVersion
+                # The CDK bootstrap stack publishes its version as
+                # `/cdk-bootstrap/<qualifier>/version`. The host READS it — the
+                # first-boot / `host-update.sh --with-cdk` check in
+                # infra/ec2/cdk-cli.sh, and the CDK CLI's own version check when it
+                # cannot use the lookup role. Read only: a host never bootstraps or
+                # upgrades the shared stack, so it may not write, tag or delete the
+                # marker either.
+                Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                  - ssm:GetParameters
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/cdk-bootstrap/*"
+              - Sid: SsmReadsNoOtherParameter
+                # AmazonSSMManagedInstanceCore grants ssm:GetParameter(s) on EVERY parameter
+                # of the account, and a SecureString under the default key decrypts without a
+                # KMS grant: another environment's built-in administrator password and
+                # model keys are such parameters. This denies every parameter read
+                # except the ones this host is given by name in the statements above and in
+                # the optional policies below — a list that has to follow them
+                # (infra/tests/test_host_role_escalation.py compares the two). The
+                # launchpad-*-<env>-api-key family is allowed in every region: a workspace in
+                # the other region keeps its provider keys there.
+                Effect: Deny
+                Action: ssm:GetParameter*
+                NotResource:
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${ConsolePasswordParameter}"
+                  - !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/launchpad-*-${EnvName}-api-key"
+                  - !If
+                    - HasModelKeyParameter
+                    - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${ModelKeyParameter}"
+                    - !Ref "AWS::NoValue"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/cdk-bootstrap/*"
+                  - !If
+                    - UseUnifiedSignIn
+                    - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${EntryCaCertificateParameter}"
+                    - !Ref "AWS::NoValue"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/launchpad/${EnvName}/data-pages"
+              - Sid: DataVolumeRead
+                # infra/ec2/data-volume.sh reads the data volume's tags at first boot: the
+                # launchpad:formatted record below is what tells a new volume from one whose
+                # filesystem is damaged. Describe calls take no resource-level permission.
+                Effect: Allow
+                Action: ec2:DescribeVolumes
+                Resource: "*"
+              - Sid: DataVolumeFormattedRecord
+                # ...and writes that record once, right after formatting: this ONE volume,
+                # this ONE tag key. The host cannot retag another volume, nor change its own
+                # volume's launchpad:env / launchpad:state tags.
+                Effect: Allow
+                Action: ec2:CreateTags
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:volume/${DataVolumeId}"
+                Condition:
+                  ForAllValues:StringEquals:
+                    aws:TagKeys:
+                      - launchpad:formatted
+              - Sid: MemoryQueueSend
+                # This host is itself the SQS producer: it sends
+                # `knowledge_selfhosted.start_sync` (KB ingest) and
+                # `memory_selfhosted.create_turn_event` messages to the extraction queue
+                # of the memory stack (`launchpad-memory-extract-<region>-<env>`). The
+                # one action is sqs:SendMessage, on this environment's queues of that
+                # name family in this region. The pattern also matches the queue's
+                # dead-letter queue (`launchpad-memory-extract-dlq-<region>-<env>`): the
+                # host could put a message there, which nothing consumes — it cannot
+                # read, delete or redrive either queue (the consumer's receive / delete
+                # are on the memory-extractor function's own role, not here).
+                Effect: Allow
+                Action: sqs:SendMessage
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:launchpad-memory-extract-*-${EnvName}"
+
+  # The role's permissions are in three documents, because one role's inline policies may
+  # hold 10,240 characters in all (white space not counted; the limit cannot be raised) and
+  # the statements below, written for one environment and under a permissions boundary, are
+  # longer than that together with the optional policies further down. The two parts that
+  # are about what the host MAKES — roles, and code that runs under them — are customer
+  # managed policies (6,144 characters each, counted apart from the inline ones), attached
+  # through the role's ManagedPolicyArns so that they are there before the instance is.
+  # Their names are generated: a host stack created again on the same data
+  # (host_rebuild) makes its own. The host can rewrite neither (IamBoundaryIsNotTheHosts).
+  # infra/tests/test_host_role_escalation.py counts all three, with every optional policy
+  # on and names of full length, and keeps a quarter of each limit free.
+  HostRoleMakesRoles:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: !Sub "Launchpad host (${EnvName}) - the roles it makes, under the permissions boundary"
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: IamReadLaunchpadRoles
+            # Reads: a role, its tags, its policies. Role adoption (GetRole carries
+            # Tags; ListRoleTags is the fallback), the listing before a role
+            # is deleted, and scripts/bootstrap.py reading THIS role's own
+            # grants before `cdk deploy`.
+            Effect: Allow
+            Action:
+              - iam:GetRole
+              - iam:GetRolePolicy
+              - iam:ListRolePolicies
+              - iam:ListAttachedRolePolicies
+              - iam:ListRoleTags
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-*"
+          - Sid: IamCreateBoundedRoles
+            # The roles the back end makes with these credentials, by name and for this
+            # environment: an Agent's execution role (launchpad-agent-<name>-<id8>-<env>),
+            # a workspace's execution / gateway / build roles, the policy interceptor's
+            # Lambda role and the code evaluators' Lambda roles. A role is created only
+            # WITH the environment's permissions boundary (the host state stack's
+            # launchpad-role-boundary-<env>); without it, or with another policy, the
+            # call is denied. The trust policy of such a role is not constrained by IAM
+            # (it may even name this role), which is why the boundary and not the name
+            # is what limits it.
+            Effect: Allow
+            Action: iam:CreateRole
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-agent-*-${EnvName}"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-gateway-role-*-${EnvName}"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-codebuild-role-*-${EnvName}"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-policy-interceptor-${EnvName}"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-evalfn-*"
+            Condition:
+              StringEquals:
+                iam:PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/launchpad-role-boundary-${EnvName}"
+          - Sid: IamWriteBoundedRolePolicies
+            # Inline policies, on the same names, and only on a role that carries the
+            # boundary: a role without it (this role itself, the memory administrator,
+            # another environment's, anything made by hand) cannot be given a policy.
+            # The hub's own execution and gateway roles are made by the CDK stack with
+            # the same boundary, so the interceptor's invoke grant still lands on them.
+            # No managed policy is ever attached: iam:AttachRolePolicy is not granted.
+            # Deleting is under the same condition (iam:PermissionsBoundary is a key of
+            # iam:DeleteRole too): a role of one of these names that somebody made
+            # WITHOUT the boundary is not this host's to delete either.
+            Effect: Allow
+            Action:
+              - iam:PutRolePolicy
+              - iam:DeleteRolePolicy
+              - iam:DeleteRole
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-agent-*-${EnvName}"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-gateway-role-*-${EnvName}"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-codebuild-role-*-${EnvName}"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-policy-interceptor-${EnvName}"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-evalfn-*"
+            Condition:
+              StringEquals:
+                iam:PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/launchpad-role-boundary-${EnvName}"
+          - Sid: IamTagHostMadeRoles
+            # CreateRole with tags needs TagRole, and a workspace's role adopted from a
+            # retired workspace is re-stamped. iam:TagRole and iam:PassRole are the two
+            # actions here for which IAM offers no boundary condition: for them the names
+            # are the limit. (A tag the host puts on a role therefore proves nothing —
+            # which is why the two trust-refresh statements below ask for the boundary
+            # as well as for their tag.)
+            Effect: Allow
+            Action: iam:TagRole
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-agent-*-${EnvName}"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-gateway-role-*-${EnvName}"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-codebuild-role-*-${EnvName}"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-policy-interceptor-${EnvName}"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-evalfn-*"
+          - Sid: IamPassHostMadeRoles
+            # Handing one of those roles to the service that runs under it: AgentCore
+            # (a runtime, a gateway), Lambda (the interceptor, a code evaluator),
+            # CodeBuild (a workspace's build project) — and to nothing else. Both
+            # spellings of each principal: which one a China-partition service reports
+            # was not measured.
+            Effect: Allow
+            Action: iam:PassRole
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-agent-*-${EnvName}"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-gateway-role-*-${EnvName}"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-codebuild-role-*-${EnvName}"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-policy-interceptor-${EnvName}"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-evalfn-*"
+            Condition:
+              StringEquals:
+                iam:PassedToService:
+                  - bedrock-agentcore.amazonaws.com  # cn-lint: allow — service principal
+                  - bedrock-agentcore.amazonaws.com.cn
+                  - lambda.amazonaws.com  # cn-lint: allow — service principal
+                  - lambda.amazonaws.com.cn
+                  - codebuild.amazonaws.com  # cn-lint: allow — service principal
+                  - codebuild.amazonaws.com.cn
+          - Sid: IamAdoptAgentRoles
+            # A deploy resumed after a backend restart adopts
+            # the agent's existing execution role (agent_iam.ensure_role) and
+            # refreshes its trust policy when — and only when — the stored document
+            # differs. That write is confined to the per-agent roles
+            # (launchpad-agent-<name>-<id8>[-env]). agent_iam.ensure_role
+            # tags every role it creates with launchpad:agent-id in the CreateRole call
+            # itself, so the Condition lets IAM enforce what the name pattern alone
+            # could not — the hub's CDK-made launchpad-agent-execution-role-<region>
+            # (tagged launchpad:managed only) and any other untagged launchpad-agent-*
+            # role are never rewritten through this path.
+            Effect: Allow
+            Action: iam:UpdateAssumeRolePolicy
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-agent-*-${EnvName}"
+            Condition:
+              StringLike:
+                iam:ResourceTag/launchpad:agent-id: "*"
+              # ... and only a role that carries the boundary: the tag is one this host
+              # can put on any role of these names itself, the boundary is not. A role
+              # without it, re-trusted to this host, would be its whole permissions.
+              StringEquals:
+                iam:PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/launchpad-role-boundary-${EnvName}"
+          - Sid: IamAdoptWorkspaceRoles
+            # The roles the WORKSPACE bootstrap makes and re-adopts on a resumed run
+            # with the same trust refresh (workspace_iam.ensure_role, regional_role_name):
+            # the regional execution role,
+            # the gateway role launchpad-gateway-role-<region>[-env] and
+            # the CodeBuild role launchpad-codebuild-role-<region>[-env]: without it
+            # they are denied the moment their trust document changes between two runs.
+            # workspace_iam.ensure_role tags every role it creates with
+            # launchpad:workspace in the CreateRole call (before any trust write) and
+            # refuses to adopt an untagged twin (ForeignResourceError); the Condition
+            # makes IAM enforce the same rule, so the hub's CDK-made twins of these
+            # names (launchpad-gateway-role-<region>, launchpad-agent-execution-role-
+            # <region> — tagged launchpad:managed only) are denied here even if a
+            # code path ever reached the write. The ops / memory-admin / CDK roles
+            # stay out of this host's reach.
+            Effect: Allow
+            Action: iam:UpdateAssumeRolePolicy
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-agent-execution-role-*-${EnvName}"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-gateway-role-*-${EnvName}"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-codebuild-role-*-${EnvName}"
+            Condition:
+              StringLike:
+                iam:ResourceTag/launchpad:workspace: "*"
+              # ... and only a role that carries the boundary: the tag is one this host
+              # can put on any role of these names itself, the boundary is not. A role
+              # without it, re-trusted to this host, would be its whole permissions.
+              StringEquals:
+                iam:PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/launchpad-role-boundary-${EnvName}"
+          - Sid: IamBoundaryStaysOn
+            # Explicit denials, so that no later Allow (a widened pattern, a managed
+            # policy) undoes the three statements above: the boundary of a role is
+            # never changed or removed from this host, ...
+            Effect: Deny
+            Action:
+              - iam:PutRolePermissionsBoundary
+              - iam:DeleteRolePermissionsBoundary
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/*"
+          - Sid: IamBoundaryIsNotTheHosts
+            # ... the boundary policy itself is never rewritten or deleted, ...
+            Effect: Deny
+            Action:
+              - iam:CreatePolicyVersion
+              - iam:DeletePolicyVersion
+              - iam:SetDefaultPolicyVersion
+              - iam:DeletePolicy
+            Resource:
+              # every customer managed policy of the account: the boundary, and the
+              # two managed policies this very role is made of
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/*"
+          - Sid: IamOwnRoleIsNotTheHosts
+            # ... and this role does not change itself. Its name begins with
+            # launchpad- like everything else here; that is not enough to write it.
+            Effect: Deny
+            Action:
+              - iam:PutRolePolicy
+              - iam:DeleteRolePolicy
+              - iam:AttachRolePolicy
+              - iam:DetachRolePolicy
+              - iam:UpdateAssumeRolePolicy
+              - iam:UpdateRole
+              - iam:TagRole
+              - iam:UntagRole
+              - iam:DeleteRole
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/launchpad-cn-ops-${AWS::Region}-${EnvName}"
+
+  HostRoleRunsCode:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: !Sub "Launchpad host (${EnvName}) - the functions, images and builds it runs"
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: LambdaForCodeEvaluators
+            # With eval_code_evaluators_enabled the evaluation-assets
+            # materializer (backend/app/evaluation/plan/assets.py) creates, reads,
+            # publishes and cleans up the reviewed code-evaluator Lambdas, tagged at
+            # create (TagResource), and the hub invokes their published versions itself
+            # (SCORE NOW / in-process executor). Confined to the one name prefix
+            # agent_iam.CODE_EVALUATOR_FUNCTION_PREFIX (launchpad-evalfn-; the pattern
+            # also covers the function:<name>:<version> qualifiers). Their log groups are
+            # LogsForCodeEvaluators below; their execution roles (role/launchpad-evalfn-*:
+            # CreateRole / TagRole / PutRolePolicy / PassRole / DeleteRole …) are the
+            # Iam* statements above — made with the permissions boundary, passed to
+            # Lambda only.
+            # backend/tests/test_code_evaluator_enablement.py checks every call of the
+            # materializer against these three statements alone.
+            Effect: Allow
+            Action:
+              - lambda:CreateFunction
+              - lambda:GetFunction
+              - lambda:GetFunctionConfiguration
+              - lambda:PublishVersion
+              - lambda:TagResource
+              - lambda:DeleteFunction
+              - lambda:InvokeFunction
+            Resource:
+              # any region of the account: a workspace may live outside the hub region
+              # (the function sits in the workspace region); the name prefix narrows it
+              - !Sub "arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:launchpad-evalfn-*"
+          - Sid: LogsForCodeEvaluators
+            # The code-evaluator Lambdas' own log groups, created up front with
+            # bounded retention and tags, read back and deleted on cleanup — named
+            # /aws/lambda/<function> with the same launchpad-evalfn- prefix. Explicit, so the
+            # chain does not depend on ObservabilityForBootstrap's logs:* staying as broad.
+            Effect: Allow
+            Action:
+              - logs:CreateLogGroup
+              - logs:PutRetentionPolicy
+              - logs:TagResource
+              - logs:TagLogGroup
+              - logs:DescribeLogGroups
+              - logs:DeleteLogGroup
+            Resource:
+              - !Sub "arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/aws/lambda/launchpad-evalfn-*"
+          - Sid: LambdaForPolicyInterceptor
+            # The policy-interceptor bootstrap stage
+            # (backend/app/services/policy_interceptor.py) creates and updates the
+            # gateway interceptor Lambda in this region only. Its role
+            # (role/launchpad-policy-interceptor-<env>) is one of the Iam* statements'
+            # names; the gateway role's invoke grant is a PutRolePolicy there too. Attaching it to
+            # the gateway is UpdateGateway (AgentCoreControlPlane), run only by
+            # backend/scripts/attach_policy_interceptor.py, which an operator starts.
+            Effect: Allow
+            Action:
+              - lambda:CreateFunction
+              - lambda:GetFunction
+              - lambda:GetFunctionConfiguration
+              - lambda:UpdateFunctionCode
+              - lambda:UpdateFunctionConfiguration
+              - lambda:TagResource
+            Resource:
+              # this environment's function, by name: updating a function's code asks
+              # for no role and no condition, so a prefix here would be every environment's
+              # interceptor — the code that decides its gateway's tool calls
+              - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:launchpad-policy-interceptor-${EnvName}"
+              - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:launchpad-policy-interceptor-${EnvName}:*"
+          - Sid: Ec2DescribeForPolicyInterceptorVpc
+            # CreateFunction / UpdateFunctionConfiguration with a VpcConfig check the
+            # caller can describe the subnets / security group / VPC (the Lambda VPC
+            # guide's caller list); these take no resource-level permission
+            Effect: Allow
+            Action:
+              - ec2:DescribeSecurityGroups
+              - ec2:DescribeSubnets
+              - ec2:DescribeVpcs
+              - ec2:GetSecurityGroupsForVpc
+            Resource: "*"
+          - Sid: LambdaEvaluatorsNotInAVpc
+            # Where a function is attached to the network is the host's to choose in
+            # CreateFunction / UpdateFunctionConfiguration (VpcConfig) — any subnet, any
+            # security group of the account, another product's included. Three denials
+            # pin it. A code evaluator is never in a VPC, ...
+            Effect: Deny
+            Action:
+              - lambda:CreateFunction
+              - lambda:UpdateFunctionConfiguration
+            Resource:
+              - !Sub "arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:launchpad-evalfn-*"
+            Condition:
+              "Null":
+                lambda:VpcIds: "false"
+          - Sid: LambdaOnlyInTheInterceptorSubnets
+            # ... and the interceptor is in the two private subnets this stack was given
+            # for it (PrivateSubnetIds), behind the security group this stack made for it,
+            # and nowhere else (a request without a VpcConfig carries neither key and is
+            # not denied here; the back end always sends one).
+            Effect: Deny
+            Action:
+              - lambda:CreateFunction
+              - lambda:UpdateFunctionConfiguration
+            Resource: "*"
+            Condition:
+              ForAnyValue:StringNotEquals:
+                lambda:SubnetIds: !Split [",", !Ref PrivateSubnetIds]
+          - Sid: LambdaOnlyBehindTheInterceptorSecurityGroup
+            Effect: Deny
+            Action:
+              - lambda:CreateFunction
+              - lambda:UpdateFunctionConfiguration
+            Resource: "*"
+            Condition:
+              ForAnyValue:StringNotEquals:
+                lambda:SecurityGroupIds:
+                  - !Ref PolicyInterceptorSecurityGroup
+          - Sid: EcrAuthToken
+            # Not resource-scopable: GetAuthorizationToken only ever accepts
+            # Resource "*" (it authenticates docker against the whole
+            # registry endpoint, not a single repository).
+            Effect: Allow
+            Action: ecr:GetAuthorizationToken
+            Resource: "*"
+          - Sid: EcrForLaunchpadRepos
+            Effect: Allow
+            Action: ecr:*
+            Resource:
+              # this environment's repositories (launchpad-agents-<env>): not another
+              # environment's images
+              - !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/launchpad-*-${EnvName}"
+          - Sid: CodeBuildForLaunchpadProjects
+            Effect: Allow
+            Action: codebuild:*
+            Resource:
+              # this environment's projects (launchpad-agent-builder-<env>): a build
+              # started with its own commands runs under the PROJECT's role
+              - !Sub "arn:${AWS::Partition}:codebuild:${AWS::Region}:${AWS::AccountId}:project/launchpad-*-${EnvName}"
+
+  # The console's certificate from the shared entry CA (ConsoleTlsSecretName): the
+  # instance role may read this ONE secret and nothing else in Secrets Manager. A
+  # secret's ARN ends in "-" plus six random characters, which is what follows the
+  # name here; the name's last segment is fixed by the parameter's AllowedPattern, so
+  # no other secret can match. Its own resource rather than a statement of the role's
+  # inline policy because it only exists when the parameter is set. The boot script
+  # reads the secret long after this is attached, and retries (bootstrap-host.sh).
+  ConsoleTlsCertificateRead:
+    Type: AWS::IAM::Policy
+    Condition: UseEntryCertificate
+    Properties:
+      PolicyName: launchpad-console-tls-certificate
+      Roles:
+        - !Ref InstanceRole
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ReadConsoleTlsCertificate
+            Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource:
+              - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${ConsoleTlsSecretName}-??????"
+
+  # Unified sign-in (UnifiedSignInSecretName): the instance role may read the
+  # console's login-client credentials — this ONE secret, the same "-??????" ARN
+  # suffix as above — and the entry's public CA certificate parameter.
+  UnifiedSignInRead:
+    Type: AWS::IAM::Policy
+    Condition: UseUnifiedSignIn
+    Properties:
+      PolicyName: launchpad-unified-sign-in
+      Roles:
+        - !Ref InstanceRole
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ReadLoginClientCredentials
+            Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource:
+              - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${UnifiedSignInSecretName}-??????"
+          - Sid: ReadEntryCaCertificate
+            Effect: Allow
+            Action: ssm:GetParameter
+            Resource:
+              - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${EntryCaCertificateParameter}"
+
+  # The identity provider's directory (IdentityDirectoryFunctionName): the instance role
+  # may invoke this ONE function, which is how the backend learns that a person was
+  # disabled or deleted at the provider. It is the identity stack's read-only function:
+  # it answers get-user and refuses the write actions (add-user, disable-user, ...),
+  # which stay with the administration function the host may not invoke.
+  IdentityDirectoryInvoke:
+    Type: AWS::IAM::Policy
+    Condition: UseIdentityDirectory
+    Properties:
+      PolicyName: launchpad-identity-directory
+      Roles:
+        - !Ref InstanceRole
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AskTheIdentityDirectory
+            Effect: Allow
+            Action: lambda:InvokeFunction
+            Resource:
+              - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${IdentityDirectoryFunctionName}"
+
+  # Applications for an account: the instance role may also invoke the function that
+  # stands next to the read-only one in the identity stack, "<prefix>-<env>-idp-applications"
+  # (the same name with its last word replaced; the backend derives it the same way, so a
+  # running host needs no new setting). That function lists, approves and rejects accounts
+  # that may NOT sign in yet — somebody's application for an account — and refuses every
+  # other action: it cannot change an account that exists, create one or set a password.
+  # The administration function ("...-idp-init") stays out of the host's reach.
+  IdentityApplicationsInvoke:
+    Type: AWS::IAM::Policy
+    Condition: UseIdentityDirectory
+    Properties:
+      PolicyName: launchpad-identity-applications
+      Roles:
+        - !Ref InstanceRole
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DecideAccountApplications
+            Effect: Allow
+            Action: lambda:InvokeFunction
+            Resource:
+              - !Sub
+                - "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${Stem}-idp-applications"
+                - Stem: !Select [0, !Split ["-idp-directory", !Ref IdentityDirectoryFunctionName]]
+
+  # The data pages (CoaEntryOrigin): the two settings the host needs, in one parameter it
+  # reads itself (infra/ec2/data-pages.sh) — not through UserData, which has no room and
+  # would not reach a running host. Neither value is a secret.
+  DataPagesSettings:
+    Type: AWS::SSM::Parameter
+    Condition: UseDataPages
+    Properties:
+      Name: !Sub "/launchpad/${EnvName}/data-pages"
+      Type: String
+      Description: Origin of COA's entry and the client id of the console's data pages
+      Value: !Sub '{"entryOrigin": "${CoaEntryOrigin}", "clientId": "${DataPagesClientId}"}'
+
+  DataPagesSettingsRead:
+    Type: AWS::IAM::Policy
+    Condition: UseDataPages
+    Properties:
+      PolicyName: launchpad-data-pages
+      Roles:
+        - !Ref InstanceRole
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ReadDataPagesSettings
+            Effect: Allow
+            Action: ssm:GetParameter
+            Resource:
+              - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/launchpad/${EnvName}/data-pages"
+
+  PolicyPrincipalKey:
+    Type: AWS::KMS::Key
+    Condition: UsePolicyPrincipalKey
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: Launchpad per-user policy principal-token signing key (ES256)
+      KeySpec: ECC_NIST_P256
+      KeyUsage: SIGN_VERIFY
+      PendingWindowInDays: 30
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          # key administration for the account, listed action by action: no kms:Sign, no
+          # kms:CreateGrant, no wildcards - no IAM policy (AdministratorAccess included)
+          # can mint a principal token or hand out a grant. An administrator CAN still
+          # rewrite this policy (kms:PutKeyPolicy stays, or the key would be unmanageable),
+          # so a new signer is possible but audit-visible in CloudTrail, never silent.
+          - Sid: AccountAdministersTheKey
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action:
+              - kms:DescribeKey
+              - kms:GetKeyPolicy
+              - kms:PutKeyPolicy
+              - kms:ListKeyPolicies
+              - kms:GetKeyRotationStatus
+              - kms:GetPublicKey
+              - kms:ListResourceTags
+              - kms:ListGrants
+              - kms:RevokeGrant
+              - kms:EnableKey
+              - kms:DisableKey
+              - kms:UpdateKeyDescription
+              - kms:TagResource
+              - kms:UntagResource
+              - kms:CreateAlias
+              - kms:UpdateAlias
+              - kms:DeleteAlias
+              - kms:ScheduleKeyDeletion
+              - kms:CancelKeyDeletion
+            Resource: "*"
+          - Sid: HubSignsPrincipalTokens
+            Effect: Allow
+            Principal:
+              AWS: !GetAtt InstanceRole.Arn
+            Action:
+              - kms:Sign
+              - kms:GetPublicKey
+              - kms:DescribeKey
+            Resource: "*"
+      Tags:
+        - Key: launchpad:purpose
+          Value: policy-principal-token
+
+  PolicyPrincipalKeyAlias:
+    Type: AWS::KMS::Alias
+    Condition: UsePolicyPrincipalKey
+    Properties:
+      AliasName: !Sub
+        - "alias/launchpad-principal${EnvSuffix}"
+        - EnvSuffix: !If [HasEnvName, !Sub "-${EnvName}", ""]
+      TargetKeyId: !Ref PolicyPrincipalKey
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref InstanceRole
+
+  HostAddressAssociation:
+    # The host's fixed address, handed in from the addresses stack. The
+    # Instance's own NIC keeps AssociatePublicIpAddress=true: the first boot needs egress
+    # before this association exists (the Instance is complete only when the boot has
+    # signalled), and the association then supersedes the auto-assigned address. A separate
+    # association resource (not EIP.InstanceId), so that it never touches the Instance.
+    Type: AWS::EC2::EIPAssociation
+    Condition: HostAddressGiven
+    Properties:
+      AllocationId: !Ref HostEipAllocationId
+      InstanceId: !Ref Instance
+
+  # ---- A host stack that owns its address: the stack allocates it itself ----
+  # Only for a host stack that owns its address (HostEipAllocationId empty); new
+  # stacks are never created this way (scripts/deploy_cn.py refuses). The two resources
+  # are what such a stack already has, unchanged, so that it keeps updating in place
+  # without its address moving. DELETE the two resources, the OwnsHostAddress condition,
+  # the ElasticIpAllocationId output, the empty defaults of the two parameters and the
+  # rule AStackThatOwnsItsAddressIsGivenNone once no environment is left whose host
+  # stack owns its address — after its host was rebuilt or moved onto an address of the
+  # addresses stack (docs/cn/interfaces/deploy.md §8.2 "Elastic IP").
+  ElasticIp:
+    Type: AWS::EC2::EIP
+    Condition: OwnsHostAddress
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Name
+          Value: !Sub
+            - "launchpad-cn-ops${EnvSuffix}"
+            - EnvSuffix: !If [HasEnvName, !Sub "-${EnvName}", ""]
+
+  ElasticIpAssociation:
+    Type: AWS::EC2::EIPAssociation
+    Condition: OwnsHostAddress
+    Properties:
+      AllocationId: !GetAtt ElasticIp.AllocationId
+      InstanceId: !Ref Instance
+
+  Instance:
+    Type: AWS::EC2::Instance
+    CreationPolicy:
+      ResourceSignal:
+        Count: 1
+        # A cold environment (EnvName set, nothing
+        # pre-provisioned) needs ~5 min launchpad-base + ~16 min
+        # launchpad-memory-domain (OpenSearch domain) + clone/installs/
+        # bootstrap/frontend build ≈ 35-40 min; PT30M would only fit an
+        # environment whose stacks already exist.
+        Timeout: PT60M
+    Properties:
+      IamInstanceProfile: !Ref InstanceProfile
+      # A literal, never a dynamic reference — see the AmiId parameter.
+      # infra/tests/test_ec2_template.py asserts the template has no dynamic reference.
+      ImageId: !Ref AmiId
+      InstanceType: !Ref InstanceType
+      MetadataOptions:
+        HttpEndpoint: enabled
+        HttpPutResponseHopLimit: 1
+        HttpTokens: required
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs:
+            DeleteOnTermination: true
+            Encrypted: true
+            VolumeSize: !Ref RootVolumeSize
+            VolumeType: gp3
+      # The data volume (DataVolumeId, a resource of the host state stack): attached
+      # here, never created or deleted here. An attachment made this way is not
+      # "delete on termination", so the volume survives this instance. The first
+      # boot waits for the device, and stops (signalling FAILURE) when it does not
+      # appear: infra/ec2/data-volume.sh, called from bootstrap-host.sh before
+      # anything is written. A replacement instance cannot attach a volume its
+      # predecessor still holds, so an in-place replacement fails instead of
+      # booting on an empty disk (and must not be attempted anyway - AmiId).
+      Volumes:
+        - Device: /dev/sdf
+          VolumeId: !Ref DataVolumeId
+      NetworkInterfaces:
+        # In the public subnet it is given (PublicSubnetId), with a public address of
+        # its own: the first boot needs the Internet (apt/npm/pip mirrors, S3, SSM,
+        # cfn-signal) before the host's fixed address is associated, and COA's entry
+        # knows the host by a public address. Inbound exposure is still fully gated by
+        # ConsoleSecurityGroup's AllowedCidr-only ingress; a public IP
+        # on its own grants no reachability without a matching SG rule.
+        - AssociatePublicIpAddress: true
+          DeleteOnTermination: true
+          DeviceIndex: "0"
+          GroupSet:
+            - !Ref ConsoleSecurityGroup
+          SubnetId: !Ref PublicSubnetId
+      Tags:
+        - Key: Name
+          Value: !Sub
+            - "launchpad-cn-ops${EnvSuffix}"
+            - EnvSuffix: !If [HasEnvName, !Sub "-${EnvName}", ""]
+      # EC2 caps instance user data at 16384 bytes, and a whole first boot
+      # written inline is longer, so UserData is a STUB: install the
+      # AWS CLI, write /etc/launchpad/bootstrap.env, take the code and `exec`
+      # infra/ec2/bootstrap-host.sh from the fresh checkout — the body of the first
+      # boot lives there (no size limit, shellcheck-gated).
+      # bootstrap.env (root:root 0600) carries every parameter/pseudo parameter the
+      # body needs as one LAUNCHPAD_BOOT_*=value line each and NO secrets: only the
+      # SSM parameter *names*; the body reads the values with the instance role.
+      # infra/tests/test_ec2_template.py renders this block with worst-case
+      # parameter values and asserts the size margin, that the stub writes exactly
+      # the keys the body declares, and shellchecks the rendered stub.
+      # Boot-order invariants: region exported before the first `aws ` call;
+      # awscli from PipIndexUrl via pip, never the global installer
+      # endpoint; checkout written as ubuntu. The EXIT trap
+      # signals FAILURE for any stub failure — including the explicit `exit 1`
+      # paths — so a broken checkout fails the stack at once instead of waiting out
+      # PT60M. No `set -x` anywhere.
+      # The code is one object: the git bundle of GitCommit in CodeBucket, copied
+      # with the instance role and compared with the checksum beside it. The host
+      # has no git remote and no key for one, and reaches no git server.
+      # The repository is launchpad-coa-cn and Launchpad is its launchpad/
+      # subdirectory. The checkout lives in /home/ubuntu/launchpad-coa-cn and holds
+      # ONLY launchpad/ — minus launchpad/docs and launchpad/tests (Playwright e2e),
+      # which a host never reads — and the one file of the repository root the backend
+      # reads, VERSION (the product version, app/core/version.py: without it the
+      # backend does not start); nothing of coa/ or the repository root's own directories is
+      # materialised. /home/ubuntu/launchpad is a symlink to that
+      # subdirectory, so it is the Launchpad root for the body, the systemd unit, the
+      # nginx site and every operator script. The host is pinned to the commit
+      # (detached HEAD); scripts/host-update.sh --ref moves it.
+      UserData:
+        Fn::Base64:
+          Fn::Sub:
+            - |
+              #!/bin/bash
+              set -Eeuo pipefail
+              exec > >(tee /var/log/launchpad-bootstrap.log | logger -t launchpad-bootstrap -s 2>/dev/console) 2>&1
+              export LAUNCHPAD_BOOTSTRAP_LOG_ATTACHED=1
+              export DEBIAN_FRONTEND=noninteractive
+              export AWS_DEFAULT_REGION="${AWS::Region}"
+              export AWS_REGION="${AWS::Region}"
+              apt-get update
+              apt-get install -y ca-certificates curl git python3 python3-pip
+              python3 -m pip install --break-system-packages --no-cache-dir \
+                --index-url "${PipIndexUrl}" awscli
+              command -v aws >/dev/null || { echo "aws cli missing" >&2; exit 1; }
+              IMDS_TOKEN="$(curl --fail --silent --show-error --retry 10 \
+                --request PUT --header 'X-aws-ec2-metadata-token-ttl-seconds: 21600' \
+                http://169.254.169.254/latest/api/token)"
+              INSTANCE_ID="$(curl --fail --silent --show-error --retry 10 \
+                --header "X-aws-ec2-metadata-token: $IMDS_TOKEN" \
+                http://169.254.169.254/latest/meta-data/instance-id)"
+              signal_stack() {
+                aws cloudformation signal-resource --stack-name "${AWS::StackName}" \
+                  --logical-resource-id Instance --unique-id "$INSTANCE_ID" \
+                  --status "$1" --region "${AWS::Region}"
+              }
+              on_exit() { rc=$?; [ "$rc" -eq 0 ] || signal_stack FAILURE || true; }
+              trap on_exit EXIT
+              install -d -m 0700 -o root -g root /etc/launchpad
+              umask 077
+              {
+                printf 'LAUNCHPAD_BOOT_REGION=%q\n' "${AWS::Region}"
+                printf 'LAUNCHPAD_BOOT_STACK_NAME=%q\n' "${AWS::StackName}"
+                printf 'LAUNCHPAD_BOOT_SIGNAL_RESOURCE=Instance\n'
+                printf 'LAUNCHPAD_BOOT_ENV_NAME=%q\n' "${EnvName}"
+                printf 'LAUNCHPAD_BOOT_TLS=%q\n' "${UseTlsCookieFlag}"
+                printf 'LAUNCHPAD_BOOT_CONSOLE_TLS_SECRET=%q\n' "${ConsoleTlsSecretName}"
+                printf 'LAUNCHPAD_BOOT_UNIFIED_SIGNIN_SECRET=%q\n' "${UnifiedSignInSecretName}"
+                printf 'LAUNCHPAD_BOOT_ENTRY_CA_PARAMETER=%q\n' "${EntryCaCertificateParameter}"
+                printf 'LAUNCHPAD_BOOT_IDP_DIRECTORY_FUNCTION=%q\n' "${IdentityDirectoryFunctionName}"
+                printf 'LAUNCHPAD_BOOT_CONSOLE_PORT=%q\n' "${ConsolePort}"
+                printf 'LAUNCHPAD_BOOT_PIP_INDEX_URL=%q\n' "${PipIndexUrl}"
+                printf 'LAUNCHPAD_BOOT_PIP_EXTRA_INDEX_URL=%q\n' "${PipExtraIndexUrl}"
+                printf 'LAUNCHPAD_BOOT_CODEBUILD_PIP_INDEX_URL=%q\n' "${CodeBuildPipIndexUrl}"
+                printf 'LAUNCHPAD_BOOT_CODEBUILD_PIP_FALLBACK_INDEX_URL=%q\n' "${CodeBuildPipFallbackIndexUrl}"
+                printf 'LAUNCHPAD_BOOT_NPM_REGISTRY=%q\n' "${NpmRegistry}"
+                printf 'LAUNCHPAD_BOOT_CONSOLE_PASSWORD_PARAMETER=%q\n' "${ConsolePasswordParameter}"
+              } > /etc/launchpad/bootstrap.env
+              chmod 0600 /etc/launchpad/bootstrap.env
+              umask 022
+              REPO=/home/ubuntu/launchpad-coa-cn
+              COMMIT="${GitCommit}"
+              SOURCE="s3://${CodeBucket}/bundles/$COMMIT.bundle"
+              WORK="$(mktemp -d)"
+              chmod 0755 "$WORK"
+              BUNDLE="$WORK/$COMMIT.bundle"
+              aws s3 cp --only-show-errors "$SOURCE" "$BUNDLE" \
+                || { echo "could not copy $SOURCE: send the bundle first (platform/buildhost/buildhost.py send-bundle)" >&2; exit 1; }
+              aws s3 cp --only-show-errors "$SOURCE.sha256" "$BUNDLE.sha256"
+              EXPECTED="$(awk 'NR == 1 {print $1}' "$BUNDLE.sha256")"
+              ACTUAL="$(sha256sum "$BUNDLE" | cut -d' ' -f1)"
+              [ -n "$EXPECTED" ] && [ "$ACTUAL" = "$EXPECTED" ] \
+                || { echo "the bundle has SHA-256 $ACTUAL, the checksum sent with it says $EXPECTED" >&2; exit 1; }
+              as_ubuntu() { runuser -u ubuntu -- "$@"; }
+              repo_git() { as_ubuntu git -C "$REPO" "$@"; }
+              rm -rf "$REPO"
+              install -d -m 0755 -o ubuntu -g ubuntu "$REPO"
+              repo_git init -q -b main
+              repo_git sparse-checkout set --no-cone '/VERSION' '/launchpad/*' '!/launchpad/docs' '!/launchpad/tests'
+              repo_git fetch -q "$BUNDLE" "$COMMIT"
+              repo_git -c advice.detachedHead=false checkout -q --detach "$COMMIT"
+              [ "$(repo_git rev-parse HEAD)" = "$COMMIT" ] || { echo "the checkout is not at $COMMIT" >&2; exit 1; }
+              rm -rf "$WORK"
+              as_ubuntu ln -sfn "$REPO/launchpad" /home/ubuntu/launchpad
+              BODY=/home/ubuntu/launchpad/infra/ec2/bootstrap-host.sh
+              [ -r "$BODY" ] || { echo "$BODY missing: $COMMIT has no launchpad/ host bootstrap" >&2; exit 1; }
+              exec bash "$BODY"
+            - UseTlsCookieFlag: !If [UseTls, "true", "false"]
+
+Outputs:
+  PrivateIp:
+    Description: Instance private IP (for access from inside the VPC/VPN).
+    Value: !GetAtt Instance.PrivateIp
+  PublicIp:
+    Description: >
+      The host's own public IPv4: the Elastic IP handed in (HostIpAddress), fixed
+      across stop/start and across a rebuild of the host — on a stack
+      that owns its address, the stack's own Elastic IP. It is what COA's entry is
+      told as SCL_LAUNCHPAD_HOST_ADDRESS. The instance has a public IP for
+      outbound internet access (it is in a public subnet); inbound is still gated
+      entirely by ConsoleSecurityGroup's AllowedCidr-only ingress.
+    Value: !If [OwnsHostAddress, !Ref ElasticIp, !Ref HostIpAddress]
+  ElasticIpAllocationId:
+    Condition: OwnsHostAddress
+    Description: >
+      Only on a stack that owns its address: allocation id of the Elastic IP it owns
+      (released with the stack).
+    Value: !GetAtt ElasticIp.AllocationId
+  ConsoleUrl:
+    Description: Console URL — reachable only from AllowedCidr.
+    Value: !If
+      - UseTls
+      - !Sub
+        - "https://${Host}:${ConsolePort}"
+        - Host: !If [OwnsHostAddress, !Ref ElasticIp, !Ref HostIpAddress]
+      - !Sub
+        - "http://${Host}:${ConsolePort}"
+        - Host: !If [OwnsHostAddress, !Ref ElasticIp, !Ref HostIpAddress]
+  InstanceId:
+    Value: !Ref Instance
+  SessionManagerCommand:
+    Description: Shell access with no inbound port at all.
+    Value: !Sub "aws ssm start-session --target ${Instance} --region ${AWS::Region}"
+  BootstrapLog:
+    Value: sudo tail -n 200 /var/log/launchpad-bootstrap.log
+  EnvName:
+    Description: >
+      The EnvName suffix this environment was created with. scripts/teardown.py
+      takes it twice (`--env` and LAUNCHPAD_ENV_NAME) and finds this environment's
+      launchpad-*-<EnvName> resources.
+    Value: !Ref EnvName
+  OpsRoleName:
+    Description: This host's IAM ops role (the memory stack's OpenSearch FGAC master).
+    Value: !Ref InstanceRole
+  DataVolumeId:
+    Description: >
+      The data volume this host keeps its ledger on (a resource of the host state
+      stack; it stays when this stack is deleted).
+    Value: !Ref DataVolumeId
+  PolicySubnetIds:
+    Description: >
+      The policy interceptor Lambda's two private subnets (comma separated): the
+      PrivateSubnetIds this stack was given. With the next output it is what the
+      back end's settings policy_interceptor_subnet_ids and
+      policy_interceptor_security_group_id are written from.
+    Value: !Ref PrivateSubnetIds
+  PolicyInterceptorSecurityGroupId:
+    Description: The policy interceptor Lambda's security group.
+    Value: !Ref PolicyInterceptorSecurityGroup
+  PolicyPrincipalKeyArn:
+    Condition: UsePolicyPrincipalKey
+    Description: >
+      The principal-token signing key - set as policy_principal_kms_key_id in
+      config/launchpad.yaml.
+    Value: !GetAtt PolicyPrincipalKey.Arn

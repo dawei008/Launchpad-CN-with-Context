@@ -1,0 +1,351 @@
+{
+ "Changes": [
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "AfterContext": "{\"Properties\":{\"GroupDescription\":\"probe console group - a changed description\",\"VpcId\":\"vpc-00000000000000001\",\"SecurityGroupEgress\":[{\"CidrIp\":\"0.0.0.0/0\",\"Description\":\"out\",\"IpProtocol\":\"-1\"}]}}",
+    "BeforeContext": "{\"Properties\":{\"GroupDescription\":\"probe console group - no inbound rule\",\"VpcId\":\"vpc-00000000000000001\",\"SecurityGroupEgress\":[{\"CidrIp\":\"0.0.0.0/0\",\"Description\":\"out\",\"IpProtocol\":\"-1\"}]}}",
+    "Details": [
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Static",
+      "Target": {
+       "AfterValue": "probe console group - a changed description",
+       "Attribute": "Properties",
+       "AttributeChangeType": "Modify",
+       "BeforeValue": "probe console group - no inbound rule",
+       "Name": "GroupDescription",
+       "Path": "/Properties/GroupDescription",
+       "RequiresRecreation": "Always"
+      }
+     }
+    ],
+    "LogicalResourceId": "ConsoleSecurityGroup",
+    "PhysicalResourceId": "sg-00000000000000001",
+    "PolicyAction": "ReplaceAndDelete",
+    "Replacement": "True",
+    "ResourceType": "AWS::EC2::SecurityGroup",
+    "Scope": [
+     "Properties"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "AfterContext": "{\"Properties\":{\"InstanceId\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"AllocationId\":\"eipalloc-00000000000000001\"}}",
+    "BeforeContext": "{\"Properties\":{\"InstanceId\":\"i-00000000000000002\",\"AllocationId\":\"eipalloc-00000000000000001\"}}",
+    "Details": [
+     {
+      "CausingEntity": "Instance",
+      "ChangeSource": "ResourceReference",
+      "Evaluation": "Static",
+      "Target": {
+       "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+       "Attribute": "Properties",
+       "AttributeChangeType": "Modify",
+       "BeforeValue": "i-00000000000000002",
+       "Name": "InstanceId",
+       "Path": "/Properties/InstanceId",
+       "RequiresRecreation": "Always"
+      }
+     },
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Dynamic",
+      "Target": {
+       "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+       "Attribute": "Properties",
+       "AttributeChangeType": "Modify",
+       "BeforeValue": "i-00000000000000002",
+       "Name": "InstanceId",
+       "Path": "/Properties/InstanceId",
+       "RequiresRecreation": "Always"
+      }
+     }
+    ],
+    "LogicalResourceId": "ElasticIpAssociation",
+    "PhysicalResourceId": "eipassoc-00000000000000001",
+    "PolicyAction": "ReplaceAndDelete",
+    "Replacement": "True",
+    "ResourceType": "AWS::EC2::EIPAssociation",
+    "Scope": [
+     "Properties"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "AfterContext": "{\"Properties\":{\"InstanceId\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"AllocationId\":\"eipalloc-00000000000000002\"}}",
+    "BeforeContext": "{\"Properties\":{\"InstanceId\":\"i-00000000000000001\",\"AllocationId\":\"eipalloc-00000000000000002\"}}",
+    "Details": [
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Dynamic",
+      "Target": {
+       "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+       "Attribute": "Properties",
+       "AttributeChangeType": "Modify",
+       "BeforeValue": "i-00000000000000001",
+       "Name": "InstanceId",
+       "Path": "/Properties/InstanceId",
+       "RequiresRecreation": "Always"
+      }
+     },
+     {
+      "CausingEntity": "InstanceGiven",
+      "ChangeSource": "ResourceReference",
+      "Evaluation": "Static",
+      "Target": {
+       "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+       "Attribute": "Properties",
+       "AttributeChangeType": "Modify",
+       "BeforeValue": "i-00000000000000001",
+       "Name": "InstanceId",
+       "Path": "/Properties/InstanceId",
+       "RequiresRecreation": "Always"
+      }
+     }
+    ],
+    "LogicalResourceId": "HostAddressAssociation",
+    "PhysicalResourceId": "eipassoc-00000000000000002",
+    "PolicyAction": "ReplaceAndDelete",
+    "Replacement": "True",
+    "ResourceType": "AWS::EC2::EIPAssociation",
+    "Scope": [
+     "Properties"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "AfterContext": "{\"Properties\":{\"ImageId\":\"ami-00000000000000001\",\"MetadataOptions\":{\"HttpTokens\":\"required\"},\"InstanceType\":\"t4g.nano\",\"Tags\":[{\"Value\":\"launchpad-cn-ec2-t1-host-host-given\",\"Key\":\"Name\"}],\"NetworkInterfaces\":[{\"DeviceIndex\":\"0\",\"GroupSet\":[\"{{changeSet:KNOWN_AFTER_APPLY}}\"],\"SubnetId\":\"subnet-00000000000000002\",\"AssociatePublicIpAddress\":\"true\",\"DeleteOnTermination\":\"true\"}]}}",
+    "BeforeContext": "{\"Properties\":{\"ImageId\":\"ami-00000000000000001\",\"MetadataOptions\":{\"HttpTokens\":\"required\"},\"InstanceType\":\"t4g.nano\",\"Tags\":[{\"Value\":\"launchpad-cn-ec2-t1-host-host-given\",\"Key\":\"Name\"}],\"NetworkInterfaces\":[{\"DeviceIndex\":\"0\",\"GroupSet\":[\"sg-00000000000000001\"],\"SubnetId\":\"subnet-00000000000000002\",\"AssociatePublicIpAddress\":\"true\",\"DeleteOnTermination\":\"true\"}]}}",
+    "Details": [
+     {
+      "CausingEntity": "ConsoleSecurityGroup",
+      "ChangeSource": "ResourceReference",
+      "Evaluation": "Static",
+      "Target": {
+       "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+       "Attribute": "Properties",
+       "AttributeChangeType": "Modify",
+       "BeforeValue": "sg-00000000000000001",
+       "Name": "NetworkInterfaces",
+       "Path": "/Properties/NetworkInterfaces/0/GroupSet/0",
+       "RequiresRecreation": "Always"
+      }
+     },
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Dynamic",
+      "Target": {
+       "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+       "Attribute": "Properties",
+       "AttributeChangeType": "Modify",
+       "BeforeValue": "sg-00000000000000001",
+       "Name": "NetworkInterfaces",
+       "Path": "/Properties/NetworkInterfaces/0/GroupSet/0",
+       "RequiresRecreation": "Always"
+      }
+     }
+    ],
+    "LogicalResourceId": "InstanceGiven",
+    "PhysicalResourceId": "i-00000000000000001",
+    "PolicyAction": "ReplaceAndDelete",
+    "Replacement": "True",
+    "ResourceType": "AWS::EC2::Instance",
+    "Scope": [
+     "Properties"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "AfterContext": "{\"Properties\":{\"ImageId\":\"ami-00000000000000001\",\"MetadataOptions\":{\"HttpTokens\":\"required\"},\"InstanceType\":\"t4g.nano\",\"Tags\":[{\"Value\":\"launchpad-cn-ec2-t1-host-host\",\"Key\":\"Name\"}],\"NetworkInterfaces\":[{\"DeviceIndex\":\"0\",\"GroupSet\":[\"{{changeSet:KNOWN_AFTER_APPLY}}\"],\"SubnetId\":\"subnet-00000000000000002\",\"AssociatePublicIpAddress\":\"true\",\"DeleteOnTermination\":\"true\"}]}}",
+    "BeforeContext": "{\"Properties\":{\"ImageId\":\"ami-00000000000000001\",\"MetadataOptions\":{\"HttpTokens\":\"required\"},\"InstanceType\":\"t4g.nano\",\"Tags\":[{\"Value\":\"launchpad-cn-ec2-t1-host-host\",\"Key\":\"Name\"}],\"NetworkInterfaces\":[{\"DeviceIndex\":\"0\",\"GroupSet\":[\"sg-00000000000000001\"],\"SubnetId\":\"subnet-00000000000000002\",\"AssociatePublicIpAddress\":\"true\",\"DeleteOnTermination\":\"true\"}]}}",
+    "Details": [
+     {
+      "CausingEntity": "ConsoleSecurityGroup",
+      "ChangeSource": "ResourceReference",
+      "Evaluation": "Static",
+      "Target": {
+       "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+       "Attribute": "Properties",
+       "AttributeChangeType": "Modify",
+       "BeforeValue": "sg-00000000000000001",
+       "Name": "NetworkInterfaces",
+       "Path": "/Properties/NetworkInterfaces/0/GroupSet/0",
+       "RequiresRecreation": "Always"
+      }
+     },
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Dynamic",
+      "Target": {
+       "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+       "Attribute": "Properties",
+       "AttributeChangeType": "Modify",
+       "BeforeValue": "sg-00000000000000001",
+       "Name": "NetworkInterfaces",
+       "Path": "/Properties/NetworkInterfaces/0/GroupSet/0",
+       "RequiresRecreation": "Always"
+      }
+     }
+    ],
+    "LogicalResourceId": "Instance",
+    "PhysicalResourceId": "i-00000000000000002",
+    "PolicyAction": "ReplaceAndDelete",
+    "Replacement": "True",
+    "ResourceType": "AWS::EC2::Instance",
+    "Scope": [
+     "Properties"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "AfterContext": "{\"Properties\":{\"IpProtocol\":\"tcp\",\"FromPort\":\"7443\",\"Description\":\"engine\",\"SourceSecurityGroupId\":\"sg-00000000000000002\",\"ToPort\":\"7444\",\"GroupId\":\"{{changeSet:KNOWN_AFTER_APPLY}}\"}}",
+    "BeforeContext": "{\"Properties\":{\"IpProtocol\":\"tcp\",\"FromPort\":\"7443\",\"Description\":\"engine\",\"SourceSecurityGroupId\":\"sg-00000000000000002\",\"ToPort\":\"7444\",\"GroupId\":\"sg-00000000000000001\"}}",
+    "Details": [
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Dynamic",
+      "Target": {
+       "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+       "Attribute": "Properties",
+       "AttributeChangeType": "Modify",
+       "BeforeValue": "sg-00000000000000001",
+       "Name": "GroupId",
+       "Path": "/Properties/GroupId",
+       "RequiresRecreation": "Always"
+      }
+     },
+     {
+      "CausingEntity": "ConsoleSecurityGroup",
+      "ChangeSource": "ResourceReference",
+      "Evaluation": "Static",
+      "Target": {
+       "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+       "Attribute": "Properties",
+       "AttributeChangeType": "Modify",
+       "BeforeValue": "sg-00000000000000001",
+       "Name": "GroupId",
+       "Path": "/Properties/GroupId",
+       "RequiresRecreation": "Always"
+      }
+     }
+    ],
+    "LogicalResourceId": "PolicyEngineFromInterceptorIngress",
+    "PhysicalResourceId": "sgr-00000000000000001",
+    "PolicyAction": "ReplaceAndDelete",
+    "Replacement": "True",
+    "ResourceType": "AWS::EC2::SecurityGroupIngress",
+    "Scope": [
+     "Properties"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "AfterContext": "{\"Properties\":{\"IpProtocol\":\"tcp\",\"DestinationSecurityGroupId\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"FromPort\":\"7443\",\"Description\":\"engine\",\"ToPort\":\"7444\",\"GroupId\":\"sg-00000000000000002\"}}",
+    "BeforeContext": "{\"Properties\":{\"IpProtocol\":\"tcp\",\"DestinationSecurityGroupId\":\"sg-00000000000000001\",\"FromPort\":\"7443\",\"Description\":\"engine\",\"ToPort\":\"7444\",\"GroupId\":\"sg-00000000000000002\"}}",
+    "Details": [
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Dynamic",
+      "Target": {
+       "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+       "Attribute": "Properties",
+       "AttributeChangeType": "Modify",
+       "BeforeValue": "sg-00000000000000001",
+       "Name": "DestinationSecurityGroupId",
+       "Path": "/Properties/DestinationSecurityGroupId",
+       "RequiresRecreation": "Always"
+      }
+     },
+     {
+      "CausingEntity": "ConsoleSecurityGroup",
+      "ChangeSource": "ResourceReference",
+      "Evaluation": "Static",
+      "Target": {
+       "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+       "Attribute": "Properties",
+       "AttributeChangeType": "Modify",
+       "BeforeValue": "sg-00000000000000001",
+       "Name": "DestinationSecurityGroupId",
+       "Path": "/Properties/DestinationSecurityGroupId",
+       "RequiresRecreation": "Always"
+      }
+     }
+    ],
+    "LogicalResourceId": "PolicyInterceptorToEngineEgress",
+    "PhysicalResourceId": "sgr-00000000000000002",
+    "PolicyAction": "ReplaceAndDelete",
+    "Replacement": "True",
+    "ResourceType": "AWS::EC2::SecurityGroupEgress",
+    "Scope": [
+     "Properties"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "AfterContext": "{\"Properties\":{\"Description\":\"probe interface\",\"SubnetId\":\"subnet-00000000000000003\",\"GroupSet\":[\"{{changeSet:KNOWN_AFTER_APPLY}}\"]}}",
+    "BeforeContext": "{\"Properties\":{\"Description\":\"probe interface\",\"SubnetId\":\"subnet-00000000000000003\",\"GroupSet\":[\"sg-00000000000000001\"]}}",
+    "Details": [
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Dynamic",
+      "Target": {
+       "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+       "Attribute": "Properties",
+       "AttributeChangeType": "Modify",
+       "BeforeValue": "sg-00000000000000001",
+       "Name": "GroupSet",
+       "Path": "/Properties/GroupSet/0",
+       "RequiresRecreation": "Never"
+      }
+     },
+     {
+      "CausingEntity": "ConsoleSecurityGroup",
+      "ChangeSource": "ResourceReference",
+      "Evaluation": "Static",
+      "Target": {
+       "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+       "Attribute": "Properties",
+       "AttributeChangeType": "Modify",
+       "BeforeValue": "sg-00000000000000001",
+       "Name": "GroupSet",
+       "Path": "/Properties/GroupSet/0",
+       "RequiresRecreation": "Never"
+      }
+     }
+    ],
+    "LogicalResourceId": "ProbeInterface",
+    "PhysicalResourceId": "eni-00000000000000001",
+    "Replacement": "False",
+    "ResourceType": "AWS::EC2::NetworkInterface",
+    "Scope": [
+     "Properties"
+    ]
+   },
+   "Type": "Resource"
+  }
+ ],
+ "Status": "CREATE_COMPLETE",
+ "StatusReason": null
+}

@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "launchpad.policy.contracts/eval_tokens/v3",
+  "title": "I9 v3 (amendment 16) the credential of one replay job, s3://<artifacts>/evaluations/<job_id>/tokens.json: the turns the evaluation worker sends are the INITIATOR's. token = the hub's principal token naming that person (p.kind user, ch eval | canary, sid = the job); coa = what payload.launchpad.coa of each turn carries, with that person's COA access token; ended = the hub ended the credential before the job (the worker refuses every further turn with this reason). A part is present only when the job needs it. Bearer material: never logged, deleted at the job's terminal state",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "launchpad.policy.eval-tokens/3"
+    },
+    "job_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "written_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "token": {
+      "type": "string",
+      "maxLength": 4096,
+      "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
+    },
+    "coa": {
+      "description": "NOT WRITTEN (contract amendment 18): the initiator's COA access token is sealed into the principal token above (its coa claim) and only the gateway interceptor opens it — the file never holds it in the clear. The shape stays for the evaluation worker 1.2.0, which still reads it when a job's replay_identity says so; no job of this release does.",
+      "type": "object",
+      "properties": {
+        "tools": {
+          "type": "string",
+          "minLength": 1
+        },
+        "gateway": {
+          "type": "string",
+          "minLength": 1
+        },
+        "caller": {
+          "type": "object",
+          "properties": {
+            "agentId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "userSub": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "agentId",
+            "userSub"
+          ],
+          "additionalProperties": false
+        },
+        "token": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        }
+      },
+      "required": [
+        "tools",
+        "gateway",
+        "caller",
+        "token"
+      ],
+      "additionalProperties": false
+    },
+    "ended": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 400
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schema",
+    "job_id",
+    "written_at"
+  ],
+  "additionalProperties": false,
+  "not": {
+    "required": [
+      "ended"
+    ],
+    "anyOf": [
+      {
+        "required": [
+          "token"
+        ]
+      },
+      {
+        "required": [
+          "coa"
+        ]
+      }
+    ]
+  }
+}

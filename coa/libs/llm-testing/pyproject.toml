@@ -1,0 +1,20 @@
+[project]
+name = "coa-llm-testing"
+version = "1.0.8"
+description = "Test support for the model-provider seam: a local fake of the OpenAI-compatible API. Development only; installed into no image and no Lambda bundle."
+requires-python = ">=3.12"
+license = {text = "Apache-2.0"}
+
+dependencies = [
+    "coa-common",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/coa_llm_testing"]
+
+[tool.uv.sources]
+coa-common = { workspace = true }

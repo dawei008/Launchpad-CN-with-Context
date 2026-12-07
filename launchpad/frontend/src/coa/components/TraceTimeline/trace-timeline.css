@@ -1,0 +1,169 @@
+/* Timeline of a stored query trace (components/TraceTimeline).
+   Colour is never the only signal: every row states its status in words, and
+   failed bars are hatched, skipped ones hollow. */
+
+.coa-timeline-root {
+  /* the console's design variables (theme/tokens.css) */
+  --coa-tl-bar: var(--lp-viz-1);
+  --coa-tl-problem: var(--lp-err);
+  --coa-tl-warning: var(--lp-warn-line);
+  --coa-tl-neutral: var(--lp-ink-3);
+  --coa-tl-ink: var(--lp-ink-heading);
+  --coa-tl-grid: var(--lp-line);
+  --coa-tl-axis: var(--lp-line-control);
+  --coa-tl-surface: var(--lp-bg-surface);
+}
+
+.coa-timeline {
+  overflow-x: auto;
+}
+
+.coa-timeline:focus-visible {
+  outline: 2px solid var(--lp-link);
+  outline-offset: 2px;
+}
+
+.coa-timeline table {
+  width: 100%;
+  min-width: 880px;
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.coa-timeline th,
+.coa-timeline td {
+  padding: 6px 12px 6px 0;
+  text-align: left;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--coa-tl-grid);
+  white-space: nowrap;
+}
+
+.coa-timeline thead th {
+  font-weight: 700;
+  border-bottom: 1px solid var(--coa-tl-axis);
+}
+
+.coa-timeline tbody th {
+  font-weight: 400;
+}
+
+.coa-timeline .coa-timeline-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.coa-timeline .coa-timeline-child {
+  padding-left: 20px;
+}
+
+.coa-timeline .coa-timeline-track-cell {
+  width: 45%;
+  min-width: 280px;
+  padding-right: 0;
+}
+
+.coa-timeline-axis {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.coa-timeline-track {
+  position: relative;
+  /* Quarter marks of the shared axis. */
+  background-image: linear-gradient(
+    to right,
+    var(--coa-tl-grid) 1px,
+    transparent 1px
+  );
+  background-size: 25% 100%;
+  border-right: 1px solid var(--coa-tl-grid);
+}
+
+.coa-timeline-bar {
+  position: absolute;
+  height: 12px;
+  min-width: 3px;
+  border-radius: 2px;
+  background: var(--coa-tl-bar);
+  box-sizing: border-box;
+}
+
+.coa-timeline-bar[data-tone="problem"] {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--coa-tl-problem) 0 4px,
+    var(--coa-tl-surface) 4px 6px
+  );
+  border: 1px solid var(--coa-tl-problem);
+}
+
+.coa-timeline-bar[data-tone="warning"] {
+  background: var(--coa-tl-warning);
+  border: 1px solid var(--coa-tl-ink);
+}
+
+.coa-timeline-bar[data-tone="neutral"] {
+  background: transparent;
+  border: 1px dashed var(--coa-tl-neutral);
+}
+
+/* The span of a parallel group: an outline its members sit inside. */
+.coa-timeline-bar[data-group-parent="true"] {
+  background: transparent;
+  border: 1px solid var(--coa-tl-bar);
+}
+
+.coa-timeline-bar[data-answering="true"] {
+  box-shadow:
+    0 0 0 2px var(--coa-tl-surface),
+    0 0 0 4px var(--coa-tl-ink);
+}
+
+/* The closing marker of a query that ended without an answer. */
+.coa-timeline-bar[data-marker="true"] {
+  width: 0;
+  min-width: 0;
+  border: 0;
+  border-left: 3px solid var(--coa-tl-problem);
+  border-radius: 0;
+  background: transparent;
+  transform: translateX(-3px);
+}
+
+.coa-timeline-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.coa-timeline-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.coa-timeline-legend .coa-timeline-bar {
+  position: static;
+  display: inline-block;
+  width: 24px;
+  height: 10px;
+}
+
+.coa-timeline-legend .coa-timeline-bar[data-answering="true"] {
+  margin: 0 4px;
+}
+
+.coa-timeline-legend .coa-timeline-bar[data-marker="true"] {
+  width: 0;
+  margin: 0 10px;
+  transform: none;
+}

@@ -1,0 +1,25 @@
+[project]
+name = "coa-vkg"
+version = "1.0.8"
+description = "Virtual Knowledge Graph for Context Ontology Accelerator"
+requires-python = ">=3.12"
+
+dependencies = [
+    # Runtime deps imported by translate-server.py (the container installs from requirements.txt).
+    "sqlglot>=20.0.0",
+    "rdflib>=7.0.0",
+    # 2026.10.19 is the first certifi bundle without the roots behind the compromised
+    # emSign intermediates. botocore also uses certifi's bundle over its own when installed.
+    "certifi>=2026.10.19",
+]
+
+[tool.pytest.ini_options]
+# One test may run for ten minutes; then the process it runs in is ended (pytest-timeout;
+# under xdist that is one worker). A test that needs longer carries its own
+# @pytest.mark.timeout(<seconds>) with the reason.
+timeout = 600
+timeout_method = "thread"
+markers = [
+    "unit: Unit tests",
+    "integ: Integration tests",
+]

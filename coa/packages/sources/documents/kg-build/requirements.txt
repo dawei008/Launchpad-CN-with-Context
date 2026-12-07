@@ -1,0 +1,40 @@
+# kg-build runtime deps (standalone Docker image, built with plain pip).
+#
+# The boto3 trio is pinned EXACTLY to eliminate pip backtracking (~50 metadata
+# downloads per build). These are known-good versions: the last end-to-end
+# doc-ingest validation ran 2026-07-10 on graphrag-lexical-graph 3.19.1 (itself
+# carried forward from the 3.18.7 run). The 3.20.0 bump has NOT been re-validated
+# by a doc-ingest run — it is covered by unit tests and the kg-build image builds
+# and deploys; re-run a doc-ingest and update this note when convenient. This
+# image builds via standalone pip, NOT the uv workspace, so the exact patch may
+# differ from uv.lock's boto3 (1.43.x);
+# the boto3 trio stays compatible now that the aiobotocore botocore<1.41 cap is
+# gone. Bump in lockstep when upgrading graphrag-lexical-graph.
+boto3==1.43.45
+botocore==1.43.45
+s3transfer==0.19.0
+graphrag-lexical-graph==3.20.0
+# Pin the LlamaIndex OpenSearch vector-store stack EXACTLY. These were left
+# floating and a rebuild pulled newer releases whose VectorStoreFactory /
+# VectorIndexing integration broke against graphrag-lexical-graph
+# ("'VectorIndexing' object has no attribute 'vector_store'"), failing every
+# doc-kg-build. These are the last-known-good versions (ingest succeeded on
+# 2026-07-06). Bump in lockstep with graphrag-lexical-graph, not independently.
+opensearch-py==3.2.0
+llama-index-vector-stores-opensearch==1.2.0
+llama-index-core==0.14.25
+# 2026.10.19 is the first certifi bundle without the roots behind the compromised
+# emSign intermediates. botocore also uses certifi's bundle over its own when installed.
+certifi>=2026.10.19
+# Floors for transitive deps (graphrag-lexical-graph / llama-index) that a stale
+# resolve left on vulnerable releases: pillow 13.0.0 (CVE-2026-112390..112406,
+# CVE-2026-112891..112901, CVE-2026-96639/96640/96644/96778), nltk 3.10.4
+# (CVE-2026-81726), filelock 4.2.1 (CVE-2026-112940).
+pillow>=13.0.0
+nltk>=3.10.4
+filelock>=4.2.1
+# Not used by this image's own code: graphrag-lexical-graph requires this package
+# and imports it when it is loaded. The bound keeps the build resolving the
+# release line the tests ran with; every 0.15.x release accepts the
+# llama-index-core pin above (core<0.15).
+llama-index-llms-bedrock-converse>=0.15.4,<0.16

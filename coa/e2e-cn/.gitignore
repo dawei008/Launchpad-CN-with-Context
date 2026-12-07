@@ -1,0 +1,6 @@
+# Evidence of a run goes to the directory the run is given, outside every checkout (the runner
+# refuses a path inside one). This line is the backstop for a directory made by hand.
+evidence/
+__pycache__/
+*.pyc
+.auth/

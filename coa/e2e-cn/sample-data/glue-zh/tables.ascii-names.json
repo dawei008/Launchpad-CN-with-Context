@@ -1,0 +1,158 @@
+{
+  "database_description": "青禾茶业销售数据（虚构的端到端测试数据；拼音表名与列名，中文注释与中文取值）",
+  "tables": [
+    {
+      "folder": "customers",
+      "table": {
+        "Name": "kehu",
+        "Description": "客户表：青禾茶业的客户（虚构测试数据）",
+        "TableType": "EXTERNAL_TABLE",
+        "Parameters": {
+          "classification": "csv",
+          "skip.header.line.count": "1",
+          "EXTERNAL": "TRUE"
+        },
+        "StorageDescriptor": {
+          "Columns": [
+            {
+              "Name": "kehu_bianhao",
+              "Type": "string",
+              "Comment": "客户编号，主键，K001 起"
+            },
+            {
+              "Name": "kehu_mingcheng",
+              "Type": "string",
+              "Comment": "客户名称（采购单位名称）"
+            },
+            {
+              "Name": "chengshi",
+              "Type": "string",
+              "Comment": "客户所在城市"
+            },
+            {
+              "Name": "kehu_leixing",
+              "Type": "string",
+              "Comment": "客户类型：批发或零售"
+            },
+            {
+              "Name": "zhuce_riqi",
+              "Type": "date",
+              "Comment": "注册日期（开户日期）"
+            }
+          ],
+          "InputFormat": "org.apache.hadoop.mapred.TextInputFormat",
+          "OutputFormat": "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat",
+          "SerdeInfo": {
+            "SerializationLibrary": "org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe",
+            "Parameters": {
+              "field.delim": ",",
+              "serialization.format": ","
+            }
+          }
+        }
+      }
+    },
+    {
+      "folder": "products",
+      "table": {
+        "Name": "chanpin",
+        "TableType": "EXTERNAL_TABLE",
+        "Parameters": {
+          "classification": "csv",
+          "skip.header.line.count": "1",
+          "EXTERNAL": "TRUE"
+        },
+        "StorageDescriptor": {
+          "Columns": [
+            {
+              "Name": "chanpin_bianhao",
+              "Type": "string"
+            },
+            {
+              "Name": "chanpin_mingcheng",
+              "Type": "string"
+            },
+            {
+              "Name": "pinlei",
+              "Type": "string"
+            },
+            {
+              "Name": "danjia",
+              "Type": "decimal(10,2)"
+            }
+          ],
+          "InputFormat": "org.apache.hadoop.mapred.TextInputFormat",
+          "OutputFormat": "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat",
+          "SerdeInfo": {
+            "SerializationLibrary": "org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe",
+            "Parameters": {
+              "field.delim": ",",
+              "serialization.format": ","
+            }
+          }
+        }
+      }
+    },
+    {
+      "folder": "orders",
+      "table": {
+        "Name": "dingdan",
+        "Description": "订单表：销售订单，每单一种产品（虚构测试数据）",
+        "TableType": "EXTERNAL_TABLE",
+        "Parameters": {
+          "classification": "csv",
+          "skip.header.line.count": "1",
+          "EXTERNAL": "TRUE"
+        },
+        "StorageDescriptor": {
+          "Columns": [
+            {
+              "Name": "dingdan_bianhao",
+              "Type": "int",
+              "Comment": "订单编号，主键"
+            },
+            {
+              "Name": "kehu_bianhao",
+              "Type": "string",
+              "Comment": "客户编号，关联 kehu.kehu_bianhao"
+            },
+            {
+              "Name": "chanpin_bianhao",
+              "Type": "string",
+              "Comment": "产品编号，关联 chanpin.chanpin_bianhao"
+            },
+            {
+              "Name": "xiadan_riqi",
+              "Type": "date",
+              "Comment": "下单日期"
+            },
+            {
+              "Name": "shuliang",
+              "Type": "int",
+              "Comment": "数量"
+            },
+            {
+              "Name": "jine",
+              "Type": "decimal(10,2)",
+              "Comment": "金额（元）= 数量 × 单价"
+            },
+            {
+              "Name": "zhuangtai",
+              "Type": "string",
+              "Comment": "状态：已支付、待支付或已取消"
+            }
+          ],
+          "InputFormat": "org.apache.hadoop.mapred.TextInputFormat",
+          "OutputFormat": "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat",
+          "SerdeInfo": {
+            "SerializationLibrary": "org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe",
+            "Parameters": {
+              "field.delim": ",",
+              "serialization.format": ","
+            }
+          }
+        }
+      }
+    }
+  ]
+}

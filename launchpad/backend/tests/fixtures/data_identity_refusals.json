@@ -1,0 +1,79 @@
+{
+  "tool": "coa___query",
+  "gateway": {
+    "no_principal": {
+      "tool_result": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: no_principal). This call does not say whom it is made for (an agent called by another agent, or code that does n… [+85 chars]",
+      "policy_denied_reason": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: no_principal). This call does not say whom it is made for (an agent called by another agent, or code that does n… [+85 chars]"
+    },
+    "system_task": {
+      "tool_result": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: system_task). This call was made for nobody, and data is read only as a person.]",
+      "policy_denied_reason": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: system_task). This call was made for nobody, and data is read only as a person.]"
+    },
+    "sealed_token_unreadable": {
+      "tool_result": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: sealed_token_unreadable). The gateway could not open this person's token. Ask again shortly; tell an administrat… [+26 chars]",
+      "policy_denied_reason": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: sealed_token_unreadable). The gateway could not open this person's token. Ask again shortly; tell an administrat… [+26 chars]"
+    },
+    "agent_to_agent": {
+      "tool_result": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: agent_to_agent). This agent was called by another agent, and an agent called by another agent reads no data for … [+111 chars]",
+      "policy_denied_reason": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: agent_to_agent). This agent was called by another agent, and an agent called by another agent reads no data for … [+111 chars]"
+    },
+    "not_stated": {
+      "tool_result": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: not_stated). The call did not carry the identity of the person it is made for. If asking again in a few minutes … [+59 chars]",
+      "policy_denied_reason": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: not_stated). The call did not carry the identity of the person it is made for. If asking again in a few minutes … [+59 chars]"
+    },
+    "builtin_admin": {
+      "tool_result": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: builtin_admin). The built-in administrator is not a person the identity provider knows, and data is read only as… [+86 chars]",
+      "policy_denied_reason": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: builtin_admin). The built-in administrator is not a person the identity provider knows, and data is read only as… [+86 chars]"
+    },
+    "provider_unsupported": {
+      "tool_result": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: provider_unsupported). This environment's identity provider cannot issue the token the data service needs, so ag… [+75 chars]",
+      "policy_denied_reason": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: provider_unsupported). This environment's identity provider cannot issue the token the data service needs, so ag… [+75 chars]"
+    },
+    "seal_unavailable": {
+      "tool_result": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: seal_unavailable). The console could not seal this person's token for this gateway just now. Ask again in a few … [+54 chars]",
+      "policy_denied_reason": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: seal_unavailable). The console could not seal this person's token for this gateway just now. Ask again in a few … [+54 chars]"
+    },
+    "token_too_large": {
+      "tool_result": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: token_too_large). This person's token is too large to be carried to the data service. Asking again will not help… [+25 chars]",
+      "policy_denied_reason": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: token_too_large). This person's token is too large to be carried to the data service. Asking again will not help… [+25 chars]"
+    },
+    "token_unavailable": {
+      "tool_result": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: token_unavailable). The identity provider could not be reached for this person's token just now. Ask again in a … [+13 chars]",
+      "policy_denied_reason": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: token_unavailable). The identity provider could not be reached for this person's token just now. Ask again in a … [+13 chars]"
+    },
+    "unsupported_runtime": {
+      "tool_result": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: unsupported_runtime). The way this agent is published cannot carry the identity of the person asking, so it read… [+235 chars]",
+      "policy_denied_reason": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: unsupported_runtime). The way this agent is published cannot carry the identity of the person asking, so it read… [+235 chars]"
+    }
+  },
+  "coa": {
+    "builtin_admin": {
+      "text": "Error executing tool query: coa.identity.no_user: no data was read (reason: builtin_admin). The built-in administrator is not a person the identity provider knows, and data is read only as a person. Asking again will not help: sign in with a personal account and ask there.",
+      "tool_result": "Error executing tool query: coa.identity.no_user: no data was read (reason: builtin_admin). The built-in administrator is not a person the identity provider knows, and data is read only as a person. Asking again will not help: sign in with a personal accou… [+17 chars]"
+    },
+    "unsupported_runtime": {
+      "text": "Error executing tool query: coa.identity.no_user: no data was read (reason: unsupported_runtime). The way this agent is published cannot carry the identity of the person asking, so it reads no data for anyone. Asking again or opening another conversation will not help: the agent's owner has to publish it from a platform template: as a Harness agent or, where the gateway has its interceptor attached, as a Strands agent.",
+      "tool_result": "Error executing tool query: coa.identity.no_user: no data was read (reason: unsupported_runtime). The way this agent is published cannot carry the identity of the person asking, so it reads no data for anyone. Asking again or opening another conversation w… [+166 chars]"
+    },
+    "token_unavailable": {
+      "text": "Error executing tool query: coa.identity.no_user: no data was read (reason: token_unavailable). The identity provider could not be reached for this person's token just now. Ask again in a few minutes.",
+      "tool_result": "Error executing tool query: coa.identity.no_user: no data was read (reason: token_unavailable). The identity provider could not be reached for this person's token just now. Ask again in a few minutes."
+    },
+    "provider_unsupported": {
+      "text": "Error executing tool query: coa.identity.no_user: no data was read (reason: provider_unsupported). This environment's identity provider cannot issue the token the data service needs, so agents here read no data. Asking again will not help: tell an administrator.",
+      "tool_result": "Error executing tool query: coa.identity.no_user: no data was read (reason: provider_unsupported). This environment's identity provider cannot issue the token the data service needs, so agents here read no data. Asking again will not help: tell an administ… [+6 chars]"
+    },
+    "agent_to_agent": {
+      "text": "Error executing tool query: coa.identity.no_user: no data was read (reason: agent_to_agent). This agent was called by another agent, and an agent called by another agent reads no data for that agent's user. Asking again will not help: put the question to the agent that has the data tools directly.",
+      "tool_result": "Error executing tool query: coa.identity.no_user: no data was read (reason: agent_to_agent). This agent was called by another agent, and an agent called by another agent reads no data for that agent's user. Asking again will not help: put the question to t… [+42 chars]"
+    },
+    "system_task": {
+      "text": "Error executing tool query: coa.identity.no_user: no data was read (reason: system_task). This call was made for nobody, and data is read only as a person.",
+      "tool_result": "Error executing tool query: coa.identity.no_user: no data was read (reason: system_task). This call was made for nobody, and data is read only as a person."
+    },
+    "not_stated": {
+      "text": "Error executing tool query: coa.identity.no_user: no data was read (reason: not_stated). The call did not carry the identity of the person it is made for. If asking again in a few minutes does not help, tell the agent's owner or an administrator.",
+      "tool_result": "Error executing tool query: coa.identity.no_user: no data was read (reason: not_stated). The call did not carry the identity of the person it is made for. If asking again in a few minutes does not help, tell the agent's owner or an administrator."
+    }
+  }
+}

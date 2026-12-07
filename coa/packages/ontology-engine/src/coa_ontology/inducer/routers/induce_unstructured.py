@@ -1,0 +1,466 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Modified from the upstream original. See NOTICE at the repository root.
+
+"""FastAPI router for unstructured ontology induction.
+
+Mirrors the structured ``induce_catalog`` router but trimmed for
+unstructured needs: no R2RML mapping output, no SMUS catalog fetch.
+The router accepts an :class:`UnstructuredInductionRequest`, persists
+a job record to the existing ``OntologyProposals`` Dynamo table with
+``source_type="UNSTRUCTURED"``, and spawns a daemon worker thread
+that runs :class:`UnstructuredInductionPipeline` against the deployment's
+lexical graph (the Neptune Database of the server-side configuration).
+
+Endpoints (mounted at ``/induce/unstructured`` in ``main.py``):
+
+- ``POST /``                 — start a new unstructured induction job.
+- ``GET  /jobs``             — list unstructured jobs in a namespace.
+- ``GET  /jobs/{job_id}``    — fetch a single job item.
+
+Source-type isolation is enforced at every read /
+write callsite via ``source_type="UNSTRUCTURED"``: a pending
+unstructured proposal does NOT block a new structured run, and vice
+versa, and ``GET /jobs/{job_id}`` returns 404 (not 403) when the
+caller passes a job_id that belongs to a different source type so
+the response does not reveal cross-source-type job IDs.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+import uuid
+from datetime import UTC, datetime
+from threading import Event, Thread
+
+from coa_common.language_tags import DEFAULT_LANGUAGE
+from coa_control_plane_server.models.induction_job_status import (
+    InductionJobStatus,
+)
+from coa_control_plane_server.models.induction_source_type import (
+    InductionSourceType,
+)
+from fastapi import APIRouter, HTTPException, Query, Request
+
+from coa_ontology import dynamo_store
+from coa_ontology.bedrock_embeddings import BedrockEmbeddingClient
+from coa_ontology.inducer.schemas import JobResponse
+from coa_ontology.inducer.services.embedding_generator import EmbeddingGeneratorClient
+from coa_ontology.inducer.services.generated_text import render
+from coa_ontology.inducer.services.grounding import GroundingService
+from coa_ontology.inducer.services.llm import LLMClient
+from coa_ontology.inducer.unstructured.schemas import (
+    UnstructuredInductionConfig,
+    UnstructuredInductionRequest,
+)
+from coa_ontology.inducer.unstructured.services.iri_resolver import (
+    InMemoryIRIResolver,
+)
+from coa_ontology.inducer.unstructured.services.pipeline import (
+    UnstructuredInductionPipeline,
+)
+from coa_ontology.inducer.unstructured.stores.ndb_lexical import (
+    NeptuneDatabaseLexicalStore,
+)
+
+log = logging.getLogger(__name__)
+router = APIRouter()
+
+SOURCE_TYPE: str = InductionSourceType.UNSTRUCTURED.value
+
+
+@router.post("/", status_code=202, response_model=JobResponse)
+def start_induction(body: UnstructuredInductionRequest, request: Request, namespace: str) -> JobResponse:
+    """Start an unstructured induction job.
+
+    ``namespace`` comes from the ``?namespace=`` query param, never the body
+    and never defaulted, so a caller cannot pass a namespace other than the one
+    their token authorized. One in-flight unstructured proposal per namespace
+    (``PROPOSAL_STATUSES_BLOCKING_NEW_INDUCTION``, scoped to
+    ``source_type="UNSTRUCTURED"``). Returns 202; clients poll
+    ``GET /jobs/{job_id}``. The namespace language comes from the namespace
+    item, never the request.
+    """
+    from coa_ontology.induce_catalog import namespace_language_or_404
+
+    return start_unstructured_job(
+        body=body,
+        request=request,
+        namespace=namespace,
+        namespace_language=namespace_language_or_404(namespace, request.app.state.config),
+    )
+
+
+def start_unstructured_job(
+    body: UnstructuredInductionRequest,
+    request: Request,
+    namespace: str,
+    namespace_language: str,
+) -> JobResponse:
+    """Start an unstructured job whose namespace language is already resolved.
+
+    Shared by :func:`start_induction` and the structured route's dispatch, so
+    each request resolves the namespace language exactly once.
+    """
+    job_id = str(uuid.uuid4())
+
+    # The lock blocks a second trigger while this run executes; the
+    # block-until-reviewed proposal check runs under it.
+    from coa_ontology.proposals import PROPOSAL_STATUSES_BLOCKING_NEW_INDUCTION
+
+    try:
+        dynamo_store.acquire_induction_lock(namespace, job_id)
+    except dynamo_store.InductionLockHeldError as e:
+        raise HTTPException(
+            409,
+            {
+                "message": (
+                    "An induction is already in progress for this namespace. "
+                    "Wait for it to finish before starting a new one."
+                ),
+                "job_id": e.job_id,
+            },
+        ) from e
+
+    # Release the lock on any failure here: the worker's finally only runs once
+    # the thread starts.
+    try:
+        # Checked under the lock: the worker writes its proposal before
+        # releasing, so this read is authoritative.
+        pending: list[dict] = []
+        for _status in PROPOSAL_STATUSES_BLOCKING_NEW_INDUCTION:
+            pending = dynamo_store.list_proposals(namespace=namespace, status=_status, source_type=SOURCE_TYPE)
+            if pending:
+                break
+        if pending:
+            raise HTTPException(
+                409,
+                {
+                    "message": (
+                        "An unstructured proposal is already in flight for this namespace. "
+                        "Accept or reject it before starting a new induction."
+                    ),
+                    "proposal_id": pending[0]["proposal_id"],
+                },
+            )
+
+        # In-progress PROPOSAL stub FIRST for immediate + refresh-safe
+        # visibility (the worker upserts it into the real proposal at the end).
+        # Ordered before put_job so a job row never exists without its stub.
+        dynamo_store.create_proposal_stub(
+            proposal_id=job_id,
+            job_id=job_id,
+            namespace=namespace,
+            ontology_id=body.ontology_uri_prefix,
+            source_type=SOURCE_TYPE,
+            label=body.label or render("unstructured_proposal_title", namespace_language),
+        )
+
+        dynamo_store.put_job(
+            job_id=job_id,
+            status=InductionJobStatus.PENDING.value,
+            request_body=body.model_dump(),
+            datasource_details=[],
+            namespace=namespace,
+            source_type=SOURCE_TYPE,
+        )
+
+        Thread(
+            target=_run_unstructured_induction,
+            args=(job_id, body, namespace, request.app.state.config, namespace_language),
+            daemon=True,
+        ).start()
+    except Exception:
+        with contextlib.suppress(Exception):
+            dynamo_store.release_induction_lock(namespace)
+        raise
+
+    return JobResponse(
+        job_id=job_id,
+        status=InductionJobStatus.PENDING,
+        created_at=datetime.now(UTC),
+    )
+
+
+@router.get("/jobs", response_model=list[dict])
+def list_jobs(
+    namespace: str,
+    status: str | None = Query(default=None),
+) -> list[dict]:
+    """List unstructured induction jobs in a namespace.
+
+    Always filters on ``source_type="UNSTRUCTURED"``.
+    """
+    return dynamo_store.list_jobs(
+        namespace=namespace,
+        status=status,
+        source_type=SOURCE_TYPE,
+    )
+
+
+@router.get("/jobs/{job_id}", response_model=dict)
+def get_job(job_id: str, namespace: str) -> dict:
+    """Fetch a single unstructured induction job.
+
+    Returns 404 (not 403) when the job has another ``source_type``, so the
+    response does not reveal that the ID exists.
+    """
+    job = dynamo_store.get_job(job_id=job_id, namespace=namespace)
+    if job is None or job.get("source_type") != SOURCE_TYPE:
+        raise HTTPException(404, "Job not found")
+    return job
+
+
+def _build_lexical_store(region: str, app_config: dict, namespace: str = ""):
+    """Build the lexical store of the deployment's Neptune Database.
+
+    Security: nothing a caller sends is used as an endpoint. The Neptune DB
+    endpoint is ALWAYS resolved from server-side config
+    (app_config["neptune_endpoint"]) to prevent SSRF attacks where a
+    caller-chosen address could cause boto3 to send SigV4-signed requests
+    (containing IAM credentials) to an attacker-controlled server.
+    """
+    from coa_common import to_graphrag_tenant_id
+
+    tenant_id = to_graphrag_tenant_id(namespace) if namespace else ""
+
+    configured_endpoint = app_config.get("neptune_endpoint", "")
+    if not configured_endpoint:
+        msg = "Neptune DB endpoint is not configured server-side"
+        raise ValueError(msg)
+
+    endpoint = configured_endpoint.replace("https://", "").replace("wss://", "").rstrip("/")
+    if ":" in endpoint:
+        endpoint = endpoint.split(":")[0]
+    return NeptuneDatabaseLexicalStore(endpoint=endpoint, region=region, tenant_id=tenant_id)
+
+
+def _run_unstructured_induction(
+    job_id: str,
+    body: UnstructuredInductionRequest,
+    namespace: str,
+    app_config: dict,
+    namespace_language: str = DEFAULT_LANGUAGE,
+) -> None:
+    """Background worker: build clients, run the pipeline, persist the proposal.
+
+    Writes each stage to the job item. On success it stores the Turtle as a
+    ``source_type="UNSTRUCTURED"`` proposal (``proposal_id`` = ``job_id``, empty
+    R2RML) and marks the job ``completed``. On any exception it marks the job
+    ``failed`` with a truncated error and creates no proposal.
+    """
+    ns = namespace
+
+    def on_status(stage: InductionJobStatus) -> None:
+        dynamo_store.update_job_status(
+            job_id=job_id,
+            status=stage.value.lower(),
+            namespace=ns,
+            source_type=SOURCE_TYPE,
+        )
+
+    # Liveness watchdog — declared here so ``finally`` can always stop it, even
+    # if the run raises before it is started. Unstructured jobs write
+    # ``updated_at`` only on stage transitions, so a live-but-slow stage that
+    # exceeds the stale window would otherwise be false-swept to failed by
+    # ``count_active_jobs`` (it scans source_type=None → unstructured rows too),
+    # under-counting active jobs and letting namespace deletion proceed while
+    # this worker is still writing. The heartbeat keeps ``updated_at`` fresh.
+    # Reuses the structured watchdog helpers (DRY); imported lazily to avoid the
+    # induce_catalog ⇄ induce_unstructured import cycle (mirrors the lazy
+    # ``resolve_grounding_ontology_ids`` import below).
+    from coa_ontology.induce_catalog import _join_watchdog, _start_watchdog
+
+    watchdog_stop = Event()
+    watchdog: Thread | None = None
+
+    try:
+        region = app_config.get("bedrock_region", "us-east-1")
+
+        lexical_store = _build_lexical_store(region, app_config, namespace=ns)
+
+        embedding_client = BedrockEmbeddingClient(
+            region=app_config.get("bedrock_region", "us-east-1"),
+            model_id=app_config.get("bedrock_embed_model_id", ""),
+            dimensions=app_config.get("bedrock_embed_dimensions", 1024),
+        )
+        description_llm = LLMClient(
+            model_id=app_config.get("description_llm_model_id", ""),
+            region=app_config.get("llm_region", "us-east-1"),
+        )
+        iri_resolver = InMemoryIRIResolver(
+            namespace=ns,
+            ontology_name=body.name,
+        )
+
+        # Resolve grounding selections to loaded-ontology URIs the SAME way
+        # the structured path does (curated key -> URI, plus lazy load+embed
+        # of any not-yet-loaded ontology) via the shared resolver. Passing the
+        # raw FE selections straight through would silently mis-ground when the
+        # FE sends a curated key rather than a URI, or when the selected
+        # ontology isn't embedded yet. Build the GroundingService only when at
+        # least one selection RESOLVES, so the pipeline skips grounding (no
+        # wasted client construction) otherwise.
+        grounding_service: GroundingService | None = None
+        resolved_grounding_ids: list[str] = []
+        if body.grounding_ontology_ids:
+            from coa_ontology.induce_catalog import resolve_grounding_ontology_ids
+
+            def _grounding_progress(loaded: int, total: int) -> None:
+                dynamo_store.update_job_status(
+                    job_id=job_id,
+                    status=InductionJobStatus.LOADING_GROUNDING_ONTOLOGIES.value.lower(),
+                    namespace=ns,
+                    source_type=SOURCE_TYPE,
+                    grounding_loaded=loaded,
+                    grounding_total=total,
+                )
+
+            resolved_grounding_ids = resolve_grounding_ontology_ids(
+                grounding_keys=body.grounding_ontology_ids,
+                namespace=ns,
+                on_progress=_grounding_progress,
+            )
+
+        if resolved_grounding_ids:
+            # Use a NAMESPACE-BOUND in-process catalog (build_stores(ns) +
+            # StoreOntologyCatalogAdapter) exactly like the structured path
+            # (induce_catalog._run_induction). This is the reason structured
+            # grounding works on multi-namespace deployments: the adapter
+            # queries this namespace's OpenSearch index directly. The plain
+            # HTTP OntologyCatalogClient defaults to the "default" (bare)
+            # index, which is empty here → 0 recall hits → nothing grounded.
+            from coa_ontology.stores import build_stores
+            from coa_ontology.stores.adapters import StoreOntologyCatalogAdapter
+
+            ns_graph, ns_vec = build_stores(namespace=ns)
+            grounding_service = GroundingService(
+                ontology_catalog=StoreOntologyCatalogAdapter(ns_graph, ns_vec, namespace=ns),
+                embedding_generator=EmbeddingGeneratorClient(app_config["embedding_generator_url"]),
+                llm_region=app_config.get("llm_region", "us-east-1"),
+                llm_model_id=app_config.get("grounding_llm_model_id") or "",
+                namespace=ns,
+            )
+
+        config = UnstructuredInductionConfig(
+            namespace=ns,
+            name=body.name,
+            ontology_uri_prefix=body.ontology_uri_prefix,
+            graph_arn=body.graph_arn,
+            confidence_threshold=body.confidence_threshold,
+            sampling=body.sampling,
+            description_mode=body.description_mode,
+            include_individuals=body.include_individuals,
+            entailment_enabled=body.entailment_enabled,
+            namespace_language=namespace_language,
+            # Pass the resolved pool AS-IS, including an empty list — an empty
+            # pool ([] or None) means "no grounding scope" and recall returns no
+            # candidates instead of falling back to a namespace-wide search
+            # (which would ground against a loaded-but-unselected ontology).
+            # Grounding is always scoped to exactly this pool; there is no
+            # unscoped/global recall. Mirrors the structured worker.
+            grounding_ontology_ids=resolved_grounding_ids,
+            grounding_mode=body.grounding_mode,
+            rerank_max_tokens=body.rerank_max_tokens,
+            lexical_store=lexical_store,
+            embedding_client=embedding_client,
+            description_llm=description_llm,
+            iri_resolver=iri_resolver,
+            grounding_service=grounding_service,
+        )
+
+        pipeline = UnstructuredInductionPipeline()
+
+        # Start the liveness heartbeat before the long-running blocking run so a
+        # slow-but-alive stage is never age-swept to failed. Stopped in
+        # ``finally``.
+        watchdog = _start_watchdog(job_id, ns, watchdog_stop, region=app_config.get("llm_region"))
+
+        report = pipeline.run(config, on_status=on_status)
+
+        dynamo_store.update_job_status(
+            job_id=job_id,
+            status=InductionJobStatus.STORING.value.lower(),
+            namespace=ns,
+            source_type=SOURCE_TYPE,
+        )
+
+        proposal_id = job_id
+        dynamo_store.create_proposal(
+            proposal_id=proposal_id,
+            job_id=job_id,
+            namespace=ns,
+            ontology_id=body.ontology_uri_prefix,
+            proposal_type="induction",
+            ontology_turtle=report.turtle,
+            r2rml_turtle="",  # unstructured sources have no R2RML
+            source_type=SOURCE_TYPE,
+            metadata={
+                "label": body.label or render("unstructured_proposal_title", namespace_language),
+                "source_type": SOURCE_TYPE,
+                "datasource_ids": body.datasource_ids,
+                "graph_arn": body.graph_arn,
+                "description_mode": body.description_mode,
+                "class_count": report.tboxClassCount,
+                "object_property_count": report.objectPropertyCount,
+                "datatype_property_count": report.datatypePropertyCount,
+                "concept_count": report.conceptCount,
+                "individual_count": report.individualCount,
+                "close_match_count": report.closeMatchAxiomCount,
+                "foundational_grounded_count": report.foundationalGroundedCount,
+                # Per-class grounding ConceptMatch records. create_proposal
+                # offloads these to matches.json (S3) — the review UI hydrates
+                # them into metadata.matches to show the grounding-candidate
+                # count and drive the manual grounding-OVERRIDE editor, exactly
+                # like structured proposals. Only emit the key when non-empty
+                # so no empty matches.json is written for ungrounded runs.
+                **({"matches": report.groundingMatches} if report.groundingMatches else {}),
+                "warnings": report.warnings,
+                # Diagnostic snapshot of the immutable namespace language this
+                # run used; the namespace remains the authority.
+                "namespaceLanguage": namespace_language,
+            },
+        )
+
+        dynamo_store.update_job_status(
+            job_id=job_id,
+            status=InductionJobStatus.COMPLETED.value.lower(),
+            namespace=ns,
+            source_type=SOURCE_TYPE,
+            proposal_id=proposal_id,
+            class_count=report.tboxClassCount,
+            object_property_count=report.objectPropertyCount,
+            datatype_property_count=report.datatypePropertyCount,
+            concept_count=report.conceptCount,
+        )
+
+    except Exception as e:
+        log.exception("unstructured induction job %s failed", job_id)
+        try:
+            dynamo_store.update_job_status(
+                job_id=job_id,
+                status=InductionJobStatus.FAILED.value.lower(),
+                namespace=ns,
+                source_type=SOURCE_TYPE,
+                error=f"{type(e).__name__}: {str(e)[:1024]}",
+            )
+        except Exception:  # noqa: BLE001 — best-effort error persist
+            log.exception("failed to persist failure status for job %s", job_id)
+        # Flip the in-progress proposal stub to failed (proposal_id == job_id).
+        try:
+            dynamo_store.update_proposal(job_id, namespace=ns, status="failed", accept_error=str(e)[:1024])
+        except Exception:  # noqa: BLE001 — best-effort
+            log.exception("failed to mark proposal stub failed for job %s", job_id)
+    finally:
+        # Stop the liveness heartbeat and join it BEFORE releasing the lock, so
+        # no tick can land after the run is done.
+        _join_watchdog(watchdog, watchdog_stop, job_id, log)
+        # Release the in-flight lock whether the run succeeded or failed — it
+        # only guards the ACTIVE run. Block-until-reviewed is enforced by
+        # start_induction's blocking-proposal check (the disjoint
+        # completed-but-unreviewed window). Best-effort; stale-takeover backstops.
+        try:
+            dynamo_store.release_induction_lock(ns)
+        except Exception:  # noqa: BLE001 — best-effort
+            log.exception("failed to release induction lock for job %s", job_id)

@@ -1,0 +1,418 @@
+{
+ "describe_schema": {
+  "description": "Describe available ontology classes, properties, and data source tables.\n\n    Returns the schema structure of the namespace \u2014 classes, their properties,\n    and connected data sources. Use this tool to understand what data is\n    available and how entities are related before querying. Classes mapped to\n    tables (queryable through SQL) are listed first, then the rest by label;\n    classFilter (an exact class IRI, or an IRI namespace ending in # or /) is\n    applied before maxResults, so matching classes are not crowded out by the page limit.\n\n    This is a read-only, lightweight lookup \u2014 no LLM calls, no SQL execution.\n\n    Args:\n        ctx: MCP request context carrying the caller's identity and bearer token.\n        namespaceId: The namespace to describe.\n        maxResults: Maximum number of classes to return (default 100, max 500).\n        includeProperties: Whether to include properties for each class (default True).\n        classFilter: Optional class URI or prefix to restrict the response to a\n            single class or subtree. Matches the Smithy ``DescribeSchema`` input.\n\n    Returns:\n        JSON with ``classes`` array and ``ontologyVersion``. Same envelope as\n        ``GET /namespaces/{namespaceId}/schema`` on the data-layer surface.\n    ",
+  "inputSchema": {
+   "properties": {
+    "classFilter": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Classfilter"
+    },
+    "includeProperties": {
+     "default": true,
+     "title": "Includeproperties",
+     "type": "boolean"
+    },
+    "maxResults": {
+     "default": 100,
+     "title": "Maxresults",
+     "type": "integer"
+    },
+    "namespaceId": {
+     "title": "Namespaceid",
+     "type": "string"
+    }
+   },
+   "required": [
+    "namespaceId"
+   ],
+   "title": "describe_schemaArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "describe_schemaOutput",
+   "type": "object"
+  }
+ },
+ "graph_traversal": {
+  "description": "Traverse the semantic graph for entity relationships and context.\n\n    Starting from a given entity URI, explores relationships up to the\n    specified depth. Returns entities and their relationships.\n\n    Args:\n        ctx: MCP request context carrying the caller's identity and bearer token.\n        startUri: IRI of the entity to start traversal from.\n        namespaceId: The namespace to traverse within.\n        maxDepth: Maximum traversal depth (default 2, max 5).\n        direction: Traversal direction \u2014 ``outgoing``, ``incoming``, or ``both`` (default).\n        maxResults: Maximum entities to return (default 100, max 1000).\n        relationshipFilter: Restrict traversal to these relationship (predicate) IRIs.\n\n    Returns:\n        JSON ``{entities, relationships, trace}`` matching the Smithy\n        ``GraphTraverse`` output.\n    ",
+  "inputSchema": {
+   "properties": {
+    "direction": {
+     "default": "both",
+     "title": "Direction",
+     "type": "string"
+    },
+    "maxDepth": {
+     "default": 2,
+     "title": "Maxdepth",
+     "type": "integer"
+    },
+    "maxResults": {
+     "default": 100,
+     "title": "Maxresults",
+     "type": "integer"
+    },
+    "namespaceId": {
+     "title": "Namespaceid",
+     "type": "string"
+    },
+    "relationshipFilter": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Relationshipfilter"
+    },
+    "startUri": {
+     "title": "Starturi",
+     "type": "string"
+    }
+   },
+   "required": [
+    "startUri",
+    "namespaceId"
+   ],
+   "title": "graph_traversalArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "graph_traversalOutput",
+   "type": "object"
+  }
+ },
+ "list_metrics": {
+  "description": "List governed metric definitions in the namespace.\n\n    Returns metric summaries including name, description, dimensions, and synonyms.\n    Use this tool FIRST to discover what metrics are available before querying.\n    A metric's ``label`` is for display only; queries should use the metric ``name`` or its synonyms.\n\n    This is a read-only, lightweight lookup \u2014 no LLM calls, no SQL execution.\n\n    The Smithy ``ListMetrics`` operation declares a ``status`` filter, but the\n    metric-service backend does not yet honour it. Rather than accept ``status``\n    here and silently return an unfiltered list (which the caller would read as\n    filtered), the parameter is intentionally not exposed until the backend can\n    apply it.\n\n    Args:\n        ctx: MCP request context carrying the caller's identity and bearer token.\n        namespaceId: The namespace to list metrics for.\n        maxResults: Maximum number of metrics to return (default 100, max 200).\n        nextToken: Continuation token from a prior response. When present the\n            call resumes where that response left off; matches the Smithy\n            ``ListMetrics`` input shape.\n\n    Returns:\n        JSON with a ``metrics`` array; ``nextToken`` when the backend\n        paginated. Same envelope as ``GET /namespaces/{id}/metrics`` on the\n        metric-service surface, so the two paths are drop-in interchangeable.\n    ",
+  "inputSchema": {
+   "properties": {
+    "maxResults": {
+     "default": 100,
+     "title": "Maxresults",
+     "type": "integer"
+    },
+    "namespaceId": {
+     "title": "Namespaceid",
+     "type": "string"
+    },
+    "nextToken": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Nexttoken"
+    }
+   },
+   "required": [
+    "namespaceId"
+   ],
+   "title": "list_metricsArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "list_metricsOutput",
+   "type": "object"
+  }
+ },
+ "query": {
+  "description": "End-to-end natural language query with tiered resolution.\n\n    Resolves the query through the full pipeline:\n    - Tier 1: Deterministic metric lookup (confidence=1.0, no LLM)\n    - Tier 2: Ontology-guided SPARQL\u2192SQL translation\n    - Tier 3: Agentic fallback with parallel retrieval and LLM synthesis\n\n    Args:\n        ctx: MCP request context carrying the caller's identity and bearer token.\n        query: Natural-language question (e.g., \"What is monthly revenue by region?\").\n        namespaceId: The namespace to query against.\n        execute: Forwarded as ``options.execute`` only when ``False``. Serve\n            does not honour it yet, so the query still runs. To get the\n            generated SQL, use ``includeDebugInfo``.\n        tierOverride: Pin resolution to a specific tier (1, 2, or 3), bypassing\n            automatic routing. Omit for auto.\n        mode: Execution mode \u2014 ``standard`` (single-shot) or ``deep-reasoning``\n            (multi-step reasoning loop; higher recall, much slower). Absent = the\n            serve deployment default.\n        strategy: Which Tier-2 engine answers a structured query \u2014 ``best``,\n            ``ontop``, ``nl_to_sql``, ``ontop_first``, ``nl_to_sql_first`` or\n            ``deep-reasoning``. Absent = the serve default (``nl_to_sql_first``).\n            A DIFFERENT axis from ``mode``: ``mode`` decides whether the whole\n            T1\u2192T2\u2192T3 cascade is replaced by the Tier-3 reasoning loop, this decides\n            which engine answers within Tier 2. Ignored when the resolved tier is\n            not 2. An explicit value is never overridden by automatic tier gating.\n        dimensions: Dimension filters constraining the query. Each entry is a\n            ``{name, value}`` object matching ``DimensionFilter``.\n        includeSupporting: Whether to include supporting document chunks (default True).\n        includeDebugInfo: Requests the generated SQL (``queryUsed``) and SPARQL\n            (``sparqlGenerated``). Default True, as in the Playground; ``null``\n            means the default. Serve returns the SQL to a caller holding\n            ``viewSource`` and the SPARQL to one holding ``viewOntology``, and\n            omits each field the caller lacks the right for. Send ``false`` to\n            leave both out. Must be a JSON boolean or ``null``.\n        maxResults: Maximum result rows (default 1000, max 10000).\n        timeoutMs: Optional caller budget in milliseconds. When supplied, the\n            Context Manager clamps the request deadline to ``min(transport,\n            timeoutMs)`` so a caller can ask for a shorter, graceful return\n            instead of the full transport budget. Must be an integer from 1 to\n            the MCP transport timeout in milliseconds (120000 by default, set\n            by ``CM_INVOKE_TIMEOUT_S``); any other value is rejected with a\n            tool error.\n\n    Returns:\n        JSON envelope ``{result, requestId, sessionId}`` matching the Smithy\n        ``Query`` output \u2014 same shape data-layer returns, so identifiers stay\n        observable in traces.\n    ",
+  "inputSchema": {
+   "properties": {
+    "dimensions": {
+     "anyOf": [
+      {
+       "items": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Dimensions"
+    },
+    "execute": {
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Execute"
+    },
+    "includeDebugInfo": {
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": true,
+     "title": "Includedebuginfo"
+    },
+    "includeSupporting": {
+     "default": true,
+     "title": "Includesupporting",
+     "type": "boolean"
+    },
+    "maxResults": {
+     "default": 1000,
+     "title": "Maxresults",
+     "type": "integer"
+    },
+    "mode": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Mode"
+    },
+    "namespaceId": {
+     "title": "Namespaceid",
+     "type": "string"
+    },
+    "query": {
+     "title": "Query",
+     "type": "string"
+    },
+    "strategy": {
+     "anyOf": [
+      {
+       "enum": [
+        "best",
+        "ontop",
+        "nl_to_sql",
+        "ontop_first",
+        "nl_to_sql_first",
+        "deep-reasoning"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Strategy"
+    },
+    "tierOverride": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Tieroverride"
+    },
+    "timeoutMs": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Timeoutms"
+    }
+   },
+   "required": [
+    "query",
+    "namespaceId"
+   ],
+   "title": "queryArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "queryOutput",
+   "type": "object"
+  }
+ },
+ "rag_retrieval": {
+  "description": "Retrieve semantically similar document chunks from the knowledge base.\n\n    Performs vector similarity search against indexed documents.\n    Returns chunks with source attribution and relevance scores.\n\n    Args:\n        ctx: MCP request context carrying the caller's identity and bearer token.\n        query: Natural-language search query.\n        namespaceId: The namespace to search within.\n        topK: Maximum number of chunks to return (default 10, max 100).\n        minScore: Minimum similarity score threshold (0.0 to 1.0).\n        sourceFilter: Not supported yet \u2014 leave unset. A non-empty value is\n            rejected with an error rather than silently ignored.\n        entityFilter: Not supported yet \u2014 leave unset. A non-empty value is\n            rejected with an error rather than silently ignored.\n\n    Returns:\n        JSON ``{chunks, trace, queryEmbeddingModel}`` matching the Smithy\n        ``KBSearch`` output.\n    ",
+  "inputSchema": {
+   "properties": {
+    "entityFilter": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Entityfilter"
+    },
+    "minScore": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Minscore"
+    },
+    "namespaceId": {
+     "title": "Namespaceid",
+     "type": "string"
+    },
+    "query": {
+     "title": "Query",
+     "type": "string"
+    },
+    "sourceFilter": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Sourcefilter"
+    },
+    "topK": {
+     "default": 10,
+     "title": "Topk",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "query",
+    "namespaceId"
+   ],
+   "title": "rag_retrievalArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "rag_retrievalOutput",
+   "type": "object"
+  }
+ },
+ "translate_sparql": {
+  "description": "Translate a natural language query to SPARQL using the published ontology.\n\n    Returns the generated SPARQL query and a confidence score.\n    Useful for debugging, previewing what the system will execute, and\n    for agents that want to inspect the query plan before execution.\n\n    Args:\n        ctx: MCP request context carrying the caller's identity and bearer token.\n        query: Natural-language question to translate.\n        namespaceId: The namespace (determines which ontology is used).\n\n    Returns:\n        JSON ``{sparqlQuery, confidence, trace, ontologyVersion}`` matching\n        the Smithy ``TranslateSPARQL`` output.\n    ",
+  "inputSchema": {
+   "properties": {
+    "namespaceId": {
+     "title": "Namespaceid",
+     "type": "string"
+    },
+    "query": {
+     "title": "Query",
+     "type": "string"
+    }
+   },
+   "required": [
+    "query",
+    "namespaceId"
+   ],
+   "title": "translate_sparqlArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "translate_sparqlOutput",
+   "type": "object"
+  }
+ }
+}

@@ -1,0 +1,434 @@
+{
+ "_comment": "Questions for the Playground and what a correct answer must contain. 'numbers': every value must appear in the answer (thousands separators and trailing zeros ignored, tolerance 0.01). 'contains': every entry must appear; an entry that is a list means any one of its alternatives. 'expect_tier': the resolution tier(s) that count for the acceptance item; the tier actually used is read from the trace and recorded. Reference figures come from generate.py --answers.",
+ "_metrics_comment": "Metric names must match ^[a-zA-Z][a-zA-Z0-9_]{0,127}$ (the API refuses anything else), so a Chinese metric gets an ASCII name, a Chinese display label and Chinese synonyms. The expression must be a complete SELECT statement (a bare SUM(...) is refused); dialect TRINO for Glue/Athena sources, POSTGRESQL for the JDBC source.",
+ "metrics": [
+  {
+   "id": "m-en-paid-revenue",
+   "dataset": "glue-en",
+   "name": "paid_revenue",
+   "label": "Paid Revenue",
+   "description": "Total amount of orders whose status is PAID, in USD",
+   "synonyms": [
+    "paid revenue",
+    "paid sales",
+    "collected revenue"
+   ],
+   "table": "orders",
+   "expression": "SELECT SUM(amount) FROM orders WHERE status = 'PAID'",
+   "expected_value": 14746.5,
+   "dialect": "TRINO"
+  },
+  {
+   "id": "m-jdbc-delivered-units",
+   "dataset": "jdbc-postgres",
+   "name": "delivered_units",
+   "label": "Delivered Units",
+   "description": "Total units of shipments whose status is DELIVERED",
+   "synonyms": [
+    "delivered units",
+    "units received"
+   ],
+   "table": "shipments",
+   "expression": "SELECT SUM(units) FROM shipments WHERE status = 'DELIVERED'",
+   "expected_value": 1980,
+   "dialect": "POSTGRESQL"
+  },
+  {
+   "id": "m-zh-paid-revenue",
+   "dataset": "glue-zh",
+   "name": "paid_revenue_zh",
+   "label": "已支付销售额",
+   "description": "状态为已支付的订单金额合计（元）",
+   "synonyms": [
+    "已支付销售额",
+    "实收销售额",
+    "已付款金额"
+   ],
+   "table": "订单",
+   "table_ascii": "dingdan",
+   "expression": "SELECT SUM(\"金额\") FROM \"订单\" WHERE \"状态\" = '已支付'",
+   "expression_ascii": "SELECT SUM(jine) FROM dingdan WHERE zhuangtai = '已支付'",
+   "expected_value": 25278.0,
+   "dialect": "TRINO"
+  }
+ ],
+ "questions": [
+  {
+   "id": "g-en-1",
+   "dataset": "glue-en",
+   "lang": "en",
+   "item": 6,
+   "expect_tier": [
+    2
+   ],
+   "question": "What is the total amount of all orders with status PAID?",
+   "numbers": [
+    14746.5
+   ],
+   "contains": []
+  },
+  {
+   "id": "g-en-2",
+   "dataset": "glue-en",
+   "lang": "en",
+   "item": 6,
+   "expect_tier": [
+    2
+   ],
+   "question": "Which city has the highest total amount of PAID orders, and what is that amount?",
+   "numbers": [
+    4908.5
+   ],
+   "contains": [
+    "Seattle"
+   ],
+   "note": "needs a join orders-customers"
+  },
+  {
+   "id": "g-en-3",
+   "dataset": "glue-en",
+   "lang": "en",
+   "item": 6,
+   "expect_tier": [
+    2
+   ],
+   "question": "How many orders are there in each status?",
+   "numbers": [
+    16,
+    2
+   ],
+   "contains": [
+    "PAID",
+    "PENDING",
+    "CANCELLED"
+   ]
+  },
+  {
+   "id": "g-en-4",
+   "dataset": "glue-en",
+   "lang": "en",
+   "item": 6,
+   "expect_tier": [
+    2
+   ],
+   "question": "Which customer has the highest total amount of PAID orders?",
+   "numbers": [
+    4640
+   ],
+   "contains": [
+    "Harlow Bay Kayak Rentals"
+   ]
+  },
+  {
+   "id": "g-en-t1",
+   "dataset": "glue-en",
+   "lang": "en",
+   "item": 6,
+   "expect_tier": [
+    1
+   ],
+   "requires_metric": "m-en-paid-revenue",
+   "question": "What is the Paid Revenue?",
+   "numbers": [
+    14746.5
+   ],
+   "contains": []
+  },
+  {
+   "id": "j-1",
+   "dataset": "jdbc-postgres",
+   "lang": "en",
+   "item": 6,
+   "expect_tier": [
+    2
+   ],
+   "question": "How many units were shipped in total in shipments with status DELIVERED?",
+   "numbers": [
+    1980
+   ],
+   "contains": []
+  },
+  {
+   "id": "j-2",
+   "dataset": "jdbc-postgres",
+   "lang": "en",
+   "item": 6,
+   "expect_tier": [
+    2
+   ],
+   "question": "Which supplier shipped the most units in DELIVERED shipments, and how many?",
+   "numbers": [
+    570
+   ],
+   "contains": [
+    "Cedar Peak Textiles"
+   ],
+   "note": "needs a join shipments-suppliers"
+  },
+  {
+   "id": "j-3",
+   "dataset": "jdbc-postgres",
+   "lang": "en",
+   "item": 6,
+   "expect_tier": [
+    2
+   ],
+   "question": "Which suppliers are located in China?",
+   "numbers": [],
+   "contains": [
+    "贺兰纺织厂",
+    "西岭户外用品厂"
+   ],
+   "note": "Chinese values from PostgreSQL must come back intact"
+  },
+  {
+   "id": "j-t1",
+   "dataset": "jdbc-postgres",
+   "lang": "en",
+   "item": 6,
+   "expect_tier": [
+    1
+   ],
+   "requires_metric": "m-jdbc-delivered-units",
+   "question": "What is the Delivered Units figure?",
+   "numbers": [
+    1980
+   ],
+   "contains": []
+  },
+  {
+   "id": "d-en-1",
+   "dataset": "docs-en",
+   "lang": "en",
+   "item": 8,
+   "expect_tier": [
+    3
+   ],
+   "question": "How long does the Summit Shield warranty last and which product does it cover?",
+   "numbers": [
+    7
+   ],
+   "contains": [
+    "Alpine Tent"
+   ]
+  },
+  {
+   "id": "d-en-2",
+   "dataset": "docs-en",
+   "lang": "en",
+   "item": 8,
+   "expect_tier": [
+    3
+   ],
+   "question": "What is the Frost Room and which warehouse has it?",
+   "numbers": [],
+   "contains": [
+    "Portland Central",
+    [
+     "minus 20",
+     "-20",
+     "−20"
+    ]
+   ]
+  },
+  {
+   "id": "d-en-3",
+   "dataset": "docs-en",
+   "lang": "en",
+   "item": 8,
+   "expect_tier": [
+    3
+   ],
+   "question": "How many Lighthouse points does a supplier need to remain a preferred supplier?",
+   "numbers": [
+    80
+   ],
+   "contains": []
+  },
+  {
+   "id": "g-zh-1",
+   "dataset": "glue-zh",
+   "lang": "zh",
+   "item": 12,
+   "expect_tier": [
+    2
+   ],
+   "question": "状态为已支付的订单总金额是多少？",
+   "numbers": [
+    25278
+   ],
+   "contains": []
+  },
+  {
+   "id": "g-zh-2",
+   "dataset": "glue-zh",
+   "lang": "zh",
+   "item": 12,
+   "expect_tier": [
+    2
+   ],
+   "question": "哪个城市的已支付订单金额最高？金额是多少？",
+   "numbers": [
+    17410
+   ],
+   "contains": [
+    "银川"
+   ],
+   "note": "需要关联订单与客户"
+  },
+  {
+   "id": "g-zh-3",
+   "dataset": "glue-zh",
+   "lang": "zh",
+   "item": 12,
+   "expect_tier": [
+    2
+   ],
+   "question": "已支付订单中，销售数量最多的产品是哪一个？卖了多少？",
+   "numbers": [
+    136
+   ],
+   "contains": [
+    "八宝茶礼盒"
+   ]
+  },
+  {
+   "id": "g-zh-4",
+   "dataset": "glue-zh",
+   "lang": "zh",
+   "item": 12,
+   "expect_tier": [
+    2
+   ],
+   "question": "每种订单状态各有多少个订单？",
+   "numbers": [
+    11,
+    2,
+    1
+   ],
+   "contains": [
+    "已支付",
+    "待支付",
+    "已取消"
+   ]
+  },
+  {
+   "id": "g-zh-t1",
+   "dataset": "glue-zh",
+   "lang": "zh",
+   "item": 12,
+   "expect_tier": [
+    1
+   ],
+   "requires_metric": "m-zh-paid-revenue",
+   "observation_only": true,
+   "question": "已支付销售额是多少？",
+   "numbers": [
+    25278
+   ],
+   "contains": [],
+   "note": "已知短板一：记录中文问句是否命中指标（Tier 1），不作为通过条件"
+  },
+  {
+   "id": "g-zh-t1b",
+   "dataset": "glue-zh",
+   "lang": "zh",
+   "item": 12,
+   "expect_tier": [
+    1
+   ],
+   "requires_metric": "m-zh-paid-revenue",
+   "observation_only": true,
+   "question": "实收销售额一共多少钱？",
+   "numbers": [
+    25278
+   ],
+   "contains": [],
+   "note": "用同义词问指标；观察项"
+  },
+  {
+   "id": "d-zh-1",
+   "dataset": "docs-zh",
+   "lang": "zh",
+   "item": 12,
+   "expect_tier": [
+    3
+   ],
+   "question": "春芽承诺的具体内容是什么？",
+   "numbers": [
+    5
+   ],
+   "contains": [
+    [
+     "全额退款",
+     "退款"
+    ]
+   ]
+  },
+  {
+   "id": "d-zh-2",
+   "dataset": "docs-zh",
+   "lang": "zh",
+   "item": 12,
+   "expect_tier": [
+    3
+   ],
+   "question": "静香室设在哪个仓库？里面的温度是多少？",
+   "numbers": [
+    5
+   ],
+   "contains": [
+    "杭州龙坞仓"
+   ]
+  },
+  {
+   "id": "d-zh-3",
+   "dataset": "docs-zh",
+   "lang": "zh",
+   "item": 12,
+   "expect_tier": [
+    3
+   ],
+   "question": "供应方需要达到多少分才能保持首选资格？",
+   "numbers": [
+    85
+   ],
+   "contains": []
+  },
+  {
+   "id": "d-zh-x1",
+   "dataset": "docs-zh",
+   "lang": "zh",
+   "item": 12,
+   "expect_tier": [
+    3
+   ],
+   "observation_only": true,
+   "question": "黄签流程是在什么情况下启动的？",
+   "numbers": [],
+   "contains": [
+    [
+     "点仓",
+     "两次"
+    ]
+   ],
+   "note": "已知短板二：两份文件都出现“黄签”（仓储手册的黄签流程、评审纪要的黄签观察名单），观察检索是否混淆"
+  },
+  {
+   "id": "d-zh-x2",
+   "dataset": "docs-zh",
+   "lang": "zh",
+   "item": 12,
+   "expect_tier": [
+    3
+   ],
+   "observation_only": true,
+   "question": "叉车操作证多久复审一次？",
+   "numbers": [
+    24
+   ],
+   "contains": [],
+   "note": "已知短板三：记录回答中夹杂的英文固定文字（原文摘录到 evidence）"
+  }
+ ]
+}

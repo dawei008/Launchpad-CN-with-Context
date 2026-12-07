@@ -1,0 +1,32 @@
+{
+ "seam": "agentcore-runtime-control",
+ "case": "get_runtime_endpoint_default_ready",
+ "captured_at": "2026-12-02T03:10:39Z",
+ "notes": "GetAgentRuntimeEndpoint(endpointName=\"DEFAULT\") on a runtime whose last UpdateAgentRuntime had finished (the runtime read READY on agentRuntimeVersion \"7\" in the same minute). One read; no update was in flight, so the UPDATING shape was not seen. captured_at is the write time of the probe's output file (the probe printed no clock). Timestamps are datetime objects in boto3, written here as ISO text. absent_keys lists the keys of the SDK's model that the parsed answer did not carry; a key the SDK (botocore 1.43.109) does not model, such as the API reference's quarantineStatus, is dropped by its parser and could not have been seen either way. The real id is the text DEFAULT, which does not match the model's id pattern: the SDK does not validate answers.",
+ "request": {
+  "agentRuntimeId": "launchpad_eval_worker_v3_XXXXXX-XXXXXXXXXX",
+  "endpointName": "DEFAULT"
+ },
+ "response_or_error": {
+  "agentRuntimeArn": "arn:aws-cn:bedrock-agentcore:cn-northwest-1:000000000000:runtime/launchpad_eval_worker_v3_XXXXXX-XXXXXXXXXX",
+  "agentRuntimeEndpointArn": "arn:aws-cn:bedrock-agentcore:cn-northwest-1:000000000000:runtime/launchpad_eval_worker_v3_XXXXXX-XXXXXXXXXX/runtime-endpoint/DEFAULT",
+  "createdAt": "2026-12-01T09:19:57.933211+00:00",
+  "id": "DEFAULT",
+  "lastUpdatedAt": "2026-12-01T18:48:31.999256+00:00",
+  "liveVersion": "7",
+  "name": "DEFAULT",
+  "status": "READY"
+ },
+ "absent_keys": [
+  "targetVersion",
+  "description",
+  "failureReason"
+ ],
+ "runtime_at_the_same_time": {
+  "status": "READY",
+  "agentRuntimeVersion": "7",
+  "lastUpdatedAt": "2026-12-01T18:48:31.999207+00:00"
+ },
+ "status": 200,
+ "source": "an operator's machine, a direct read-only call (boto3 1.43.109)"
+}

@@ -1,0 +1,89 @@
+# `coa_sources.database`
+
+Registration, discovery and teardown for **database** sources. This file covers the one
+thing in the module that is easy to get wrong when adding a source sub-type: the sub-type
+enum and the sets the create, delete and scan paths branch on. Everything else is
+documented where it lives.
+
+The sets are in `sub_types.py`; the enum they draw from is generated from Smithy.
+
+## Two spellings of the sub-type, and why both exist
+
+| Where | What it is | Who may import it |
+| --- | --- | --- |
+| `SourceSubType`, in the generated control-plane models | The contract. Covers **every** source category, database and document alike: `GLUE_DATABASE`, `JDBC_DATABASE`, `RDF_SPARQL`, `S3`, `LOCAL_UPLOAD` | Anything that can import the generated server package |
+| `DatabaseSubType`, in `coa_common.constants` | A hand-maintained mirror of the enum's **DATABASE members only** | Serve and ontology-engine, which cannot import the generated control-plane models |
+
+The mirror exists because two components outside this package branch on the same concept
+and cannot reach the generated enum. It is a mirror rather than a second source of truth:
+`packages/sources/tests/unit/database/test_sub_types.py` compares it against the generated
+enum and fails when a DATABASE member is missing. That tripwire matters because the
+failure it catches is silent. A sub-type absent from the mirror drops out of induction on a
+bare `continue`.
+
+`DATABASE_SUB_TYPES` is derived from the mirror rather than re-listed, for the same
+reason.
+
+## The sets
+
+Both are `frozenset`s of sub-type **values**, and both are tested as **membership**.
+Never as equality against one member: that shape fails open for every other member of the
+same set. `GRAPH_BACKED_SUB_TYPES` (`RDF_SPARQL`) lives in `coa_common.constants` and is
+re-exported here: a graph source has no catalog, so its delete removes the record only.
+
+### `FEDERATED_TEARDOWN_SUB_TYPES`
+
+Members: `GLUE_DATABASE`, `JDBC_DATABASE`.
+
+A member's delete tears resources down through the federation provisioner's Lake
+Formation admin role: `glue.delete_catalog`, `lf.deregister_resource`,
+`glue.delete_connection`.
+
+`GLUE_DATABASE` is in the set even though a native Glue source is not federated, because a
+legacy row can carry a provisioned `glueConnectionName` or `athenaDataCatalogName` and
+this teardown is the only thing that removes them.
+
+### `PLATFORM_CATALOG_CLAIM_SUB_TYPES`
+
+Members: `JDBC_DATABASE`.
+
+Create derives a platform catalog name for these and claims it in the ownership record;
+delete must release that claim. The set has to stay in step with the create path, which
+claims for every sub-type that derives a name. A member missing here leaves its derived
+name permanently owned by a source that no longer exists.
+
+`GLUE_DATABASE` is deliberately absent: it is given no derived name, so adding it would
+make every Glue delete try to release a claim that never existed.
+
+## Deciding which sets a new sub-type joins
+
+Answer these in order. The tripwire tests enforce the invariants behind them, so a wrong
+answer fails the suite rather than a deploy.
+
+1. **Does the source have a catalog the federation provisioner created?** If yes, it joins
+   `FEDERATED_TEARDOWN_SUB_TYPES`; if it has no catalog at all, `GRAPH_BACKED_SUB_TYPES`.
+   Between them the two must cover every DATABASE sub-type: a sub-type in neither has its
+   catalog torn down by nothing.
+2. **Does create derive a catalog name and claim it?** If yes, it joins
+   `PLATFORM_CATALOG_CLAIM_SUB_TYPES`.
+3. **Add the member to `DatabaseSubType` in `coa_common.constants`** if it is a DATABASE
+   sub-type. Document sub-types belong in neither the mirror nor any of these sets.
+4. **Check the delete handler.** Adding a set membership changes which arms of
+   `sources_handler`'s delete path run. Read them rather than assuming.
+
+Memberships are deliberately **positive**, so a branch nobody has considered for a new
+sub-type fails closed. A `!= X` guard admits every future sub-type by default.
+
+## What an absent `sourceSubType` means, per set
+
+`sub_type` is read as `item.get("sourceSubType", "")`, and rows predating the attribute
+exist, so `""` is a live row shape. It satisfied every old exclusion and satisfies no new
+membership. What it **must** mean differs per set, which is why no set contains `""`:
+
+| Set | Does `""` take this arm? | Why |
+| --- | --- | --- |
+| `FEDERATED_TEARDOWN_SUB_TYPES` | **Yes**, and the guard tests for it separately (`sub_type in ... or not sub_type`) | A legacy JDBC row whose federation step provisioned a Glue catalog and connection has those stored names, and this teardown is the only thing that removes them |
+| `PLATFORM_CATALOG_CLAIM_SUB_TYPES` | No | A row without a sub-type never claimed a name, so there is none to release |
+
+`""` is tested for at the call site rather than added to a set, so it does not become a
+recognised sub-type value everywhere else that set is used.

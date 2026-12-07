@@ -1,0 +1,25 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "Dynamodb",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:DescribeContinuousBackups"
+      ],
+      "Resource": [
+        "arn:aws-cn:dynamodb:cn-northwest-1:*:table/COA_PREFIX-ENV_NAME-*"
+      ]
+    },
+    {
+      "Sid": "Secretsmanager",
+      "Effect": "Allow",
+      "Action": [
+        "secretsmanager:GetSecretValue"
+      ],
+      "Resource": [
+        "arn:aws-cn:secretsmanager:cn-northwest-1:*:secret:COA_PREFIX-ENV_NAME-idp/*"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,482 @@
+# Lifecycle graph — Runtime canary.
+#
+# The AWS-touching actions (setup, traffic, verdict, rollback) are the ledger emulations of
+# tests/model/test_canary_state_machine.py (`Seams`); advance / complete / cleanup are
+# the real functions with the control-plane / S3 seams recorded.
+graph: runtime_canary
+module: canary
+entity: Runtime canary row (`runtime_canaries`) with its online configs and assignments
+initial: absent
+
+contracts:
+  EE_9:
+    doc: docs/cn/interfaces/evaluation-engine.md
+    section: "9. Routing contract"
+    quote: >-
+      Only the canary's terminal status (`completed` / `rolled_back` / `cleaned`) ends routing … **`complete` is the terminal
+      policy** … `insufficient-data` stays blocked for both actions, and **`complete` is refused on
+      ANY `control-wins`, significant or not** (409 `canary.verdict_blocked` … without the override
+      `advance` answers 409 `canary.override_required`, with `allow_non_significant: true` it proceeds
+  EE_30_10:
+    doc: docs/cn/interfaces/evaluation-engine.md
+    section: "30.10 A rollback holds production on the stable endpoint until it is done"
+    quote: >-
+      running, split `STOPPED` (a rollback began: building, failed, interrupted) | the stable
+      endpoint … Once a rollback began it is finished, not abandoned: `traffic`, `verdict`,
+      `advance` and `complete` answer 409 `canary.stage_not_ready` … `rollback` is accepted as on
+      every running canary
+  EE_30_11:
+    doc: docs/cn/interfaces/evaluation-engine.md
+    section: "30.11 One action at a time, and a rollback that cannot finish"
+    quote: >-
+      A canary whose rollback began (split `STOPPED`) and has no action running opens two things
+      … the write that hands production to DEFAULT. Accepted only when DEFAULT is `READY` on the
+      agent's ledger version
+  UO_S7_6:
+    doc: docs/cn/interfaces/users-and-ownership.md
+    section: "7.6 An evaluation is read by its starter, the agent's owner and an administrator"
+    quote: >-
+      Anybody else is answered the kind's not-found — the same status, code and words as for an
+      id that does not exist — and no list, count or summary carries the row … `_canary_in` →
+      `eval_access` (starter, the champion / challenger agent's creator, administrator)
+  CANARY_STAGES:
+    doc: docs/api.md
+    section: "Console Runtime Canary API — stages and refusals"
+    quote: >-
+      `traffic` before `setup`; `verdict` before traffic; `complete` at stage 0 / 1; `advance` at 1/99
+      | `409 canary.stage_not_ready` with "run canary setup first" / "send traffic at the current
+      weights first" / "reach the final 1/99 stage first" / "the final 1/99 stage must be completed,
+      not advanced" … `traffic` without `dataset_id`; with a `simulated` dataset | `422
+      canary.dataset_required` … `cleanup` twice; `cleanup` on a `cleaned` row | 202 both times,
+      not-found deletes swallowed
+  CANARY_LEDGER:
+    doc: docs/cn/interfaces/testing.md
+    section: "6.1 Model tests — the canary row"
+    quote: >-
+      ledger mirrors the model (status, ramp stage, weights, A/B `RUNNING` while the canary splits ↔
+      `STOPPED` once it is decided or a rollback began, exactly two owner online configs while live,
+      none + no assignments once `cleaned`) … `complete` promotes the candidate spec / version …
+      cleanup idempotent
+  API_CANARY_CREATE:
+    doc: docs/api.md
+    section: "Console Runtime Canary API — stages and refusals"
+    quote: >-
+      inactive or hidden agent → `400 canary.agent_not_active` … second canary on the same agent while one is
+      `running` | `409 canary.already_running`
+  API_CANARY_ADVANCE:
+    doc: docs/api.md
+    section: "Console Runtime Canary API — stages and refusals"
+    quote: >-
+      `advance` to 50/50 then 1/99 … `setup.ramp_stage 1 → 2`, `weights [50,50] → [1,99]`; a new
+      round pops the previous `verdict`
+
+nodes:
+  - id: absent
+  - id: fresh
+  # The ramp is unrolled into its three contract-named stages
+  # (90/10 → 50/50 → 1/99). A cycle would hide the stage counter — `advance` at 1/99 is
+  # refused and `complete` is allowed only there — so a walk around the cycle a
+  # third time would meet answers the graph cannot name. Stage 0 keeps the unsuffixed ids.
+  - id: ready
+  - id: traffic_sent
+  - id: verdict_recorded
+  - id: ready_s1
+  - id: traffic_sent_s1
+  - id: verdict_recorded_s1
+  - id: ready_s2
+  - id: traffic_sent_s2
+  - id: verdict_recorded_s2
+  # §30.10: a rollback stopped the split and its restore build failed — still `running`, every
+  # session on the stable endpoint, only `rollback` accepted. Entered from stage 0 (the state
+  # does not depend on the ramp stage; the model test draws it at every stage).
+  - id: rollback_began
+  - id: completed
+  - id: rolled_back
+  - id: cleaned
+    terminal: true
+
+edges:
+  - id: create_inactive_agent
+    from: absent
+    to: absent
+    kind: refusal
+    via: POST /api/runtime-canaries for a `deploying` agent
+    expect: {status: 400, code: canary.agent_not_active}
+    cites: [API_CANARY_CREATE]
+    ui: {page: /v2/eval/experiments, view: null, controls: [v2-canary-new, v2-canary-agent, v2-canary-create]}
+  - id: seed_running
+    from: absent
+    to: fresh
+    via: the canary row an accepted POST leaves (`status running`, `stage setup`, candidate spec in `artifacts`) — seeded; the real create mints a Runtime version
+    expect: {canary_status: running}
+    cites: [API_CANARY_CREATE]
+    ui: {page: /v2/eval/experiments, view: null, controls: [v2-canary-create]}
+  - id: create_already_running
+    from: fresh
+    to: fresh
+    kind: refusal
+    via: POST /api/runtime-canaries for the same agent while one runs
+    expect: {status: 409, code: canary.already_running}
+    cites: [API_CANARY_CREATE]
+    ui: {page: /v2/eval/experiments, view: null, controls: [v2-canary-create]}
+  - id: traffic_before_setup
+    from: fresh
+    to: fresh
+    kind: refusal
+    via: action traffic before setup
+    expect: {status: 409, code: canary.stage_not_ready}
+    cites: [CANARY_STAGES]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}']}
+  - id: setup
+    from: fresh
+    to: ready
+    via: action setup (emulated — writes the setup / abtest artifacts and two online configs)
+    expect: {status: 202, stage: 0, online_configs: 2}
+    cites: [CANARY_STAGES, CANARY_LEDGER]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}']}
+  - id: setup_twice
+    from: ready
+    to: ready
+    kind: refusal
+    via: action setup again
+    expect: {status: 409, code: canary.stage_not_ready}
+    cites: [CANARY_STAGES]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}']}
+  - id: verdict_before_traffic
+    from: ready
+    to: ready
+    kind: refusal
+    via: action verdict with no traffic at the current weights
+    expect: {status: 409, code: canary.stage_not_ready}
+    cites: [CANARY_STAGES]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}']}
+  - id: traffic_without_dataset
+    from: ready
+    to: ready
+    kind: refusal
+    via: action traffic without dataset_id
+    expect: {status: 422, code: canary.dataset_required}
+    cites: [CANARY_STAGES]
+    ui: {page: /v2/eval/experiments, view: null, controls: [v2-canary-dataset]}
+  - id: traffic
+    from: ready
+    to: traffic_sent
+    via: action traffic {dataset_id}
+    expect: {status: 202, assignments: ">0"}
+    cites: [CANARY_STAGES, CANARY_LEDGER]
+    ui: {page: /v2/eval/experiments, view: null, controls: [v2-canary-dataset, 'v2-canary-action-{action}']}
+  - id: advance_before_verdict
+    from: traffic_sent
+    to: traffic_sent
+    kind: refusal
+    via: action advance with no verdict at the current weights
+    expect: {status: 409, code: canary.stage_not_ready}
+    cites: [CANARY_STAGES]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}']}
+  - id: verdict
+    from: traffic_sent
+    to: verdict_recorded
+    via: action verdict (treatment-wins, significant)
+    expect: {status: 202}
+    cites: [CANARY_STAGES]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}']}
+  - id: member_verdict
+    from: traffic_sent
+    to: traffic_sent
+    kind: refusal
+    via: another member's action verdict (neither the starter nor the agent's creator)
+    expect: {status: 404, code: canary.not_found}
+    cites: [UO_S7_6]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}']}
+  - id: other_member_advance
+    from: verdict_recorded
+    to: verdict_recorded
+    kind: refusal
+    via: another member's action advance (neither the starter nor the agent's creator)
+    expect: {status: 404, code: canary.not_found}
+    cites: [UO_S7_6]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}']}
+  - id: complete_before_final
+    from: verdict_recorded
+    to: verdict_recorded
+    kind: refusal
+    via: action complete at stage 0 (90/10)
+    expect: {status: 409, code: canary.stage_not_ready}
+    cites: [CANARY_STAGES, EE_9]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}']}
+  - id: advance
+    from: verdict_recorded
+    to: ready_s1
+    via: action advance (treatment-wins significant) — 90/10 → 50/50
+    expect: {status: 202, stage: 1}
+    cites: [API_CANARY_ADVANCE, CANARY_STAGES, CANARY_LEDGER]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}']}
+  # ---- stage 1 (50/50) ----
+  - id: verdict_before_traffic_s1
+    from: ready_s1
+    to: ready_s1
+    kind: refusal
+    via: action verdict right after the advance (the new round popped the previous verdict)
+    expect: {status: 409, code: canary.stage_not_ready}
+    cites: [API_CANARY_ADVANCE, CANARY_STAGES]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}']}
+  - id: rollback_s1
+    from: ready_s1
+    to: rolled_back
+    via: action rollback at 50/50
+    expect: {status: 202, abtest: STOPPED}
+    cites: [EE_9, CANARY_STAGES]
+    gap: >-
+      No contract sentence names rollback's precondition (the code allows it for ANY `running`
+      canary, even before setup) nor the `stage_not_ready` answer of a `completed` / `rolled_back`
+      canary ("canary is already <status>"): evaluation-engine.md §9 only names the terminal
+      statuses that end routing.
+    register: canary-rollback-precondition
+    ui: {page: /v2/eval/experiments, view: null, controls: [v2-canary-rollback, v2-confirm-ok]}
+  - id: traffic_s1
+    from: ready_s1
+    to: traffic_sent_s1
+    via: action traffic {dataset_id} at 50/50
+    expect: {status: 202, assignments: ">0"}
+    cites: [CANARY_STAGES, CANARY_LEDGER]
+    ui: {page: /v2/eval/experiments, view: null, controls: [v2-canary-dataset, 'v2-canary-action-{action}']}
+  - id: advance_before_verdict_s1
+    from: traffic_sent_s1
+    to: traffic_sent_s1
+    kind: refusal
+    via: action advance with no verdict at 50/50
+    expect: {status: 409, code: canary.stage_not_ready}
+    cites: [CANARY_STAGES]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}']}
+  - id: verdict_s1
+    from: traffic_sent_s1
+    to: verdict_recorded_s1
+    via: action verdict at 50/50 (treatment-wins, significant)
+    expect: {status: 202}
+    cites: [CANARY_STAGES]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}']}
+  - id: member_verdict_s1
+    from: traffic_sent_s1
+    to: traffic_sent_s1
+    kind: refusal
+    via: another member's action verdict at 50/50 (neither the starter nor the agent's creator)
+    expect: {status: 404, code: canary.not_found}
+    cites: [UO_S7_6]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}']}
+  - id: other_member_advance_s1
+    from: verdict_recorded_s1
+    to: verdict_recorded_s1
+    kind: refusal
+    via: another member's action advance at 50/50 (neither the starter nor the agent's creator)
+    expect: {status: 404, code: canary.not_found}
+    cites: [UO_S7_6]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}']}
+  - id: complete_before_final_s1
+    from: verdict_recorded_s1
+    to: verdict_recorded_s1
+    kind: refusal
+    via: action complete at stage 1 (50/50)
+    expect: {status: 409, code: canary.stage_not_ready}
+    cites: [CANARY_STAGES, EE_9]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}']}
+  - id: advance_s1
+    from: verdict_recorded_s1
+    to: ready_s2
+    via: action advance (treatment-wins significant) — 50/50 → 1/99
+    expect: {status: 202, stage: 2}
+    cites: [API_CANARY_ADVANCE, CANARY_STAGES, CANARY_LEDGER]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}']}
+  # ---- stage 2 (1/99, final) ----
+  - id: verdict_before_traffic_s2
+    from: ready_s2
+    to: ready_s2
+    kind: refusal
+    via: action verdict right after the advance to 1/99
+    expect: {status: 409, code: canary.stage_not_ready}
+    cites: [API_CANARY_ADVANCE, CANARY_STAGES]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}']}
+  - id: rollback_s2
+    from: ready_s2
+    to: rolled_back
+    via: action rollback at 1/99
+    expect: {status: 202, abtest: STOPPED}
+    cites: [EE_9, CANARY_STAGES]
+    gap: >-
+      No contract sentence names rollback's precondition (the code allows it for ANY `running`
+      canary, even before setup) nor the `stage_not_ready` answer of a `completed` / `rolled_back`
+      canary ("canary is already <status>"): evaluation-engine.md §9 only names the terminal
+      statuses that end routing.
+    register: canary-rollback-precondition
+    ui: {page: /v2/eval/experiments, view: null, controls: [v2-canary-rollback, v2-confirm-ok]}
+  - id: traffic_s2
+    from: ready_s2
+    to: traffic_sent_s2
+    via: action traffic {dataset_id} at 1/99
+    expect: {status: 202, assignments: ">0"}
+    cites: [CANARY_STAGES, CANARY_LEDGER]
+    ui: {page: /v2/eval/experiments, view: null, controls: [v2-canary-dataset, 'v2-canary-action-{action}']}
+  - id: advance_before_verdict_s2
+    from: traffic_sent_s2
+    to: traffic_sent_s2
+    kind: refusal
+    via: action advance with no verdict at 1/99
+    expect: {status: 409, code: canary.stage_not_ready}
+    cites: [CANARY_STAGES]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}']}
+  - id: verdict_s2
+    from: traffic_sent_s2
+    to: verdict_recorded_s2
+    via: action verdict at 1/99 (treatment-wins, significant)
+    expect: {status: 202}
+    cites: [CANARY_STAGES]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}']}
+  - id: member_verdict_s2
+    from: traffic_sent_s2
+    to: traffic_sent_s2
+    kind: refusal
+    via: another member's action verdict at 1/99 (neither the starter nor the agent's creator)
+    expect: {status: 404, code: canary.not_found}
+    cites: [UO_S7_6]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}']}
+  - id: other_member_advance_s2
+    from: verdict_recorded_s2
+    to: verdict_recorded_s2
+    kind: refusal
+    via: another member's action advance at 1/99 (neither the starter nor the agent's creator)
+    expect: {status: 404, code: canary.not_found}
+    cites: [UO_S7_6]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}']}
+  - id: advance_at_final
+    from: verdict_recorded_s2
+    to: verdict_recorded_s2
+    kind: refusal
+    via: action advance at 1/99 ("the final 1/99 stage must be completed, not advanced")
+    expect: {status: 409, code: canary.stage_not_ready}
+    cites: [CANARY_STAGES]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}']}
+  - id: complete_final
+    from: verdict_recorded_s2
+    to: completed
+    via: action complete at the final 1/99 stage with a treatment-wins verdict
+    expect: {status: 202, agent_version: candidate, abtest: STOPPED}
+    cites: [EE_9, CANARY_STAGES, CANARY_LEDGER]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}', v2-confirm-ok]}
+  - id: rollback
+    from: ready
+    to: rolled_back
+    via: action rollback (allowed for ANY running canary)
+    expect: {status: 202, abtest: STOPPED}
+    cites: [EE_9, CANARY_STAGES]
+    gap: >-
+      No contract sentence names rollback's precondition (the code allows it for ANY `running`
+      canary, even before setup) nor the `stage_not_ready` answer of a `completed` / `rolled_back`
+      canary ("canary is already <status>"): evaluation-engine.md §9 only names the terminal
+      statuses that end routing.
+    register: canary-rollback-precondition
+    ui: {page: /v2/eval/experiments, view: null, controls: [v2-canary-rollback, v2-confirm-ok]}
+  - id: rollback_build_fails
+    from: ready
+    to: rollback_began
+    via: action rollback whose restore build fails after the split was stopped
+    expect: {status: 202, abtest: STOPPED, canary_status: running}
+    cites: [EE_30_10]
+    ui: {page: /v2/eval/experiments, view: null, controls: [v2-canary-rollback, v2-confirm-ok]}
+  - id: action_after_failed_rollback
+    from: rollback_began
+    to: rollback_began
+    kind: refusal
+    via: action traffic {dataset_id} on a canary whose rollback began (accepted at `ready` a step earlier)
+    expect: {status: 409, code: canary.stage_not_ready, reason: "retry the rollback"}
+    cites: [EE_30_10]
+    ui: null
+  - id: cleanup_after_failed_rollback
+    from: rollback_began
+    to: rollback_began
+    kind: refusal
+    via: action cleanup while DEFAULT is not READY on a version a re-publish of the agent made
+    expect: {status: 409, code: canary.cleanup_requires_decision, state: rollback_began}
+    cites: [EE_30_11]
+    ui: null
+  - id: cleanup_after_republish
+    from: rollback_began
+    to: cleaned
+    via: the agent was re-published beside the rollback and DEFAULT is READY on that version — action cleanup
+    expect: {status: 202, online_configs: 0, assignments: 0}
+    cites: [EE_30_11]
+    ui: {page: /v2/eval/experiments, view: null, controls: [v2-canary-cleanup, v2-confirm-ok]}
+  - id: rollback_retry
+    from: rollback_began
+    to: rolled_back
+    via: action rollback again — the restore build succeeds
+    expect: {status: 202, abtest: STOPPED}
+    cites: [EE_30_10]
+    ui: {page: /v2/eval/experiments, view: null, controls: ['v2-canary-action-{action}']}
+  - id: rollback_fresh
+    from: fresh
+    to: rolled_back
+    via: action rollback before setup
+    expect: {status: 202}
+    cites: [EE_9, CANARY_STAGES]
+    gap: >-
+      No contract sentence names rollback's precondition (the code allows it for ANY `running`
+      canary, even before setup) nor the `stage_not_ready` answer of a `completed` / `rolled_back`
+      canary ("canary is already <status>"): evaluation-engine.md §9 only names the terminal
+      statuses that end routing.
+    register: canary-rollback-precondition
+    ui: {page: /v2/eval/experiments, view: null, controls: [v2-canary-rollback, v2-confirm-ok]}
+  - id: action_after_complete
+    from: completed
+    to: completed
+    kind: refusal
+    via: action advance on a completed canary
+    expect: {status: 409, code: canary.stage_not_ready}
+    cites: [EE_9, CANARY_STAGES]
+    gap: >-
+      No contract sentence names rollback's precondition (the code allows it for ANY `running`
+      canary, even before setup) nor the `stage_not_ready` answer of a `completed` / `rolled_back`
+      canary ("canary is already <status>"): evaluation-engine.md §9 only names the terminal
+      statuses that end routing.
+    register: canary-rollback-precondition
+    ui: null
+  - id: action_after_rollback
+    from: rolled_back
+    to: rolled_back
+    kind: refusal
+    via: action traffic on a rolled-back canary
+    expect: {status: 409, code: canary.stage_not_ready}
+    cites: [EE_9, CANARY_STAGES]
+    gap: >-
+      No contract sentence names rollback's precondition (the code allows it for ANY `running`
+      canary, even before setup) nor the `stage_not_ready` answer of a `completed` / `rolled_back`
+      canary ("canary is already <status>"): evaluation-engine.md §9 only names the terminal
+      statuses that end routing.
+    register: canary-rollback-precondition
+    ui: null
+  - id: cleanup_completed
+    from: completed
+    to: cleaned
+    via: action cleanup
+    expect: {status: 202, online_configs: 0, assignments: 0}
+    cites: [CANARY_STAGES, CANARY_LEDGER]
+    ui: {page: /v2/eval/experiments, view: null, controls: [v2-canary-cleanup, v2-confirm-ok]}
+  - id: cleanup_rolled_back
+    from: rolled_back
+    to: cleaned
+    via: action cleanup
+    expect: {status: 202, online_configs: 0, assignments: 0}
+    cites: [CANARY_STAGES, CANARY_LEDGER]
+    ui: {page: /v2/eval/experiments, view: null, controls: [v2-canary-cleanup, v2-confirm-ok]}
+  - id: cleanup_again
+    from: cleaned
+    to: cleaned
+    via: action cleanup on a cleaned canary (idempotent)
+    expect: {status: 202, online_configs: 0}
+    cites: [CANARY_STAGES, CANARY_LEDGER]
+    ui: {page: /v2/eval/experiments, view: null, controls: [v2-canary-cleanup, v2-confirm-ok]}
+  - id: create_after_cleaned
+    from: cleaned
+    to: fresh
+    via: a second canary on the same agent once the first is cleaned (seeded like the first)
+    expect: {canary_status: running}
+    cites: [API_CANARY_CREATE]
+    ui: {page: /v2/eval/experiments, view: null, controls: [v2-canary-create]}

@@ -1,0 +1,211 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "Lambda",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:InvokeFunction"
+      ],
+      "Resource": [
+        "arn:aws-cn:lambda:cn-northwest-1:*:function:COA_PREFIX-ENV_NAME-*"
+      ]
+    },
+    {
+      "Sid": "Logs",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:FilterLogEvents",
+        "logs:PutRetentionPolicy"
+      ],
+      "Resource": [
+        "arn:aws-cn:logs:cn-northwest-1:*:log-group:/aws/bedrock-agentcore/runtimes/COA_PREFIX_ENV_NAME_*"
+      ]
+    },
+    {
+      "Sid": "Rds",
+      "Effect": "Allow",
+      "Action": [
+        "rds:ModifyDBCluster",
+        "rds:ModifyDBInstance"
+      ],
+      "Resource": [
+        "arn:aws-cn:rds:cn-northwest-1:*:db:COA_PREFIX-ENV_NAME-*",
+        "arn:aws-cn:rds:cn-northwest-1:*:cluster:COA_PREFIX-ENV_NAME-*",
+        "arn:aws-cn:rds:cn-northwest-1:*:subgrp:COA_PREFIX-ENV_NAME-*"
+      ]
+    },
+    {
+      "Sid": "Read",
+      "Effect": "Allow",
+      "Action": [
+        "apigateway:GET",
+        "bedrock-agentcore:GetAgentRuntime",
+        "bedrock-agentcore:GetGateway",
+        "bedrock-agentcore:GetGatewayTarget",
+        "bedrock-agentcore:GetResourcePolicy",
+        "bedrock-agentcore:ListAgentRuntimes",
+        "bedrock-agentcore:ListApiKeyCredentialProviders",
+        "bedrock-agentcore:ListGatewayTargets",
+        "bedrock-agentcore:ListGateways",
+        "bedrock-agentcore:ListWorkloadIdentities",
+        "cloudformation:DescribeChangeSet",
+        "cloudformation:DescribeStackEvents",
+        "cloudformation:DescribeStackResource",
+        "cloudformation:DescribeStacks",
+        "cloudformation:GetStackPolicy",
+        "cloudformation:GetTemplateSummary",
+        "cloudformation:ListStackResources",
+        "cloudformation:ListStacks",
+        "cloudtrail:LookupEvents",
+        "cloudwatch:DescribeAlarms",
+        "cognito-idp:DescribeUserPoolClient",
+        "dynamodb:DescribeTable",
+        "ec2:Describe*",
+        "ec2:GetSecurityGroupsForVpc",
+        "ecs:DescribeServices",
+        "elasticloadbalancing:Describe*",
+        "iam:GetGroupPolicy",
+        "iam:GetInstanceProfile",
+        "iam:GetPolicy",
+        "iam:GetPolicyVersion",
+        "iam:GetRole",
+        "iam:GetRolePolicy",
+        "iam:GetUserPolicy",
+        "iam:ListAttachedRolePolicies",
+        "iam:ListEntitiesForPolicy",
+        "iam:ListInstanceProfiles",
+        "iam:ListPolicies",
+        "iam:ListPolicyVersions",
+        "iam:ListRolePolicies",
+        "iam:ListRoles",
+        "kms:DescribeKey",
+        "kms:GetKeyPolicy",
+        "kms:GetKeyRotationStatus",
+        "kms:ListAliases",
+        "kms:ListKeys",
+        "kms:ListResourceTags",
+        "lakeformation:GetDataLakeSettings",
+        "lambda:GetAccountSettings",
+        "logs:DescribeLogGroups",
+        "logs:DescribeResourcePolicies",
+        "rds:DescribeDBClusters",
+        "rds:DescribeDBInstances",
+        "route53:ListHostedZonesByVPC",
+        "s3:GetAccelerateConfiguration",
+        "s3:GetAnalyticsConfiguration",
+        "s3:GetBucket*",
+        "s3:GetEncryptionConfiguration",
+        "s3:GetIntelligentTieringConfiguration",
+        "s3:GetInventoryConfiguration",
+        "s3:GetLifecycleConfiguration",
+        "s3:GetMetricsConfiguration",
+        "s3:GetReplicationConfiguration",
+        "s3:ListAllMyBuckets",
+        "s3:ListTagsForResource",
+        "s3tables:GetTable",
+        "s3tables:GetTableMetadataLocation",
+        "secretsmanager:DescribeSecret",
+        "servicequotas:GetServiceQuota",
+        "ssm:DescribeAssociation",
+        "ssm:DescribeInstanceInformation",
+        "ssm:DescribeParameters",
+        "ssm:GetCommandInvocation",
+        "ssm:ListAssociations",
+        "ssm:ListTagsForResource",
+        "sts:GetCallerIdentity"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "S3",
+      "Effect": "Allow",
+      "Action": [
+        "s3:AbortMultipartUpload",
+        "s3:CreateBucket",
+        "s3:DeleteBucket",
+        "s3:DeleteBucketPolicy",
+        "s3:DeleteBucketWebsite",
+        "s3:DeleteObject",
+        "s3:GetObject",
+        "s3:ListBucket",
+        "s3:PutAccelerateConfiguration",
+        "s3:PutAnalyticsConfiguration",
+        "s3:PutBucketAbac",
+        "s3:PutBucketAcl",
+        "s3:PutBucketCORS",
+        "s3:PutBucketLogging",
+        "s3:PutBucketNotification",
+        "s3:PutBucketObjectLockConfiguration",
+        "s3:PutBucketOwnershipControls",
+        "s3:PutBucketPolicy",
+        "s3:PutBucketPublicAccessBlock",
+        "s3:PutBucketTagging",
+        "s3:PutBucketVersioning",
+        "s3:PutBucketWebsite",
+        "s3:PutEncryptionConfiguration",
+        "s3:PutIntelligentTieringConfiguration",
+        "s3:PutInventoryConfiguration",
+        "s3:PutLifecycleConfiguration",
+        "s3:PutMetricsConfiguration",
+        "s3:PutObject",
+        "s3:PutObjectAcl",
+        "s3:PutReplicationConfiguration",
+        "s3:TagResource",
+        "s3:UntagResource"
+      ],
+      "Resource": [
+        "arn:aws-cn:s3:::lpcoa-ENV_NAME-*",
+        "arn:aws-cn:s3:::launchpad-artifacts-*-cn-northwest-1-ENV_NAME/*"
+      ]
+    },
+    {
+      "Sid": "Secretsmanager",
+      "Effect": "Allow",
+      "Action": [
+        "secretsmanager:CreateSecret",
+        "secretsmanager:PutSecretValue"
+      ],
+      "Resource": [
+        "arn:aws-cn:secretsmanager:cn-northwest-1:*:secret:COA_PREFIX-ENV_NAME-*"
+      ]
+    },
+    {
+      "Sid": "Ssm",
+      "Effect": "Allow",
+      "Action": [
+        "ssm:AddTagsToResource",
+        "ssm:DeleteParameter",
+        "ssm:GetParameter",
+        "ssm:GetParameters",
+        "ssm:GetParametersByPath",
+        "ssm:PutParameter",
+        "ssm:RemoveTagsFromResource",
+        "ssm:SendCommand",
+        "ssm:StartSession"
+      ],
+      "Resource": [
+        "arn:aws-cn:ssm:cn-northwest-1:*:parameter/COA_PREFIX/*",
+        "arn:aws-cn:ssm:cn-northwest-1:*:parameter/launchpad/ENV_NAME/*",
+        "arn:aws-cn:ssm:cn-northwest-1:*:parameter/launchpad-*-ENV_NAME",
+        "arn:aws-cn:ssm:cn-northwest-1:*:parameter/launchpad-*-ENV_NAME-*",
+        "arn:aws-cn:ssm:cn-northwest-1:*:parameter/cdk-bootstrap/*",
+        "arn:aws-cn:ssm:cn-northwest-1::parameter/aws/service/*",
+        "arn:aws-cn:ssm:cn-northwest-1::document/AWS-RunShellScript",
+        "arn:aws-cn:ssm:cn-northwest-1:*:document/SSM-SessionManagerRunShell",
+        "arn:aws-cn:ec2:cn-northwest-1:*:instance/*"
+      ]
+    },
+    {
+      "Sid": "Sts",
+      "Effect": "Allow",
+      "Action": [
+        "sts:AssumeRole"
+      ],
+      "Resource": [
+        "arn:aws-cn:iam::*:role/cdk-*-role-*-cn-northwest-1"
+      ]
+    }
+  ]
+}

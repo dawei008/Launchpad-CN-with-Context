@@ -1,0 +1,91 @@
+// Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+// SPDX-License-Identifier: Apache-2.0
+// Modified from the upstream original. See NOTICE at the repository root.
+
+/**
+ * Structured editor for a per-table column denylist.
+ *
+ * The editor operates on an array of {@link ColumnDenylistRow} so that empty
+ * or in-progress rows are preserved while editing. A row with a table and no
+ * column is a complete one: an entry that denies nothing (it opens the view
+ * it names). Convert to/from the wire shape (`Record<string, string[]>`) with
+ * the helpers in `@utils/grant-overrides`.
+ */
+import React from "react";
+import AttributeEditor from "@cloudscape-design/components/attribute-editor";
+import Input from "@cloudscape-design/components/input";
+import { TokenInput } from "@components/TokenInput";
+import { useAppI18n } from "../../i18n/LocaleProvider";
+
+export interface ColumnDenylistRow {
+  table: string;
+  columns: string[];
+}
+
+export interface ColumnDenylistEditorProps {
+  value: ColumnDenylistRow[];
+  onChange: (rows: ColumnDenylistRow[]) => void;
+  disabled?: boolean;
+}
+
+export const ColumnDenylistEditor: React.FC<ColumnDenylistEditorProps> = ({
+  value,
+  onChange,
+  disabled = false,
+}) => {
+  const { t } = useAppI18n();
+  const updateRow = (index: number, patch: Partial<ColumnDenylistRow>) => {
+    onChange(value.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  };
+
+  return (
+    <AttributeEditor<ColumnDenylistRow>
+      items={value}
+      addButtonText={t("Add table")}
+      removeButtonText={t("Remove")}
+      empty={t("No column restrictions. Add a table to deny specific columns.")}
+      disableAddButton={disabled}
+      onAddButtonClick={() => onChange([...value, { table: "", columns: [] }])}
+      onRemoveButtonClick={({ detail }) =>
+        onChange(value.filter((_, i) => i !== detail.itemIndex))
+      }
+      definition={[
+        {
+          label: t("Table"),
+          control: (item, index) => (
+            <Input
+              value={item.table}
+              onChange={({ detail }) =>
+                updateRow(index, { table: detail.value })
+              }
+              placeholder="customers"
+              ariaLabel={t("Table name for row {row}", { row: index + 1 })}
+              disabled={disabled}
+            />
+          ),
+        },
+        {
+          label: t("Denied columns"),
+          control: (item, index) => (
+            <TokenInput
+              value={item.columns}
+              onChange={(columns) => updateRow(index, { columns })}
+              placeholder="ssn"
+              ariaLabel={t("Denied columns for row {row}", { row: index + 1 })}
+              disabled={disabled}
+            />
+          ),
+          // A row that names a table and no column is written as an entry that
+          // denies nothing: say so, where the reader would otherwise take the
+          // row for unfinished.
+          constraintText: (item) =>
+            item.table.trim() && item.columns.length === 0
+              ? t(
+                  "No column is denied. This entry opens a view only when its name is the view's registered name, written schema.view.",
+                )
+              : undefined,
+        },
+      ]}
+    />
+  );
+};

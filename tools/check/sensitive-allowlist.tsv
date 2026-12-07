@@ -1,0 +1,122 @@
+# 放行名单：类别<TAB>值或 sha256:<前 12 位><TAB>理由
+# 只放公开的或本来就是假的值。真实的账号 ID、密钥、个人邮箱不能放行，只能改掉。
+# sha256 的写法用于不想把原值再抄一遍的条目；前 12 位由 scan-sensitive.py --show-context 打印。
+#
+# ── 邮箱：上游公开文件里的角色地址和测试夹具 ──
+email	aws-security@amazon.com	coa/SECURITY.md 里公开的漏洞报告地址
+email	opensource-codeofconduct@amazon.com	coa/CODE_OF_CONDUCT.md 里公开的行为准则联系地址
+email	nobody@amazon.com	COA 默认管理员的占位邮箱（infra/lib/constants.ts），收不到邮件
+email	foo+123@amazon.com	COA 测试夹具：主体键转义的输入
+email	foo%2b123@amazon.com	COA 测试夹具：主体键转义的期望输出
+# ── 公网 IP：测试里故意取在私有网段边界之外的值 ──
+public-ip	172.15.0.1	COA 测试：紧挨私有网段之外的边界值，用来验证地址校验
+public-ip	172.32.0.1	COA 测试：紧挨私有网段之外的边界值，用来验证地址校验
+public-ip	172.32.0.9	COA 测试：紧挨私有网段之外的边界值，用来验证地址校验
+public-ip	192.169.1.1	COA 测试：紧挨私有网段之外的边界值，用来验证地址校验
+public-ip	11.0.0.1	COA 测试：紧挨私有网段之外的边界值，用来验证地址校验
+public-ip	52.83.0.1	COA 测试：AWS 命令行替身的一个怪输出（tests/unit/test_check_query_trace_table.py）
+public-ip	223.5.5.5	探测连通性用的对照地址：境内一家公共 DNS 的公开地址，不是本项目的地址
+public-ip	1.12.12.12	探测连通性用的对照地址：境内另一家公共 DNS 的公开地址，不是本项目的地址
+# ── 12 位数：不在账号上下文里、有人看过的 ──
+# ── 密钥样字符串：测试里的假值 ──
+secret	sha256:2a32fc96aa91	COA 测试：SESSION_TOKEN 是一句说明文字，验证它不进日志
+secret	sha256:d80597df6ad0	COA 测试：示例 JWT，签名段是 signature-value 的编码
+number-12	sha256:2ffb9a3d4059	Launchpad 端到端测试里的一道算术题的答案（tests/e2e/cn/15-builtin-tools.spec.ts）
+# ── 资源标识与主机名：上游测试里编的值，冻结环境自己的文档里没有（已逐个比对）──
+resource-id	sha256:b2049a0a349b	COA 上游测试的常量（connectors/databricks/cdk/test/databricks-connector-stack.test.ts）
+resource-id	sha256:9902abc29f21	COA 上游测试的常量（connectors/databricks/cdk/test/databricks-connector-stack.test.ts）
+resource-id	sha256:117b25bdebb8	COA 上游测试的常量（connectors/databricks/cdk/test/databricks-connector-stack.test.ts）
+resource-id	sha256:39e148ae15fa	COA 上游测试的常量（connectors/databricks/cdk/test/helpers.ts）
+resource-id	sha256:1b8f2713dec2	COA 上游测试的常量（connectors/databricks/cdk/test/helpers.ts）
+resource-id	sha256:9fecf611b518	COA 上游测试的常量（connectors/databricks/cdk/test/helpers.ts）
+resource-id	sha256:e8624a1400ee	COA 上游测试里商业区的示例接口地址（infra/test/constructs/public-ui-csp.test.ts）
+resource-id	sha256:40e0cdb3f93d	COA 上游测试的常量（infra/test/scripts/ssm-refs-check.test.ts）
+resource-id	sha256:47ba537736d9	Launchpad 测试里编的端点标识（backend/tests/test_cn_distribution.py），冻结环境的文档里没有
+# ── 平台生成的资源名的形状（<名字>-<10 位后缀>）：不是资源名的，和上游公开文件里原有的 ──
+resource-id	s3transfer	Python 包名 types-s3transfer 的后半截（coa/NOTICE），不是资源名
+resource-id	sha256:f630dc9f6441	上游公开仓库的原件里的网关工具名（launchpad/backend/tests/fixtures/harness_export_main.py，与上游逐字相同，不是我们环境的）
+# ── 主机名：公开的站点。按后缀放行（写 github.com，api.github.com 也过）。一套真实部署的域名不能放行，只能改掉 ──
+host	amazonaws.com	AWS 的公开域名：服务端点、控制台、文档、镜像仓库
+host	amazonaws.com.cn	AWS 的公开域名：服务端点、控制台、文档、镜像仓库
+host	amazonaws.cn	AWS 的公开域名：服务端点、控制台、文档、镜像仓库
+host	amazonaws-us-gov.com	AWS 的公开域名：服务端点、控制台、文档、镜像仓库
+host	amazon.com	AWS 的公开域名：服务端点、控制台、文档、镜像仓库
+host	amazonwebservices.com.cn	AWS 的公开域名：服务端点、控制台、文档、镜像仓库
+host	amazoncognito.com	AWS 的公开域名：服务端点、控制台、文档、镜像仓库
+host	cloudfront.net	AWS 的公开域名：服务端点、控制台、文档、镜像仓库
+host	ecr.aws	AWS 的公开域名：服务端点、控制台、文档、镜像仓库
+host	api.aws	AWS 的公开域名：服务端点、控制台、文档、镜像仓库
+host	on.aws	AWS 的公开域名：服务端点、控制台、文档、镜像仓库
+host	workshops.aws	AWS 的公开域名：服务端点、控制台、文档、镜像仓库
+host	w3.org	标准、规范和公开的词汇表（本体、许可、协议）
+host	schema.org	标准、规范和公开的词汇表（本体、许可、协议）
+host	json-schema.org	标准、规范和公开的词汇表（本体、许可、协议）
+host	xmlns.com	标准、规范和公开的词汇表（本体、许可、协议）
+host	purl.org	标准、规范和公开的词汇表（本体、许可、协议）
+host	dublincore.org	标准、规范和公开的词汇表（本体、许可、协议）
+host	w3id.org	标准、规范和公开的词汇表（本体、许可、协议）
+host	obolibrary.org	标准、规范和公开的词汇表（本体、许可、协议）
+host	edmcouncil.org	标准、规范和公开的词汇表（本体、许可、协议）
+host	fibo.org	标准、规范和公开的词汇表（本体、许可、协议）
+host	ontop-vkg.org	标准、规范和公开的词汇表（本体、许可、协议）
+host	spdx.org	标准、规范和公开的词汇表（本体、许可、协议）
+host	openid.net	标准、规范和公开的词汇表（本体、许可、协议）
+host	contributor-covenant.org	标准、规范和公开的词汇表（本体、许可、协议）
+host	arxiv.org	标准、规范和公开的词汇表（本体、许可、协议）
+host	sil.org	标准、规范和公开的词汇表（本体、许可、协议）
+host	upatras.gr	标准、规范和公开的词汇表（本体、许可、协议）
+host	github.com	代码托管、包仓库和工具的官网
+host	githubusercontent.com	代码托管、包仓库和工具的官网
+host	gitlab.com	代码托管、包仓库和工具的官网
+host	bitbucket.org	代码托管、包仓库和工具的官网
+host	gitee.com	代码托管、包仓库和工具的官网
+host	pypi.org	代码托管、包仓库和工具的官网
+host	pythonhosted.org	代码托管、包仓库和工具的官网
+host	npmjs.org	代码托管、包仓库和工具的官网
+host	nodejs.org	代码托管、包仓库和工具的官网
+host	nodesource.com	代码托管、包仓库和工具的官网
+host	docker.io	代码托管、包仓库和工具的官网
+host	quay.io	代码托管、包仓库和工具的官网
+host	rustup.rs	代码托管、包仓库和工具的官网
+host	astral.sh	代码托管、包仓库和工具的官网
+host	pnpm.io	代码托管、包仓库和工具的官网
+host	gradle.org	代码托管、包仓库和工具的官网
+host	maven.org	代码托管、包仓库和工具的官网
+host	apache.org	代码托管、包仓库和工具的官网
+host	pytorch.org	代码托管、包仓库和工具的官网
+host	ubuntu.com	代码托管、包仓库和工具的官网
+host	jsdelivr.net	代码托管、包仓库和工具的官网
+host	shields.io	代码托管、包仓库和工具的官网
+host	git-scm.com	代码托管、包仓库和工具的官网
+host	sqlalche.me	代码托管、包仓库和工具的官网
+host	cloudscape.design	代码托管、包仓库和工具的官网
+host	strandsagents.com	代码托管、包仓库和工具的官网
+host	unstructured.io	代码托管、包仓库和工具的官网
+host	langchain.com	代码托管、包仓库和工具的官网
+host	opensearch.org	代码托管、包仓库和工具的官网
+host	keycloak.org	代码托管、包仓库和工具的官网
+host	tsinghua.edu.cn	境内的公共镜像站：构建时可以换用的源
+host	nju.edu.cn	境内的公共镜像站：构建时可以换用的源
+host	ustc.edu.cn	境内的公共镜像站：构建时可以换用的源
+host	npmmirror.com	境内的公共镜像站：构建时可以换用的源
+host	aliyun.com	境内的公共镜像站：构建时可以换用的源
+host	tencent.com	境内的公共镜像站：构建时可以换用的源
+host	okta.com	别家的公开服务：当作身份提供方、数据源、模型服务的例子，或探测连通性的对照站点
+host	auth0.com	别家的公开服务：当作身份提供方、数据源、模型服务的例子，或探测连通性的对照站点
+host	microsoftonline.com	别家的公开服务：当作身份提供方、数据源、模型服务的例子，或探测连通性的对照站点
+host	microsoftonline.cn	别家的公开服务：当作身份提供方、数据源、模型服务的例子，或探测连通性的对照站点
+host	microsoft.com	别家的公开服务：当作身份提供方、数据源、模型服务的例子，或探测连通性的对照站点
+host	google.com	别家的公开服务：当作身份提供方、数据源、模型服务的例子，或探测连通性的对照站点
+host	snowflakecomputing.com	别家的公开服务：当作身份提供方、数据源、模型服务的例子，或探测连通性的对照站点
+host	openai.com	别家的公开服务：当作身份提供方、数据源、模型服务的例子，或探测连通性的对照站点
+host	ppinfra.com	别家的公开服务：当作身份提供方、数据源、模型服务的例子，或探测连通性的对照站点
+host	siliconflow.cn	别家的公开服务：当作身份提供方、数据源、模型服务的例子，或探测连通性的对照站点
+host	deepwiki.com	别家的公开服务：当作身份提供方、数据源、模型服务的例子，或探测连通性的对照站点
+host	cloudflare.com	别家的公开服务：当作身份提供方、数据源、模型服务的例子，或探测连通性的对照站点
+host	badssl.com	别家的公开服务：当作身份提供方、数据源、模型服务的例子，或探测连通性的对照站点
+host	parallax.aws	COA 上游的测试和夹具里的值（那些文件与上游公开仓库逐字相同，或只改了别处）
+host	uvcyber.com	COA 上游的测试和夹具里的值（那些文件与上游公开仓库逐字相同，或只改了别处）
+host	found.org	COA 上游的测试和夹具里的值（那些文件与上游公开仓库逐字相同，或只改了别处）
+host	ontologyxexample.com	COA 上游的测试和夹具里的值（那些文件与上游公开仓库逐字相同，或只改了别处）
+host	amazon.de	COA 上游的测试和夹具里的值（那些文件与上游公开仓库逐字相同，或只改了别处）
+host	ontology.example.cn	内部记录里引的一条测试标题用过的示例主机，编的；记录不改

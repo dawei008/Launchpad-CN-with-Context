@@ -1,0 +1,39 @@
+# A provider that is not Keycloak, for idp/scripts/run_other_provider.sh: Dex, on a loopback port.
+# Everything here is what an external provider's administrator would set up from
+# docs/cn/interfaces/external-idp.md, with names that are not the bundled provider's.
+# __ISSUER__ and the two __SECRET__ words are filled in by the script; nothing here is a credential.
+issuer: __ISSUER__
+storage:
+  type: memory
+web:
+  http: 0.0.0.0:5556
+oauth2:
+  skipApprovalScreen: true
+  responseTypes: ["code"]
+expiry:
+  # The console's token may live fifteen minutes at most (the entry refuses a longer one).
+  idTokens: "15m"
+enablePasswordDB: false
+connectors:
+  # One fixed person, in one group ("authors"), signed in without a form.
+  - type: mockCallback
+    id: mock
+    name: Mock
+staticClients:
+  # The MCP command-line proxy: public, PKCE, a loopback callback.
+  - id: mcp-cli-7
+    name: MCP command-line proxy
+    public: true
+    redirectURIs: ["http://localhost:9876/oauth/callback"]
+  # The console's back end: confidential.
+  - id: console-backend
+    name: Console back end
+    secret: __CONSOLE_SECRET__
+    redirectURIs: ["https://console.example.test/api/auth/oidc/callback"]
+  # The audience of the token the console forwards with COA's pages: asked for by the console's client
+  # with the scope audience:server:client_id:urn-coa-console.
+  - id: urn-coa-console
+    name: Audience of the console token
+    secret: __AUDIENCE_SECRET__
+    trustedPeers: ["console-backend"]
+    redirectURIs: ["https://unused.example.test/callback"]

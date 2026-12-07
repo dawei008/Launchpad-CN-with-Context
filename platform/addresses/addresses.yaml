@@ -1,0 +1,123 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  The three public addresses of one Launchpad + COA environment, and nothing else:
+  one Elastic IP for the COA entry (part of the token issuer and of the entry's
+  certificate), one for the Launchpad console (the identity provider registers the
+  console's redirect URI under it and the entry's authority issues the console's
+  certificate for it) and one for the Launchpad host itself (where the console's
+  calls reach the entry from: the entry accepts the console's tokens from it
+  alone). Deployed before every other stack of the environment and never deleted
+  with them: the COA identity stack, the Launchpad console NLB stack and the
+  Launchpad host stack take these addresses as inputs and allocate none, so each
+  can be rebuilt without moving an address and COA is told all three the first
+  time it is deployed. Name the stack lpcoa-<env>-addresses; deploy it with
+  platform/addresses/addresses.py, which turns on termination protection and
+  writes the outputs into the variables the two products read.
+
+Parameters:
+  EntryPort:
+    Type: Number
+    Default: 8443
+    MinValue: 1024
+    MaxValue: 65535
+    Description: >
+      The port of the COA entry. Only used to compose the EntryOrigin output;
+      nothing listens because of this stack.
+  ConsolePort:
+    Type: Number
+    Default: 8443
+    MinValue: 1024
+    MaxValue: 65535
+    Description: >
+      The port of the Launchpad console (the NLB's ListenerPort). Only used to
+      compose the LaunchpadOrigin output.
+
+Rules:
+  PortsAreNotIcpGated:
+    Assertions:
+      - Assert: !Not [!Equals [!Ref EntryPort, "8080"]]
+        AssertDescription: >
+          In the China partition inbound 80, 443 and 8080 to a public endpoint
+          need an ICP filing; the entry uses 8443.
+      - Assert: !Not [!Equals [!Ref ConsolePort, "8080"]]
+        AssertDescription: >
+          In the China partition inbound 80, 443 and 8080 to a public endpoint
+          need an ICP filing; the console uses 8443.
+
+Resources:
+  # The addresses are kept when the stack is deleted or a resource is replaced:
+  # users, certificates and the identity provider's configuration name them.
+  # RetainExceptOnCreate: a failed first creation releases them instead of
+  # leaving orphans that count against the Elastic IP quota.
+  EntryAddress:
+    Type: AWS::EC2::EIP
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-coa-entry"
+        - Key: lpcoa:address
+          Value: coa-entry
+
+  ConsoleAddress:
+    Type: AWS::EC2::EIP
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-launchpad-console"
+        - Key: lpcoa:address
+          Value: launchpad-console
+
+  # The Launchpad host's own address. A stack without it has only the two above
+  # (its host stack owns its address); the tool's `add-host-address` adds this
+  # one to such a stack.
+  HostAddress:
+    Type: AWS::EC2::EIP
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-launchpad-host"
+        - Key: lpcoa:address
+          Value: launchpad-host
+
+Outputs:
+  EntryIpAddress:
+    Description: Address of the COA entry (SCL_ENTRY_IP_ADDRESS).
+    Value: !GetAtt EntryAddress.PublicIp
+  EntryAllocationId:
+    Description: Allocation id of the COA entry's address (SCL_ENTRY_EIP_ALLOCATION_ID).
+    Value: !GetAtt EntryAddress.AllocationId
+  EntryOrigin:
+    Description: Public origin of the COA entry; the token issuer is under it.
+    Value: !Sub "https://${EntryAddress.PublicIp}:${EntryPort}"
+  ConsoleIpAddress:
+    Description: Address of the Launchpad console.
+    Value: !GetAtt ConsoleAddress.PublicIp
+  ConsoleAllocationId:
+    Description: >
+      Allocation id of the Launchpad console's address (the console NLB stack's
+      EipAllocationId parameter).
+    Value: !GetAtt ConsoleAddress.AllocationId
+  LaunchpadOrigin:
+    Description: >
+      Public origin of the Launchpad console (SCL_LAUNCHPAD_ORIGIN): what the
+      COA identity stack registers the console's redirect URI under.
+    Value: !Sub "https://${ConsoleAddress.PublicIp}:${ConsolePort}"
+  HostIpAddress:
+    Description: >
+      Address of the Launchpad host itself (SCL_LAUNCHPAD_HOST_ADDRESS): where
+      the console's calls reach the COA entry from.
+    Value: !GetAtt HostAddress.PublicIp
+  HostAllocationId:
+    Description: >
+      Allocation id of the Launchpad host's address (the host stack's
+      HostEipAllocationId parameter).
+    Value: !GetAtt HostAddress.AllocationId

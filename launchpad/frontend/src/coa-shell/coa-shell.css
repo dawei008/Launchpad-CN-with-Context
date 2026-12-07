@@ -1,0 +1,39 @@
+/* Where the Launchpad shell and COA's pages meet. Loaded with the
+   adapter layout's chunk only. */
+
+/* The shell pads and centres its own pages; a COA page brings a full AppLayout, which
+   wants the whole content area. */
+.v2 .v2-main.v2-main-coa { padding: 0; }
+.v2 .v2-main-coa > .v2-main-inner { max-width: none; margin: 0; }
+
+/* Cloudscape positions its toolbar, drawers and sticky table headers with z-index values
+   in the hundreds; the shell's top bar and breadcrumb bar sit at 20 and 19. Its own stacking context keeps a COA
+   page's layers below the shell's chrome (modals are rendered under <body>, above both). */
+.coa-root { min-width: 0; isolation: isolate; }
+
+/* data-domain switch + the pages of the current domain (shell controls), pinned under the
+   shell's top bar and breadcrumb bar */
+.coa-domain-bar {
+  position: sticky; top: calc(var(--lp-top-height) + var(--lp-bar-height)); z-index: 10; height: 52px;
+  display: flex; align-items: center; gap: 16px; padding: 0 24px;
+  background: var(--v2-card); border-bottom: 1px solid var(--v2-line);
+}
+
+/* see CoaLayout: the height AppLayout treats as the header above it */
+.coa-header-measure { position: fixed; top: 0; left: 0; width: 0; height: calc(var(--lp-top-height) + var(--lp-bar-height)); visibility: hidden; pointer-events: none; }
+.coa-header-measure.with-bar { height: calc(var(--lp-top-height) + var(--lp-bar-height) + 52px); }
+
+/* In place of a data page (DataAccess.tsx): a console page, so it gets back the padding and
+   width the shell gives its own pages and takes away from a COA page above. */
+.coa-notice { padding: 20px 24px 40px; max-width: 1480px; margin: 0 auto; }
+.coa-notice-lead { margin: 0 0 8px; font-size: 16px; font-weight: 700; color: var(--v2-ink); }
+.coa-notice-hint { margin: 0 0 8px; font-size: 14px; color: var(--v2-ink-3); }
+.coa-notice-actions { display: flex; align-items: center; gap: 16px; margin-top: 16px; }
+
+/* The breadcrumb trail of a data page (CoaBreadcrumbs.tsx), in the toolbar AppLayout gives
+   the page. One line that wraps on a narrow window; a long name is cut with an ellipsis and
+   kept whole in its title. */
+.coa-crumbs ol { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; margin: 0; padding: 0; list-style: none; }
+.coa-crumbs li { display: inline-flex; align-items: center; min-width: 0; margin: 0; padding: 0; }
+.coa-crumb { display: inline-block; max-width: 36ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.coa-crumb-sep { display: inline-flex; align-items: center; margin: 0 6px; }

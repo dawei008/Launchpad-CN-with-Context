@@ -1,0 +1,37 @@
+{
+  "account_id": "YOUR_12_DIGIT_ACCOUNT_ID",
+  "region": "cn-northwest-1",
+  "profile": "cn-northwest-1",
+  "stack_name": "launchpad-cn-ec2-YOUR_ENV",
+  "environment": "YOUR_ENV",
+  "console_entry": "public_nlb",
+  "console_address": {
+    "allocation_id": "YOUR_CONSOLE_EIP_ALLOCATION_ID",
+    "ip_address": "YOUR_CONSOLE_IP_ADDRESS"
+  },
+  "host_address": {
+    "allocation_id": "YOUR_HOST_EIP_ALLOCATION_ID",
+    "ip_address": "YOUR_HOST_IP_ADDRESS"
+  },
+  "release_bucket": "YOUR_PRIVATE_RELEASE_BUCKET",
+  "engine_artifact": "/YOUR_ABSOLUTE_CHECKOUT/policy-engine/dist/launchpad-policy-engine-0.3.0-aarch64.tar.gz",
+  "parameters": {
+    "CodeBucket": "YOUR_ARTIFACT_BUCKET",
+    "GitCommit": "YOUR_RELEASE_COMMIT_ID",
+    "VpcId": "YOUR_VPC_ID",
+    "PublicSubnetId": "YOUR_PUBLIC_SUBNET_ID",
+    "PrivateSubnetIds": "YOUR_PRIVATE_SUBNET_ID_A,YOUR_PRIVATE_SUBNET_ID_B",
+    "S3PrefixListId": "YOUR_S3_PREFIX_LIST_ID",
+    "AllowedCidr": "YOUR_PUBLIC_IP/32",
+    "ConsolePasswordParameter": "YOUR_ADMIN_PASSWORD_PARAMETER",
+    "ConsoleTlsSecretName": "YOUR_COA_PREFIX-YOUR_COA_ENV-entry/launchpad-tls",
+    "UnifiedSignInSecretName": "YOUR_COA_PREFIX-YOUR_COA_ENV-idp/login/launchpad-web",
+    "EntryCaCertificateParameter": "/YOUR_COA_SSM_PREFIX/YOUR_COA_ENV/entry/ca-certificate",
+    "IdentityDirectoryFunctionName": "YOUR_COA_PREFIX-YOUR_COA_ENV-idp-directory",
+    "CoaEntryOrigin": "https://YOUR_COA_ENTRY_ADDRESS:8443",
+    "IdentityProviderCidr": "YOUR_COA_NAT_PUBLIC_IP/32",
+    "InstanceType": "m7g.xlarge",
+    "ConsolePort": "8443",
+    "TlsMode": "selfsigned"
+  }
+}

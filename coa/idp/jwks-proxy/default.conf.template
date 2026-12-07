@@ -1,0 +1,36 @@
+# JWKS-only listener: one exact path, GET/HEAD only, everything else 404.
+# nginx matches "location =" against the decoded, normalized path, so dot-segments,
+# doubled slashes and percent-encoded variants cannot reach another Keycloak path.
+server {
+    listen ${JWKS_LISTEN_PORT};
+    server_name _;
+    server_tokens off;
+    access_log off;
+
+    location = /idp/realms/platform/protocol/openid-connect/certs {
+        limit_except GET { deny all; }
+        # A fixed upstream URI: the request's own path and query string are not forwarded.
+        proxy_pass http://${JWKS_UPSTREAM}/idp/realms/platform/protocol/openid-connect/certs?;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        # Nothing a caller sends may influence Keycloak: drop forwarding and auth headers.
+        proxy_set_header Forwarded "";
+        proxy_set_header X-Forwarded-For "";
+        proxy_set_header X-Forwarded-Proto "";
+        proxy_set_header X-Forwarded-Host "";
+        proxy_set_header X-Forwarded-Port "";
+        proxy_set_header Authorization "";
+        proxy_set_header Cookie "";
+        proxy_hide_header Set-Cookie;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 10s;
+    }
+
+    location = /healthz {
+        return 200 "ok\n";
+    }
+
+    location / {
+        return 404;
+    }
+}

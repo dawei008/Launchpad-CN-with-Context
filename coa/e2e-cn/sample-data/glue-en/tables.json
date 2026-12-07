@@ -1,0 +1,158 @@
+{
+  "database_description": "Harbor Lane Outfitters sales (invented E2E test data)",
+  "tables": [
+    {
+      "folder": "customers",
+      "table": {
+        "Name": "customers",
+        "Description": "Customers of Harbor Lane Outfitters (invented test data)",
+        "TableType": "EXTERNAL_TABLE",
+        "Parameters": {
+          "classification": "csv",
+          "skip.header.line.count": "1",
+          "EXTERNAL": "TRUE"
+        },
+        "StorageDescriptor": {
+          "Columns": [
+            {
+              "Name": "customer_id",
+              "Type": "string",
+              "Comment": "Customer key, C001.."
+            },
+            {
+              "Name": "customer_name",
+              "Type": "string",
+              "Comment": "Name of the buying organisation"
+            },
+            {
+              "Name": "city",
+              "Type": "string",
+              "Comment": "City of the customer"
+            },
+            {
+              "Name": "segment",
+              "Type": "string",
+              "Comment": "Wholesale or Retail"
+            },
+            {
+              "Name": "signup_date",
+              "Type": "date",
+              "Comment": "Date the account was opened"
+            }
+          ],
+          "InputFormat": "org.apache.hadoop.mapred.TextInputFormat",
+          "OutputFormat": "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat",
+          "SerdeInfo": {
+            "SerializationLibrary": "org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe",
+            "Parameters": {
+              "field.delim": ",",
+              "serialization.format": ","
+            }
+          }
+        }
+      }
+    },
+    {
+      "folder": "products",
+      "table": {
+        "Name": "products",
+        "TableType": "EXTERNAL_TABLE",
+        "Parameters": {
+          "classification": "csv",
+          "skip.header.line.count": "1",
+          "EXTERNAL": "TRUE"
+        },
+        "StorageDescriptor": {
+          "Columns": [
+            {
+              "Name": "product_id",
+              "Type": "string"
+            },
+            {
+              "Name": "product_name",
+              "Type": "string"
+            },
+            {
+              "Name": "category",
+              "Type": "string"
+            },
+            {
+              "Name": "unit_price",
+              "Type": "decimal(10,2)"
+            }
+          ],
+          "InputFormat": "org.apache.hadoop.mapred.TextInputFormat",
+          "OutputFormat": "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat",
+          "SerdeInfo": {
+            "SerializationLibrary": "org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe",
+            "Parameters": {
+              "field.delim": ",",
+              "serialization.format": ","
+            }
+          }
+        }
+      }
+    },
+    {
+      "folder": "orders",
+      "table": {
+        "Name": "orders",
+        "Description": "Sales orders, one product per order (invented test data)",
+        "TableType": "EXTERNAL_TABLE",
+        "Parameters": {
+          "classification": "csv",
+          "skip.header.line.count": "1",
+          "EXTERNAL": "TRUE"
+        },
+        "StorageDescriptor": {
+          "Columns": [
+            {
+              "Name": "order_id",
+              "Type": "int",
+              "Comment": "Order key"
+            },
+            {
+              "Name": "customer_id",
+              "Type": "string",
+              "Comment": "References customers.customer_id"
+            },
+            {
+              "Name": "product_id",
+              "Type": "string",
+              "Comment": "References products.product_id"
+            },
+            {
+              "Name": "order_date",
+              "Type": "date",
+              "Comment": "Date the order was placed"
+            },
+            {
+              "Name": "quantity",
+              "Type": "int",
+              "Comment": "Units ordered"
+            },
+            {
+              "Name": "amount",
+              "Type": "decimal(10,2)",
+              "Comment": "Order value in USD = quantity x unit_price"
+            },
+            {
+              "Name": "status",
+              "Type": "string",
+              "Comment": "PAID, PENDING or CANCELLED"
+            }
+          ],
+          "InputFormat": "org.apache.hadoop.mapred.TextInputFormat",
+          "OutputFormat": "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat",
+          "SerdeInfo": {
+            "SerializationLibrary": "org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe",
+            "Parameters": {
+              "field.delim": ",",
+              "serialization.format": ","
+            }
+          }
+        }
+      }
+    }
+  ]
+}

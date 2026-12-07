@@ -1,0 +1,23 @@
+{
+ "seam": "console-api",
+ "case": "agents_delete_seam-probe-unsupported",
+ "response_or_error": {
+  "status": 409,
+  "headers_subset": {
+   "Content-Type": "application/json"
+  },
+  "body": {
+   "code": "aws.conflict",
+   "message": "The agent is currently being modified by another operation. Current status: CREATING. Wait and try again.",
+   "detail": {
+    "aws_error_code": "ConflictException",
+    "operation": "DeleteAgentRuntime"
+   }
+  }
+ },
+ "status": 409,
+ "elapsed_s": 0.739,
+ "captured_at": "2026-10-19T09:19:41Z",
+ "notes": "A delete while the agent's deploy is in flight; the envelope is also the delete-after-failed-deploy shape.",
+ "source": "the console API, an administrator's session"
+}

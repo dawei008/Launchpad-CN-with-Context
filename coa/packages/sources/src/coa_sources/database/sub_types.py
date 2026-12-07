@@ -1,0 +1,61 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Modified from the upstream original. See NOTICE at the repository root.
+
+"""Sub-type groupings the create, delete and scan paths branch on.
+
+The sets are deliberately *positive* memberships, so a branch that has not been
+considered for a new sub-type fails closed. A ``!= X`` guard admits every future
+sub-type by default.
+
+An ABSENT ``sourceSubType`` is a live row shape — ``sub_type`` is read as
+``item.get("sourceSubType", "")``, and rows predating the attribute exist — so ``""``
+satisfied every old exclusion and satisfies no new membership. What ``""`` must mean
+is NOT the same for both sets:
+
+* :data:`FEDERATED_TEARDOWN_SUB_TYPES` — ``""`` MUST take this arm, and the guard
+  tests it separately (``sub_type in ... or not sub_type``). A legacy JDBC row whose
+  federation step provisioned a Glue catalog and connection has those stored names
+  matching the derived one, and this teardown is the only thing that removes them.
+* :data:`PLATFORM_CATALOG_CLAIM_SUB_TYPES` — ``""`` must NOT be in scope. A row
+  without a sub-type never claimed a name, so there is none to release.
+"""
+
+from __future__ import annotations
+
+from coa_common.constants import GRAPH_BACKED_SUB_TYPES
+from coa_control_plane_server.models.source_sub_type import SourceSubType
+
+# ``GRAPH_BACKED_SUB_TYPES`` (from ``coa_common.constants``) is the other teardown arm:
+# an RDF graph source has no Athena catalog, Glue connection or claimed platform name,
+# so its delete removes the source record and nothing else. It is never scanned
+# either — registration enqueues a reachability verify instead.
+__all__ = [
+    "FEDERATED_TEARDOWN_SUB_TYPES",
+    "GRAPH_BACKED_SUB_TYPES",
+    "PLATFORM_CATALOG_CLAIM_SUB_TYPES",
+]
+
+# Sub-types whose delete tears resources down through the federation provisioner's
+# Lake Formation admin role (``glue.delete_catalog``, ``lf.deregister_resource``,
+# ``glue.delete_connection``).
+#
+# ``GLUE_DATABASE`` is in the set not because a native Glue source is federated, but
+# because a legacy row can carry a provisioned
+# ``glueConnectionName``/``athenaDataCatalogName`` that this teardown is the only thing
+# to remove.
+FEDERATED_TEARDOWN_SUB_TYPES: frozenset[str] = frozenset(
+    {
+        SourceSubType.GLUE_DATABASE.value,
+        SourceSubType.JDBC_DATABASE.value,
+    }
+)
+
+# Sub-types whose create derives a platform catalog name and claims it in the ownership
+# record, and whose delete must therefore release that claim. Must stay in step with the
+# create path, which claims for every sub-type that derives a name.
+PLATFORM_CATALOG_CLAIM_SUB_TYPES: frozenset[str] = frozenset(
+    {
+        SourceSubType.JDBC_DATABASE.value,
+    }
+)

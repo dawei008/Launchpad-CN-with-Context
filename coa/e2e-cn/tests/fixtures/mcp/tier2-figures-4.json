@@ -1,0 +1,122 @@
+{
+  "url": "https://203.0.113.10:8443/agentcore/mcp/",
+  "tls": "ca-file",
+  "server": {
+    "name": "coa",
+    "version": "1.30.0"
+  },
+  "protocol_version": "2025-11-25",
+  "mcp_session_id_received": true,
+  "tools": [
+    {
+      "name": "list_metrics",
+      "description": "List governed metric definitions in the namespace."
+    },
+    {
+      "name": "describe_schema",
+      "description": "Describe available ontology classes, properties, and data source tables."
+    },
+    {
+      "name": "query",
+      "description": "End-to-end natural language query with tiered resolution."
+    },
+    {
+      "name": "translate_sparql",
+      "description": "Translate a natural language query to SPARQL using the published ontology."
+    },
+    {
+      "name": "rag_retrieval",
+      "description": "Retrieve semantically similar document chunks from the knowledge base."
+    },
+    {
+      "name": "graph_traversal",
+      "description": "Traverse the semantic graph for entity relationships and context."
+    }
+  ],
+  "calls": [
+    {
+      "tool": "describe_schema",
+      "arguments": {
+        "namespaceId": "00000000-0000-4000-a000-000000000038"
+      },
+      "is_error": false,
+      "seconds": 6.1,
+      "text": "{\n  \"classes\": [\n    {\n      \"uri\": \"http://coa.amazon.com/namespace/00000000-0000-4000-a000-000000000038/ontology/induced#Customers\",\n      \"label\": \"customers\",\n      \"description\": \"Customers of Harbor Lane Outfitters (invented test data)\",\n      \"parentClass\": \"000000011\",\n      \"properties\": [\n        {\n          \"uri\": \"http://coa.amazon.com/namespace/00000000-0000-4000-a000-000000000038/ontology/induced#customers_city\",\n          \"label\": \"city\",\n          \"range\": \"http://www.w3.org/2001/XMLSchema#string\",\n          \"description\": \"City of the customer\"\n        },\n        {\n          \"uri\": \"http://coa.amazon.com/namespace/00000000-0000-4000-a000-000000000038/ontology/induced#customers_customerId\",\n          \"label\": \"customer_id\",\n          \"range\": \"http://www.w3.org/2001/XMLSchema#string\",\n          \"description\": \"Customer key, C001..\"\n        },\n        {\n          \"uri\": \"http://coa.amazon.com/namespace/00000000-0000-4000-a000-000000000038/ontology/induced#customers_customerName\",\n          \"label\": \"customer_name\",\n          \"range\": \"http://www.w3.org/2001/XMLSchema#string\",\n          \"description\": \"Name of the buying organisation\"\n        },\n        {\n          \"uri\": \"http://coa.amazon.com/namespace/00000000-0000-4000-a000-000000000038/ontology/induced#customers_segment\",\n          \"label\": \"segment\",\n          \"range\": \"http://www.w3.org/2001/XMLSchema#string\",\n          \"description\": \"Wholesale or Retail\"\n        },\n        {\n          \"uri\": \"http://coa.amazon.com/namespace/00000000-0000-4000-a000-000000000038/ontology/induced#customers_signupDate\",\n          \"label\": \"signup_date\",\n          \"range\": \"http://www.w3.org/2001/XMLSchema#date\",\n          \"description\": \"Date the account was opened\"\n        }\n      ]\n    },\n    {\n      \"uri\": \"http://coa.amazon.com/namespace/00000000-0000-4000-a000-000000000038/ontology/induced#Orders\",\n      \"label\": \"orders\",\n      \"description\": \"Sales orders, one product per order (invented test data)\",\n      \"parentClass\": \"000000013\",\n      \"properties\": [\n        {\n          \"uri\": \"http://coa.amazon.com/namespace/00000000-0000-4000-a000-000000000038/ontology/induced#orders_amount\",\n          \"label\": \"amount\",\n          \"range\": \"http://www.w3.org/2001/XMLSchema#decimal\",\n          \"description\": \"Order value in USD = quantity x unit_price\"\n        },\n        {\n          \"uri\": \"http://coa.amazon.com/namespace/00000000-0000-4000-a000-000000000038/ontology/induced#orders_orderDate\",\n          \"label\": \"order_date\",\n          \"range\": \"http://www.w3.org/2001/XMLSchema#date\",\n          \"description\": \"Date the order was placed\"\n        },\n        {\n          \"uri\": \"http://coa.amazon.com/namespace/00000000-0000-4000-a000-000000000038/ontology/induced#orders_orderId\",\n          \"label\": \"order_id\",\n          \"range\": \"http://www.w3.org/2001/XMLSchema#integer\",\n          \"description\": \"Order key\"\n        },\n        {\n          \"uri\": \"http://coa.amazon.com/namespace/00000000-0000-4000-a000-000000000038/ontology/induced#orders_quantity\",\n          \"label\": \"quantity\",\n          \"range\": \"http://www.w3.org/2001/XMLSchema#integer\",\n          \"description\": \"Units ordered\"\n        },\n        {\n          \"uri\": \"http://coa.amazon.com/namespace/00000000-0000-4000-a000-000000000038/ontology/induced#orders_status\",\n          \"label\": \"status\",\n          \"range\": \"http://www.w3.org/2001/XMLSchema#string\",\n          \"description\": \"PAID, PENDING or CANCELLED\"\n        }\n      ]\n    },\n    {\n      \"uri\": \"http://coa.amazon.com/namespace/00000000-0000-4000-a000-000000000038/ontology/induced#Products\",\n      \"label\": \"products\",\n      \"description\": \"Master list of products sold by Harbor Lane Outfitters, capturing each product's unique identifier, display name, category classification, and unit price.\",\n      \"parentClass\": \"000000012\",\n      \"properties\": [\n        {\n          \"uri\": \"http://coa.amazon.com/namespace/00000000-0000-4000-a000-000000000038/ontology/induced#products_cate"
+    },
+    {
+      "tool": "list_metrics",
+      "arguments": {
+        "namespaceId": "00000000-0000-4000-a000-000000000038"
+      },
+      "is_error": false,
+      "seconds": 1.1,
+      "text": "{\n  \"metrics\": [\n    {\n      \"name\": \"delivered_units\",\n      \"description\": \"Total units of shipments whose status is DELIVERED\",\n      \"expression\": {\n        \"dialects\": [\n          {\n            \"dialect\": \"POSTGRESQL\",\n            \"expression\": \"SELECT SUM(units) FROM shipments WHERE status = 'DELIVERED'\"\n          }\n        ]\n      },\n      \"dataSourceId\": \"00000000-0000-4000-a000-000000000050\",\n      \"sourceTable\": \"shipments\",\n      \"label\": \"Delivered Units\",\n      \"aiContext\": {\n        \"synonyms\": [\n          \"delivered units\",\n          \"units received\"\n        ],\n        \"instructions\": \"\",\n        \"examples\": []\n      },\n      \"definedBy\": \"admin@example.com\",\n      \"effectiveFrom\": \"2026-11-28\"\n    },\n    {\n      \"name\": \"paid_revenue\",\n      \"description\": \"Total amount of orders whose status is PAID, in USD\",\n      \"expression\": {\n        \"dialects\": [\n          {\n            \"dialect\": \"TRINO\",\n            \"expression\": \"SELECT SUM(amount) FROM orders WHERE status = 'PAID'\"\n          }\n        ]\n      },\n      \"dataSourceId\": \"00000000-0000-4000-a000-00000000004b\",\n      \"sourceTable\": \"orders\",\n      \"label\": \"Paid Revenue\",\n      \"aiContext\": {\n        \"synonyms\": [\n          \"paid revenue\",\n          \"paid sales\",\n          \"collected revenue\"\n        ],\n        \"instructions\": \"\",\n        \"examples\": []\n      },\n      \"definedBy\": \"admin@example.com\",\n      \"effectiveFrom\": \"2026-11-28\"\n    }\n  ]\n}"
+    },
+    {
+      "tool": "query",
+      "arguments": {
+        "query": "How many orders are there in each status?",
+        "namespaceId": "00000000-0000-4000-a000-000000000038"
+      },
+      "is_error": false,
+      "seconds": 7.3,
+      "text": "{\n  \"result\": {\n    \"tier\": 2.0,\n    \"confidence\": {\n      \"score\": 1.0,\n      \"rationale\": \"LLM-generated SQL from ontology retrieval\"\n    },\n    \"resultRows\": [\n      {\n        \"status\": \"PAID\",\n        \"count_order_id\": \"16\"\n      },\n      {\n        \"status\": \"CANCELLED\",\n        \"count_order_id\": \"2\"\n      },\n      {\n        \"status\": \"PENDING\",\n        \"count_order_id\": \"2\"\n      }\n    ],\n    \"queryUsed\": \"SELECT status, COUNT(order_id) AS count_order_id\\nFROM orders\\nGROUP BY status\",\n    \"trace\": [\n      {\n        \"step\": \"t1.metric_match\",\n        \"status\": \"miss\",\n        \"durationMs\": 12,\n        \"detail\": {\n          \"query_length\": 41\n        }\n      },\n      {\n        \"step\": \"query.embed\",\n        \"status\": \"success\",\n        \"durationMs\": 786,\n        \"detail\": {\n          \"dimensions\": 1024\n        },\n        \"toolUsed\": \"bedrock\"\n      },\n      {\n        \"step\": \"t2.sql.generate\",\n        \"status\": \"success\",\n        \"durationMs\": 1162,\n        \"detail\": {\n          \"confidence\": 1.0,\n          \"tables\": [\n            \"orders\"\n          ]\n        },\n        \"toolUsed\": \"bedrock\"\n      },\n      {\n        \"step\": \"t2.sql.authorize\",\n        \"status\": \"allow\",\n        \"durationMs\": 1,\n        \"detail\": {\n          \"principal\": \"admin@example.com\",\n          \"decision\": \"allow\"\n        },\n        \"toolUsed\": \"cedar\"\n      },\n      {\n        \"step\": \"t2.sql.firewall\",\n        \"status\": \"success\",\n        \"durationMs\": 1,\n        \"detail\": {\n          \"decision\": \"authorized\"\n        },\n        \"toolUsed\": \"sql-firewall\"\n      },\n      {\n        \"step\": \"t2.sql.execute\",\n        \"status\": \"success\",\n        \"durationMs\": 1767,\n        \"detail\": {\n          \"rowCount\": 3,\n          \"tables\": [\n            \"orders\"\n          ],\n          \"truncated\": false,\n          \"shot\": 1,\n          \"engine\": \"athena\",\n          \"deterministicEmpty\": false,\n          \"userValueFilter\": false\n        }\n      }\n    ],\n    \"guardrailBlocked\": false,\n    \"partial\": false,\n    \"metadata\": {\n      \"namespace\": \"00000000-0000-4000-a000-000000000038\",\n      \"modelId\": \"global.openai.gpt-6-sol\",\n      \"principal\": \"admin@example.com\",\n      \"columns\": [\n        \"status\",\n        \"count_order_id\"\n      ],\n      \"retrieved_tables\": [\n        \"orders\",\n        \"shipments\",\n        \"customers\",\n        \"suppliers\",\n        \"warehouses\",\n        \"products\"\n      ],\n      \"expanded_tables\": [\n        \"orders\",\n        \"shipments\",\n        \"customers\",\n        \"suppliers\",\n        \"warehouses\",\n        \"products\"\n      ],\n      \"strategy\": \"nl_to_sql\",\n      \"totalMs\": 3800\n    }\n  },\n  \"requestId\": \"00000000-0000-4000-a000-00000000003f\",\n  \"sessionId\": null\n}"
+    }
+  ],
+  "http": [
+    {
+      "method": "POST",
+      "status": 200,
+      "content_type": "text/event-stream",
+      "has_mcp_session_id": true
+    },
+    {
+      "method": "GET",
+      "status": 405,
+      "content_type": "application/json; charset=utf-8",
+      "has_mcp_session_id": false
+    },
+    {
+      "method": "POST",
+      "status": 202,
+      "content_type": "application/json",
+      "has_mcp_session_id": true
+    },
+    {
+      "method": "POST",
+      "status": 200,
+      "content_type": "text/event-stream",
+      "has_mcp_session_id": true
+    },
+    {
+      "method": "GET",
+      "status": 405,
+      "content_type": "application/json; charset=utf-8",
+      "has_mcp_session_id": false
+    },
+    {
+      "method": "POST",
+      "status": 200,
+      "content_type": "text/event-stream",
+      "has_mcp_session_id": true
+    },
+    {
+      "method": "POST",
+      "status": 200,
+      "content_type": "text/event-stream",
+      "has_mcp_session_id": true
+    },
+    {
+      "method": "POST",
+      "status": 200,
+      "content_type": "text/event-stream",
+      "has_mcp_session_id": true
+    },
+    {
+      "method": "DELETE",
+      "status": 405,
+      "content_type": "application/json; charset=utf-8",
+      "has_mcp_session_id": false
+    }
+  ]
+}

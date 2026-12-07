@@ -1,0 +1,142 @@
+/* ================= design variables of the console =================
+   The ONE set of design variables:
+   warm-grey page, white containers behind hairlines, no drop shadow on a container, small
+   radii, a near-black primary action, blue for links / selection / focus only. Light only:
+   there is no dark palette and no switch.
+
+   Who reads them:
+   - the console's own pages: v2/v2.css maps its `--v2-*` names onto these;
+   - the token-styled agent flows (theme/app.css): the legacy names at the end of this file;
+   - the data pages (Cloudscape components): theme/tokens.ts carries the same values into
+     Cloudscape's theming interface (theme/cloudscape-theme.ts). tokens.test.ts fails when the
+     two files disagree.
+   Values: the console's own; type scale and status colours are
+   Cloudscape's public design tokens. */
+
+/* Latin letters and digits: Open Sans (SIL OFL 1.1, fonts/LICENSE.txt), the face the data
+   pages' component library ships. Chinese comes from the system (no font file is shipped). */
+@font-face { font-family: "Open Sans"; font-weight: 400; font-style: normal; font-display: swap; src: url("./fonts/open-sans-400.woff2") format("woff2"); }
+@font-face { font-family: "Open Sans"; font-weight: 700; font-style: normal; font-display: swap; src: url("./fonts/open-sans-700.woff2") format("woff2"); }
+
+:root {
+  /* surfaces */
+  --lp-bg-page: #f9f9f9;
+  --lp-bg-surface: #ffffff;
+  --lp-bg-subtle: #f4f3f3;
+  --lp-bg-hover: #f1f0ee;
+  --lp-bg-selected: #eef1fe;
+  /* lines */
+  --lp-line: #e3e1de;
+  --lp-line-control: #939089;
+  /* ink */
+  --lp-ink-heading: #161512;
+  --lp-ink: #201e1b;
+  --lp-ink-2: #3d3b36;
+  --lp-ink-3: #6e6b64;
+  --lp-ink-4: #a8a59f;
+  /* the primary action, and the one blue (links, selection, focus) */
+  --lp-action: #262420;
+  --lp-action-hover: #3d3b36;
+  --lp-action-ink: #ffffff;
+  --lp-link: #375df6;
+  --lp-link-strong: #173df0;
+  --lp-link-soft: #dde4fd;
+  /* status */
+  --lp-ok: #00802f;
+  --lp-ok-bg: #effff1;
+  --lp-err: #db0000;
+  --lp-err-bg: #fff5f5;
+  --lp-warn: #855900;
+  --lp-warn-bg: #fffef0;
+  --lp-warn-line: #d9b300;
+  --lp-info: #375df6;
+  --lp-info-bg: #f1f4ff;
+  --lp-idle: #6e6b64;
+  /* data visualization: the series colours of charts, graph node kinds and span categories.
+     Values are light-mode colours of the categorical data visualization palette of
+     Cloudscape (@cloudscape-design/design-tokens, Apache-2.0): color-charts-palette-categorical-1,
+     -25, -26, -38, -7 and -4, in that order; tokens.test.ts reads them from the package.
+     Take them in order, the first k for k categories. The order keeps any two of the first
+     five apart for people with and without a colour vision deficiency, and every one of them
+     at 3:1 or more against the page and against a container. Text beside a mark stays ink;
+     a state (ok, error, warning, info) keeps its status variable and never takes one of these. */
+  --lp-viz-1: #688ae8;
+  --lp-viz-2: #bc4d01;
+  --lp-viz-3: #2c46b1;
+  --lp-viz-4: #1c8e81;
+  --lp-viz-5: #962249;
+  --lp-viz-6: #8456ce;
+  /* shape */
+  --lp-radius-container: 2px;
+  --lp-radius-control: 4px;
+  --lp-radius-badge: 4px;
+  /* an overlay (dropdown, dialog, toast) floats above the page: the only shadow there is */
+  --lp-shadow-overlay: 0 4px 20px 1px rgba(22, 21, 18, 0.1);
+  --lp-backdrop: rgba(22, 21, 18, 0.5);
+  /* type */
+  --lp-font: "Open Sans", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", "Helvetica Neue", Arial, sans-serif;
+  --lp-mono: Monaco, Menlo, Consolas, "Liberation Mono", "Noto Sans Mono CJK SC", monospace;
+  --lp-size-h1: 24px;
+  --lp-line-h1: 30px;
+  --lp-size-h2: 20px;
+  --lp-line-h2: 24px;
+  --lp-size-h3: 16px;
+  --lp-line-h3: 20px;
+  --lp-size-body: 14px;
+  --lp-line-body: 20px;
+  --lp-size-small: 12px;
+  --lp-line-small: 16px;
+  --lp-weight-normal: 400;
+  --lp-weight-bold: 700;
+  /* spacing */
+  --lp-space-xxs: 4px;
+  --lp-space-xs: 8px;
+  --lp-space-s: 12px;
+  --lp-space-m: 16px;
+  --lp-space-l: 20px;
+  --lp-space-xl: 24px;
+  --lp-pad-container: 20px;
+  --lp-gap: 20px;
+  /* density: a table row is 40 px (comfortable); a table with many rows uses 32 px (compact) */
+  --lp-row: 40px;
+  --lp-row-compact: 32px;
+  --lp-control-height: 32px;
+  /* chrome */
+  --lp-top-height: 48px;
+  --lp-bar-height: 40px;
+  --lp-side-width: 240px;
+
+  /* ---- legacy names: what the token-styled agent flows (theme/app.css, components/*) read.
+     Each is one of the variables above under another name. ---- */
+  --bg: var(--lp-bg-page);
+  --panel: var(--lp-bg-surface);
+  --panel-2: var(--lp-bg-subtle);
+  --line: var(--lp-line);
+  --line-2: var(--lp-line);
+  --grid: var(--lp-line);
+  --ink: var(--lp-ink);
+  --ink-2: var(--lp-ink-2);
+  --ink-3: var(--lp-ink-3);
+  /* the accent (`--amber`) is the link blue */
+  --amber: var(--lp-link);
+  --amber-soft: var(--lp-bg-selected);
+  --amber-rgb: 55, 93, 246;
+  --amber-hover: var(--lp-link-strong);
+  --amber-active: var(--lp-link-strong);
+  --on-amber: var(--lp-action-ink);
+  --s1: var(--lp-viz-3);
+  --s2: var(--lp-viz-4);
+  --s3: var(--lp-viz-2);
+  --s5: var(--lp-viz-6);
+  --good: var(--lp-ok);
+  --warn: var(--lp-warn);
+  --serious: var(--lp-warn);
+  --crit: var(--lp-err);
+  --crit-text: var(--lp-err);
+  --field: var(--lp-bg-surface);
+  --code-bg: var(--lp-bg-subtle);
+  --tint-rgb: 0, 0, 0;
+  --bg-rgb: 255, 255, 255;
+  --mono: var(--lp-mono);
+  --sans: var(--lp-font);
+}

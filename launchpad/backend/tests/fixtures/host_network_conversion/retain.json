@@ -1,0 +1,260 @@
+{
+ "Changes": [
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "Details": [
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "DeletionPolicy",
+       "RequiresRecreation": "Never"
+      }
+     }
+    ],
+    "LogicalResourceId": "DefaultRoute",
+    "PhysicalResourceId": "rtb-00000000000000001|0.0.0.0/0",
+    "Replacement": "False",
+    "ResourceType": "AWS::EC2::Route",
+    "Scope": [
+     "DeletionPolicy"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "Details": [
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "DeletionPolicy",
+       "RequiresRecreation": "Never"
+      }
+     }
+    ],
+    "LogicalResourceId": "InternetGatewayAttachment",
+    "PhysicalResourceId": "IGW|vpc-00000000000000001",
+    "Replacement": "False",
+    "ResourceType": "AWS::EC2::VPCGatewayAttachment",
+    "Scope": [
+     "DeletionPolicy"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "Details": [
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "DeletionPolicy",
+       "RequiresRecreation": "Never"
+      }
+     }
+    ],
+    "LogicalResourceId": "InternetGateway",
+    "PhysicalResourceId": "igw-00000000000000001",
+    "Replacement": "False",
+    "ResourceType": "AWS::EC2::InternetGateway",
+    "Scope": [
+     "DeletionPolicy"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "Details": [
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "DeletionPolicy",
+       "RequiresRecreation": "Never"
+      }
+     }
+    ],
+    "LogicalResourceId": "PolicyPrivateRouteTable",
+    "PhysicalResourceId": "rtb-00000000000000002",
+    "Replacement": "False",
+    "ResourceType": "AWS::EC2::RouteTable",
+    "Scope": [
+     "DeletionPolicy"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "Details": [
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "DeletionPolicy",
+       "RequiresRecreation": "Never"
+      }
+     }
+    ],
+    "LogicalResourceId": "PolicyPrivateSubnetARouteTableAssociation",
+    "PhysicalResourceId": "rtbassoc-00000000000000001",
+    "Replacement": "False",
+    "ResourceType": "AWS::EC2::SubnetRouteTableAssociation",
+    "Scope": [
+     "DeletionPolicy"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "Details": [
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "DeletionPolicy",
+       "RequiresRecreation": "Never"
+      }
+     }
+    ],
+    "LogicalResourceId": "PolicyPrivateSubnetA",
+    "PhysicalResourceId": "subnet-00000000000000001",
+    "Replacement": "False",
+    "ResourceType": "AWS::EC2::Subnet",
+    "Scope": [
+     "DeletionPolicy"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "Details": [
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "DeletionPolicy",
+       "RequiresRecreation": "Never"
+      }
+     }
+    ],
+    "LogicalResourceId": "PolicyS3GatewayEndpoint",
+    "PhysicalResourceId": "vpce-00000000000000001",
+    "Replacement": "False",
+    "ResourceType": "AWS::EC2::VPCEndpoint",
+    "Scope": [
+     "DeletionPolicy"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "Details": [
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "DeletionPolicy",
+       "RequiresRecreation": "Never"
+      }
+     }
+    ],
+    "LogicalResourceId": "PublicRouteTable",
+    "PhysicalResourceId": "rtb-00000000000000001",
+    "Replacement": "False",
+    "ResourceType": "AWS::EC2::RouteTable",
+    "Scope": [
+     "DeletionPolicy"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "Details": [
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "DeletionPolicy",
+       "RequiresRecreation": "Never"
+      }
+     }
+    ],
+    "LogicalResourceId": "PublicSubnetRouteTableAssociation",
+    "PhysicalResourceId": "rtbassoc-00000000000000002",
+    "Replacement": "False",
+    "ResourceType": "AWS::EC2::SubnetRouteTableAssociation",
+    "Scope": [
+     "DeletionPolicy"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "Details": [
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "DeletionPolicy",
+       "RequiresRecreation": "Never"
+      }
+     }
+    ],
+    "LogicalResourceId": "PublicSubnet",
+    "PhysicalResourceId": "subnet-00000000000000002",
+    "Replacement": "False",
+    "ResourceType": "AWS::EC2::Subnet",
+    "Scope": [
+     "DeletionPolicy"
+    ]
+   },
+   "Type": "Resource"
+  },
+  {
+   "ResourceChange": {
+    "Action": "Modify",
+    "Details": [
+     {
+      "ChangeSource": "DirectModification",
+      "Evaluation": "Static",
+      "Target": {
+       "Attribute": "DeletionPolicy",
+       "RequiresRecreation": "Never"
+      }
+     }
+    ],
+    "LogicalResourceId": "Vpc",
+    "PhysicalResourceId": "vpc-00000000000000001",
+    "Replacement": "False",
+    "ResourceType": "AWS::EC2::VPC",
+    "Scope": [
+     "DeletionPolicy"
+    ]
+   },
+   "Type": "Resource"
+  }
+ ],
+ "ExecutionStatus": "AVAILABLE",
+ "Status": "CREATE_COMPLETE",
+ "StatusReason": null
+}

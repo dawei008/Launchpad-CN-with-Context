@@ -1,0 +1,156 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Modified from the upstream original. See NOTICE at the repository root.
+
+"""Create Grant handler.
+
+POST /namespaces/{namespaceId}/grants
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from datetime import UTC, datetime
+from typing import Any
+
+import structlog
+from botocore.exceptions import ClientError
+from coa_common import sanitize_principal_key
+from coa_common.authnz_types import ResourceType
+from coa_common.constants import validate_namespace_id
+from coa_common.dao import DynamoDBDAO
+from coa_common.idempotency import idempotent
+from coa_common.logging import setup_logging
+from coa_common.response import api_response, get_caller_identity
+
+from coa_control_plane.authorization.cache_version import advance_cache_version
+from coa_control_plane.roles.late_templates import namespace_role
+
+from .contract import validate_grant_item_keys, validate_grant_overrides, validate_principal_binding
+from .grant_id import encode_grant_id
+
+setup_logging(os.environ.get("LOG_LEVEL", "INFO"))
+logger = structlog.get_logger(__name__)
+
+_ROLE_SK_PREFIX = "ROLE#"
+
+
+@idempotent(operation="CreateGrant")
+def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # noqa: ARG001
+    """Create a namespace-scoped grant binding a principal to a role.
+
+    Validates the request body, confirms the role exists in the namespace, and
+    writes the grant record with a duplicate-prevention condition. Retry-safe
+    when the body carries a ``clientToken`` (see ``coa_common.idempotency``).
+    """
+    path_params = event.get("pathParameters") or {}
+    namespace_id = path_params.get("namespaceId", "")
+
+    try:
+        validate_namespace_id(namespace_id)
+    except ValueError as exc:
+        return api_response(400, {"message": str(exc)})
+
+    try:
+        body = json.loads(event.get("body") or "null")
+    except (json.JSONDecodeError, TypeError):
+        return api_response(400, {"message": "Invalid JSON in request body"})
+
+    if not body:
+        return api_response(400, {"message": "Request body is required"})
+    if not isinstance(body, dict):
+        return api_response(400, {"message": "Request body must be a JSON object"})
+
+    binding_error = validate_principal_binding(body)
+    if binding_error is not None:
+        return api_response(400, {"message": binding_error})
+    principal_type = body["principalType"]
+    principal_id = body["principalId"]
+    role = body["role"]
+
+    override_error = validate_grant_overrides(body)
+    if override_error is not None:
+        return api_response(400, {"message": override_error})
+
+    region = os.environ.get("AWS_REGION")
+    roles_table = os.environ.get("ROLES_TABLE")
+    mappings_table = os.environ.get("RESOURCE_ROLE_MAPPINGS_TABLE")
+
+    if not region or not roles_table or not mappings_table:
+        logger.error("missing_env_vars")
+        return api_response(500, {"message": "Internal server error"})
+
+    try:
+        roles_dao = DynamoDBDAO(roles_table, region=region)
+        mappings_dao = DynamoDBDAO(mappings_table, region=region)
+
+        # The namespace's own copy, or the template of a built-in role newer than the namespace.
+        role_item = namespace_role(roles_dao, namespace_id, role)
+        if not role_item:
+            return api_response(404, {"message": "Role not found in namespace"})
+
+        caller = get_caller_identity(event)
+        now = datetime.now(UTC).isoformat()
+
+        # URL-encode the principal_id to match what the authorizer queries with
+        sanitized_principal = sanitize_principal_key(principal_id)
+
+        pk = f"{ResourceType.NAMESPACE}::{namespace_id}#{principal_type}::{sanitized_principal}"
+        sk = f"{_ROLE_SK_PREFIX}{role}"
+
+        item: dict[str, Any] = {
+            "PK": pk,
+            "SK": sk,
+            "resourceType": ResourceType.NAMESPACE,
+            "resourceId": namespace_id,
+            "principalType": principal_type,
+            "principalId": principal_id,
+            "role": role,
+            "principalKey": f"{principal_type}::{sanitized_principal}",
+            "resourceRoleKey": f"{ResourceType.NAMESPACE}::{namespace_id}#{_ROLE_SK_PREFIX}{role}",
+            "namespaceKey": f"NS#{namespace_id}",
+            "principalRoleKey": f"{principal_type}::{sanitized_principal}#{_ROLE_SK_PREFIX}{role}",
+            "grantedBy": caller,
+            "grantedAt": now,
+        }
+
+        # Optional overrides — persisted when PRESENT (`is not None`), not when
+        # truthy. An explicitly empty tableAllowlist means "no tables permitted"
+        # (a deny-all restriction the SQL firewall enforces); dropping it here
+        # would silently create a grant MORE permissive than the caller asked
+        # for. Absence (None / key omitted) still means unrestricted.
+        for opt in ("tableAllowlist", "columnDenylist", "allowedMetrics"):
+            if body.get(opt) is not None:
+                item[opt] = body[opt]
+
+        key_error = validate_grant_item_keys(item, encode_grant_id(pk, sk))
+        if key_error:
+            return api_response(400, {"message": key_error})
+        mappings_dao.put(item, condition="attribute_not_exists(PK) AND attribute_not_exists(SK)", auto_timestamp=False)
+        # In force on the principal's next request.
+        advance_cache_version(after="CreateGrant", granted=pk)
+
+        grant_response = {
+            "grantId": encode_grant_id(pk, sk),
+            "namespaceId": namespace_id,
+            "principalType": principal_type,
+            "principalId": principal_id,
+            "role": role,
+            "grantedBy": caller,
+            "grantedAt": now,
+        }
+        for opt in ("tableAllowlist", "columnDenylist", "allowedMetrics"):
+            if opt in item:
+                grant_response[opt] = item[opt]
+
+        return api_response(201, {"grant": grant_response})
+
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return api_response(409, {"message": "Grant already exists for this principal and role in namespace"})
+        logger.exception("create_grant_error")
+        return api_response(500, {"message": "Internal server error"})
+    except Exception:
+        logger.exception("create_grant_error")
+        return api_response(500, {"message": "Internal server error"})

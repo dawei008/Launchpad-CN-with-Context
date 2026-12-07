@@ -1,0 +1,12 @@
+{
+  "reasons": {
+    "empty_answer_bottom": "empty answer — the turn's final answer is empty; scored the bottom of the scale without a judge call (deterministic rule)",
+    "empty_answer_not_judged": "empty answer — the turn's final answer is empty, so there is nothing for this judge to rate; not judged (deterministic rule)",
+    "no_expected_trajectory": "no expected trajectory on this scenario",
+    "trajectory_matched_exact": "exact: 2/2 expected tools matched; actual=['kb_search', 'send_mail'] expected=['kb_search', 'send_mail']",
+    "trajectory_matched_in_order": "in_order: 0/2 expected tools matched; actual=['lookup'] expected=['kb_search', 'send_mail']",
+    "trajectory_matched_any_order": "any_order: 0/1 expected tools matched; actual=[] expected=['kb_search']",
+    "trajectory_none_expected": "exact: no tools expected; actual=['kb_search']",
+    "trajectory_none_expected_none_called": "any_order: no tools expected; actual=[]"
+  }
+}

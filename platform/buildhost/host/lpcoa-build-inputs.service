@@ -1,0 +1,19 @@
+[Unit]
+Description=Build inputs for the image builds, served to docker builds on the bridge address
+After=docker.service
+Wants=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -m http.server 8765 --bind 172.17.0.1 --directory /opt/coa-build-inputs
+Restart=always
+RestartSec=5
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,5 @@
+# Agent git worktrees live INSIDE the repo at .claude/worktrees/<id>. Each is a
+# full checkout, so nx's package-json plugin discovers duplicate projects
+# (infra, mcp-proxy, ts-shared, root) and fails the graph with
+# MultipleProjectsWithSameNameError. Keep transient worktrees out of the graph.
+.claude/worktrees

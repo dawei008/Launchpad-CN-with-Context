@@ -1,0 +1,110 @@
+{
+  "_comment": "I9 v3 tokens.json (amendment 16): the credential of one replay job. __TOKEN__ is replaced at test time by a token the ephemeral test key signs from the claims under `claims` (sid = the job id, p = the job's INITIATOR — a user, never a system principal); nothing here is a real token.",
+  "now": 1793022100,
+  "verify_as": {
+    "workspace_id": "default",
+    "env": "",
+    "agent_id": "ag_hrhelp01"
+  },
+  "file": {
+    "schema": "launchpad.policy.eval-tokens/3",
+    "job_id": "evj_0f6c2a1e9b7d",
+    "written_at": "2026-10-26T09:00:00Z",
+    "token": "__TOKEN__"
+  },
+  "claims": {
+    "iss": "launchpad-hub",
+    "v": 1,
+    "ws": "default",
+    "env": "",
+    "agt": "ag_hrhelp01",
+    "aud": [
+      "ag_hrhelp01"
+    ],
+    "sid": "evj_0f6c2a1e9b7d",
+    "psid": "__PSID__",
+    "tsv": 3,
+    "jti": "__JTI__",
+    "iat": 1793022000,
+    "exp": 1793022900,
+    "ch": "eval",
+    "p": {
+      "kind": "user",
+      "id": "hr-intern",
+      "label": "hr-intern",
+      "role": "member",
+      "user_id": "u_hrintern01"
+    }
+  },
+  "invalid": [
+    {
+      "name": "not_a_compact_jws",
+      "patch": {
+        "token": "not a token"
+      }
+    },
+    {
+      "name": "per_session_map_is_v1",
+      "patch": {
+        "tokens": {
+          "lp-eval-x": "__TOKEN__"
+        }
+      }
+    },
+    {
+      "name": "extra_field",
+      "patch": {
+        "expires_at": "2026-10-26T09:15:00Z"
+      }
+    },
+    {
+      "name": "missing_written_at",
+      "patch": {
+        "written_at": "$delete"
+      }
+    },
+    {
+      "name": "wrong_schema_tag",
+      "patch": {
+        "schema": "launchpad.policy.eval-tokens/2"
+      }
+    },
+    {
+      "name": "ended_and_a_token",
+      "patch": {
+        "ended": {
+          "code": "evaluation.replay_initiator_inactive",
+          "message": "x"
+        }
+      }
+    },
+    {
+      "name": "coa_without_its_token",
+      "patch": {
+        "coa": {
+          "tools": "coa___",
+          "gateway": "https://gw.test/mcp",
+          "caller": {
+            "agentId": "ag_hrhelp01",
+            "userSub": "sub-hr"
+          }
+        }
+      }
+    },
+    {
+      "name": "coa_caller_names_a_session",
+      "patch": {
+        "coa": {
+          "tools": "coa___",
+          "gateway": "https://gw.test/mcp",
+          "caller": {
+            "agentId": "ag_hrhelp01",
+            "userSub": "sub-hr",
+            "sessionId": "s"
+          },
+          "token": "t"
+        }
+      }
+    }
+  ]
+}

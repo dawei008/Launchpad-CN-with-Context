@@ -1,0 +1,419 @@
+{
+ "describe_schema": {
+  "description": "Describe available ontology classes, properties, and data source tables.\n\n        Use this tool to understand what data is available and how entities are related\n        before querying. Classes mapped to tables are listed first, then the rest by label.\n\n        Args:\n            ctx: MCP request context.\n            namespaceId: The namespace. May be omitted when this endpoint serves exactly one.\n            maxResults: Maximum number of classes to return; limited on this endpoint. When omitted,\n                a small default number of classes is returned, not the limit.\n            includeProperties: Whether to include properties for each class (default True).\n            classFilter: An exact class IRI, or an IRI namespace ending in # or /.\n\n        Returns:\n            JSON with ``classes`` array and ``ontologyVersion``.\n        ",
+  "inputSchema": {
+   "properties": {
+    "classFilter": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Classfilter"
+    },
+    "includeProperties": {
+     "default": true,
+     "title": "Includeproperties",
+     "type": "boolean"
+    },
+    "maxResults": {
+     "title": "Maxresults",
+     "type": "integer"
+    },
+    "namespaceId": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Namespaceid"
+    }
+   },
+   "title": "describe_schemaArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "describe_schemaOutput",
+   "type": "object"
+  }
+ },
+ "graph_traversal": {
+  "description": "Traverse the semantic graph for entity relationships and context.\n\n        Args:\n            ctx: MCP request context.\n            startUri: IRI of the entity to start traversal from.\n            namespaceId: The namespace. May be omitted when this endpoint serves exactly one.\n            maxDepth: Maximum traversal depth (default 2, max 5).\n            direction: ``outgoing``, ``incoming``, or ``both`` (default).\n            maxResults: Maximum entities to return; limited on this endpoint. When omitted, a small\n                default number of entities is returned, not the limit.\n            relationshipFilter: Restrict traversal to these relationship (predicate) IRIs.\n\n        Returns:\n            JSON ``{entities, relationships, trace}``.\n        ",
+  "inputSchema": {
+   "properties": {
+    "direction": {
+     "default": "both",
+     "title": "Direction",
+     "type": "string"
+    },
+    "maxDepth": {
+     "default": 2,
+     "title": "Maxdepth",
+     "type": "integer"
+    },
+    "maxResults": {
+     "title": "Maxresults",
+     "type": "integer"
+    },
+    "namespaceId": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Namespaceid"
+    },
+    "relationshipFilter": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Relationshipfilter"
+    },
+    "startUri": {
+     "title": "Starturi",
+     "type": "string"
+    }
+   },
+   "required": [
+    "startUri"
+   ],
+   "title": "graph_traversalArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "graph_traversalOutput",
+   "type": "object"
+  }
+ },
+ "list_metrics": {
+  "description": "List governed metric definitions in the namespace.\n\n        Returns metric summaries including name, description, dimensions, and synonyms.\n        Use this tool FIRST to discover what metrics are available before querying.\n        A metric's ``label`` is for display only; queries should use the metric ``name`` or its synonyms.\n\n        Args:\n            ctx: MCP request context.\n            namespaceId: The namespace. May be omitted when this endpoint serves exactly one.\n            maxResults: Maximum number of metrics to return; limited on this endpoint.\n            nextToken: Continuation token from a prior response.\n\n        Returns:\n            JSON with a ``metrics`` array; ``nextToken`` when there are more.\n        ",
+  "inputSchema": {
+   "properties": {
+    "maxResults": {
+     "title": "Maxresults",
+     "type": "integer"
+    },
+    "namespaceId": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Namespaceid"
+    },
+    "nextToken": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Nexttoken"
+    }
+   },
+   "title": "list_metricsArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "list_metricsOutput",
+   "type": "object"
+  }
+ },
+ "query": {
+  "description": "Answer a natural language question about the namespace's data.\n\n        Resolves the question through governed metrics first, then ontology-guided SQL,\n        then retrieval. This endpoint accepts a limited set of options; a value outside\n        it is refused with an error naming the argument, never silently changed.\n\n        Args:\n            ctx: MCP request context.\n            query: Natural-language question (e.g., \"What is monthly revenue by region?\").\n            namespaceId: The namespace. May be omitted when this endpoint serves exactly one.\n            execute: Reserved; the query always runs.\n            tierOverride: Not available on this endpoint unless the operator enabled it; omit.\n            mode: Omit, or ``standard``.\n            strategy: Omit, or ``nl_to_sql``.\n            dimensions: Dimension filters, each a ``{name, value}`` object.\n            includeSupporting: Whether to include supporting document chunks (default True).\n            includeDebugInfo: Not available on this endpoint; omit or send ``false``.\n            maxResults: Maximum result rows; limited on this endpoint.\n            timeoutMs: Budget in milliseconds; limited on this endpoint.\n\n        Returns:\n            JSON envelope ``{result, requestId, sessionId}``.\n        ",
+  "inputSchema": {
+   "properties": {
+    "dimensions": {
+     "anyOf": [
+      {
+       "items": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Dimensions"
+    },
+    "execute": {
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Execute"
+    },
+    "includeDebugInfo": {
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Includedebuginfo"
+    },
+    "includeSupporting": {
+     "default": true,
+     "title": "Includesupporting",
+     "type": "boolean"
+    },
+    "maxResults": {
+     "title": "Maxresults",
+     "type": "integer"
+    },
+    "mode": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Mode"
+    },
+    "namespaceId": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Namespaceid"
+    },
+    "query": {
+     "title": "Query",
+     "type": "string"
+    },
+    "strategy": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Strategy"
+    },
+    "tierOverride": {
+     "title": "Tieroverride",
+     "type": "integer"
+    },
+    "timeoutMs": {
+     "title": "Timeoutms",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "query"
+   ],
+   "title": "queryArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "queryOutput",
+   "type": "object"
+  }
+ },
+ "rag_retrieval": {
+  "description": "Retrieve semantically similar document chunks from the knowledge base.\n\n        Args:\n            ctx: MCP request context.\n            query: Natural-language search query.\n            namespaceId: The namespace. May be omitted when this endpoint serves exactly one.\n            topK: Maximum number of chunks to return (default 10); limited on this endpoint.\n            minScore: Minimum similarity score threshold (0.0 to 1.0).\n            sourceFilter: Not supported yet \u2014 leave unset.\n            entityFilter: Not supported yet \u2014 leave unset.\n\n        Returns:\n            JSON ``{chunks, trace, queryEmbeddingModel}``.\n        ",
+  "inputSchema": {
+   "properties": {
+    "entityFilter": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Entityfilter"
+    },
+    "minScore": {
+     "title": "Minscore",
+     "type": "number"
+    },
+    "namespaceId": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Namespaceid"
+    },
+    "query": {
+     "title": "Query",
+     "type": "string"
+    },
+    "sourceFilter": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Sourcefilter"
+    },
+    "topK": {
+     "title": "Topk",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "query"
+   ],
+   "title": "rag_retrievalArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "rag_retrievalOutput",
+   "type": "object"
+  }
+ },
+ "translate_sparql": {
+  "description": "Translate a natural language query to SPARQL using the published ontology.\n\n        Args:\n            ctx: MCP request context.\n            query: Natural-language question to translate.\n            namespaceId: The namespace. May be omitted when this endpoint serves exactly one.\n\n        Returns:\n            JSON ``{sparqlQuery, confidence, trace, ontologyVersion}``.\n        ",
+  "inputSchema": {
+   "properties": {
+    "namespaceId": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Namespaceid"
+    },
+    "query": {
+     "title": "Query",
+     "type": "string"
+    }
+   },
+   "required": [
+    "query"
+   ],
+   "title": "translate_sparqlArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "translate_sparqlOutput",
+   "type": "object"
+  }
+ }
+}

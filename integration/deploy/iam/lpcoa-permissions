@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+"""部署身份要的权限：清单、策略文件、与 CloudTrail 的对照。用法见 lpcoa_permissions/cli.py。"""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from lpcoa_permissions.cli import main  # noqa: E402
+
+if __name__ == "__main__":
+    raise SystemExit(main())

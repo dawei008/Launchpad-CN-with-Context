@@ -1,0 +1,33 @@
+/* Users and roles: the three-question lead, a permission or role with its sentence, the
+   data-domain table. Scoped under the V2 shell root. */
+.v2 .v2-access-explain {
+  margin-bottom: 16px; padding: 16px 24px; border: 1px solid var(--v2-line); border-radius: var(--v2-radius);
+  background: var(--v2-card);
+}
+.v2 .v2-access-explain h2 { margin: 0 0 12px; font-size: 14px; font-weight: 600; color: var(--v2-ink); }
+.v2 .v2-access-explain ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin: 0; padding: 0; list-style: none; counter-reset: access; }
+.v2 .v2-access-explain li { counter-increment: access; display: flex; flex-direction: column; gap: 4px; min-width: 0; padding-left: 28px; position: relative; font-size: 13px; line-height: 1.6; color: var(--v2-ink-2); }
+.v2 .v2-access-explain li::before {
+  content: counter(access); position: absolute; left: 0; top: 1px; width: 20px; height: 20px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600;
+  color: var(--v2-primary); background: var(--v2-primary-soft);
+}
+.v2 .v2-access-explain li b { font-size: 14px; font-weight: 600; color: var(--v2-ink); }
+
+/* one permission or role per row: the control or its state, then what it lets its holder do */
+.v2 .v2-access-rows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.v2 .v2-access-rows > li { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; align-items: start; padding: 10px 0; border-top: 1px solid var(--v2-line-2); }
+.v2 .v2-access-rows > li:first-child { border-top: 0; padding-top: 0; }
+.v2 .v2-access-rows > li:last-child { padding-bottom: 0; }
+.v2 .v2-access-rows .what { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 14px; line-height: 1.6; color: var(--v2-ink-2); }
+.v2 .v2-access-rows .what small { font-size: 13px; color: var(--v2-ink-3); }
+.v2 .v2-access-rows .name { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 30px; font-size: 14px; color: var(--v2-ink); }
+.v2 .v2-access-rows .name small { font-size: 12px; color: var(--v2-ink-3); }
+
+.v2 .v2-access-sub { margin: 20px 0 10px; font-size: 14px; font-weight: 600; color: var(--v2-ink); display: flex; align-items: center; gap: 12px; }
+.v2 .v2-access-sub:first-child { margin-top: 0; }
+.v2 .v2-access-sub .end { margin-left: auto; font-weight: 400; }
+.v2 .v2-access-note { margin: 10px 0 0; font-size: 13px; line-height: 1.6; color: var(--v2-ink-3); }
+.v2 .v2-access-note + .v2-access-note { margin-top: 4px; }
+.v2 .v2-access-allows { color: var(--v2-ink-2); line-height: 1.6; white-space: normal; }
+.v2 .v2-access-embed { margin-top: 4px; }

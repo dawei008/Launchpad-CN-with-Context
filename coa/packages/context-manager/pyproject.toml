@@ -1,0 +1,84 @@
+[project]
+name = "coa-serve"
+version = "1.0.8"
+description = "Serve layer Context Manager — query orchestration"
+requires-python = ">=3.12"
+
+dependencies = [
+    "coa-common",
+    # Unicode extended grapheme clusters (UAX #29) for multilingual query tokenization.
+    "regex==2026.5.9",
+    "bedrock-agentcore==1.18.1",
+    "uvicorn>=0.30",
+    "httpx>=0.27",
+    "boto3>=1.35",
+    "python-ulid>=3.0.0",
+    "structlog>=24.0",
+    "pydantic>=2.13.4",
+    "PyJWT>=2.15.1",
+    "strands-agents>=1.48.0",
+    # The client Strands' OpenAIModel imports (strands requires openai>=1.68,<3), used by the SQL agent's
+    # model (coa_common.llm.strands_model). Declared directly instead of through the
+    # strands-agents[openai] extra, which also pulls a token generator for another provider, unused here.
+    "openai>=2.54.0,<3",
+    "opensearch-py>=2.5",
+    "sqlalchemy[asyncio]>=2.0",
+    "asyncpg>=0.30",
+    # Direct-JDBC serve executors for additional engines (see clients/db_adapters):
+    # MySQL over the pure-Python async aiomysql driver; SQL Server over the
+    # pure-Python python-tds driver (run in a threadpool — no native ODBC needed,
+    # mirrors the discovery-side SqlServerDialect).
+    "aiomysql>=0.2",
+    "python-tds>=1.15",
+    "sqlglot>=25.0",
+    "botocore>=1.43.117",
+    "rdflib>=7.0",
+    # real Cedar policy engine for serve-path namespace authorization
+    # (same engine the control-plane authorizer uses). arm64 manylinux wheel
+    # exists for cp312, so it installs in the AgentCore serve container.
+    "cedarpy>=4.8.0",
+    # graphrag-lexical-graph — required for the lexical-baseline Tier 3 strategy.
+    "graphrag-lexical-graph==3.20.0",
+    # Required by graphrag's lexical-baseline retriever (traversal / topic-beam-chunk_only
+    # strategies) to build its OpenSearch vector store via LlamaIndex. graphrag treats the
+    # OpenSearch backend as an optional extra, so it is NOT pulled in transitively; without
+    # it the toolkit raises ImportError ("opensearch-py and/or
+    # llama-index-vector-stores-opensearch packages not found") at engine-build time.
+    "llama-index-vector-stores-opensearch>=0.5",
+    "retryhttp>=1.4.0",
+    # 2026.10.19 is the first certifi bundle without the roots behind the compromised
+    # emSign intermediates. botocore also uses certifi's bundle over its own when installed.
+    "certifi>=2026.10.19",
+    "pyparsing>=3.3.2",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/coa_serve"]
+# ship the vendored Cedar schema + seed policy files (non-.py data) so
+# the engine can read them at runtime inside the container.
+artifacts = [
+    "src/coa_serve/authz/cedar-schema.json",
+    "src/coa_serve/authz/seed/*.cedar",
+]
+
+[tool.pytest.ini_options]
+# One test may run for ten minutes; then the process it runs in is ended (pytest-timeout;
+# under xdist that is one worker). A test that needs longer carries its own
+# @pytest.mark.timeout(<seconds>) with the reason.
+timeout = 600
+timeout_method = "thread"
+testpaths = ["tests"]
+pythonpath = ["src"]
+asyncio_mode = "auto"
+markers = [
+    "unit: Unit tests",
+    "integ: Integration tests",
+    "registered_relations: the firewall's registry check runs as shipped (tests/unit/conftest.py)",
+]
+
+[tool.uv.sources]
+coa-common = { workspace = true }

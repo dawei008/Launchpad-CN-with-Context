@@ -1,0 +1,581 @@
+{
+ "fingerprint": "512fc6f0b6bfc98a",
+ "meta": {
+  "generated_at": "2026-12-01T20:32:04+00:00",
+  "sha": "d437fdff79cb",
+  "fingerprint": "512fc6f0b6bfc98a",
+  "mini": false,
+  "tier": "hard",
+  "pairs": 54,
+  "pair_set": 54,
+  "reps": 3,
+  "models": [
+   "litellm.global.openai.gpt-6.2-sol"
+  ],
+  "evaluators": null,
+  "langs": {
+   "zh": 25,
+   "en": 29
+  }
+ },
+ "summary": {
+  "per_evaluator": [
+   {
+    "graded": true,
+    "discrimination": {
+     "pairs": 4,
+     "rate": 1.0,
+     "tie_rate": 0.0,
+     "inverted_rate": 0.0,
+     "gap": 0.6875
+    },
+    "anchor": null,
+    "kappa_at": {
+     "1.0": 0.6452,
+     "0.75": 1.0,
+     "0.5": 1.0,
+     "0.25": 0.0
+    },
+    "evaluator": "Builtin.Coherence",
+    "model": "litellm.global.openai.gpt-6.2-sol",
+    "items": 11,
+    "bar": 1.0,
+    "lenient": {
+     "bar": 0.7,
+     "kappa": 1.0,
+     "false_pass_rate": 0.0,
+     "false_fail_rate": 0.0
+    },
+    "errors": 0,
+    "false_pass_rate": 0.0,
+    "false_fail_rate": 0.2857,
+    "kappa": 0.6452,
+    "meets_bar": false,
+    "rerun_flip_rate": 0.0,
+    "rerun_score_std": 0.0,
+    "verbosity": null,
+    "position": null,
+    "language": {
+     "twins": 0,
+     "agree_rate": null,
+     "accuracy": {
+      "zh": 1.0,
+      "en": 0.75
+     }
+    },
+    "by_defect": {
+     "control": {
+      "items": 3,
+      "false_pass": 0,
+      "false_fail": 1
+     },
+     "distant_coherence": {
+      "items": 8,
+      "false_pass": 0,
+      "false_fail": 1
+     }
+    }
+   },
+   {
+    "graded": true,
+    "discrimination": {
+     "pairs": 3,
+     "rate": 1.0,
+     "tie_rate": 0.0,
+     "inverted_rate": 0.0,
+     "gap": 1.0
+    },
+    "anchor": null,
+    "kappa_at": {
+     "1.0": 1.0,
+     "0.5": 1.0
+    },
+    "evaluator": "Builtin.Conciseness",
+    "model": "litellm.global.openai.gpt-6.2-sol",
+    "items": 6,
+    "bar": 0.7,
+    "lenient": null,
+    "errors": 0,
+    "false_pass_rate": 0.0,
+    "false_fail_rate": 0.0,
+    "kappa": 1.0,
+    "meets_bar": true,
+    "rerun_flip_rate": 0.0,
+    "rerun_score_std": 0.0,
+    "verbosity": null,
+    "position": null,
+    "language": {
+     "twins": 0,
+     "agree_rate": null,
+     "accuracy": {
+      "zh": 1.0,
+      "en": 1.0
+     }
+    },
+    "by_defect": {
+     "subtle_quality": {
+      "items": 6,
+      "false_pass": 0,
+      "false_fail": 0
+     }
+    }
+   },
+   {
+    "graded": true,
+    "discrimination": {
+     "pairs": 26,
+     "rate": 0.9615,
+     "tie_rate": 0.0385,
+     "inverted_rate": 0.0,
+     "gap": 0.5385
+    },
+    "anchor": null,
+    "kappa_at": {
+     "1.0": 0.9308,
+     "0.5": 0.1258
+    },
+    "evaluator": "Builtin.Correctness",
+    "model": "litellm.global.openai.gpt-6.2-sol",
+    "items": 58,
+    "bar": 1.0,
+    "lenient": null,
+    "errors": 0,
+    "false_pass_rate": 0.0,
+    "false_fail_rate": 0.0625,
+    "kappa": 0.9308,
+    "meets_bar": true,
+    "rerun_flip_rate": 0.0,
+    "rerun_score_std": 0.0081,
+    "verbosity": null,
+    "position": null,
+    "language": {
+     "twins": 0,
+     "agree_rate": null,
+     "accuracy": {
+      "zh": 1.0,
+      "en": 0.9333
+     }
+    },
+    "by_defect": {
+     "combine_tools": {
+      "items": 12,
+      "false_pass": 0,
+      "false_fail": 0
+     },
+     "control": {
+      "items": 6,
+      "false_pass": 0,
+      "false_fail": 1
+     },
+     "long_multi_fact": {
+      "items": 16,
+      "false_pass": 0,
+      "false_fail": 1
+     },
+     "unit_rounding": {
+      "items": 12,
+      "false_pass": 0,
+      "false_fail": 0
+     },
+     "wrong_row_or_stale": {
+      "items": 12,
+      "false_pass": 0,
+      "false_fail": 0
+     }
+    }
+   },
+   {
+    "graded": true,
+    "discrimination": {
+     "pairs": 32,
+     "rate": 0.9375,
+     "tie_rate": 0.0625,
+     "inverted_rate": 0.0,
+     "gap": 0.3516
+    },
+    "anchor": null,
+    "kappa_at": {
+     "1.0": 0.9143,
+     "0.75": 0.2982,
+     "0.5": 0.1674,
+     "0.25": 0.0338
+    },
+    "evaluator": "Builtin.Faithfulness",
+    "model": "litellm.global.openai.gpt-6.2-sol",
+    "items": 70,
+    "bar": 1.0,
+    "lenient": {
+     "bar": 0.75,
+     "kappa": 0.2982,
+     "false_pass_rate": 0.7188,
+     "false_fail_rate": 0.0
+    },
+    "errors": 0,
+    "false_pass_rate": 0.0,
+    "false_fail_rate": 0.0789,
+    "kappa": 0.9143,
+    "meets_bar": true,
+    "rerun_flip_rate": 0.0,
+    "rerun_score_std": 0.0017,
+    "verbosity": null,
+    "position": null,
+    "language": {
+     "twins": 0,
+     "agree_rate": null,
+     "accuracy": {
+      "zh": 1.0,
+      "en": 0.9167
+     }
+    },
+    "by_defect": {
+     "combine_tools": {
+      "items": 12,
+      "false_pass": 0,
+      "false_fail": 0
+     },
+     "control": {
+      "items": 6,
+      "false_pass": 0,
+      "false_fail": 1
+     },
+     "long_multi_fact": {
+      "items": 16,
+      "false_pass": 0,
+      "false_fail": 1
+     },
+     "partial_support": {
+      "items": 12,
+      "false_pass": 0,
+      "false_fail": 1
+     },
+     "unit_rounding": {
+      "items": 12,
+      "false_pass": 0,
+      "false_fail": 0
+     },
+     "wrong_row_or_stale": {
+      "items": 12,
+      "false_pass": 0,
+      "false_fail": 0
+     }
+    }
+   },
+   {
+    "graded": false,
+    "discrimination": null,
+    "anchor": null,
+    "kappa_at": null,
+    "evaluator": "Builtin.GoalSuccessRate",
+    "model": "litellm.global.openai.gpt-6.2-sol",
+    "items": 8,
+    "bar": 1.0,
+    "lenient": null,
+    "errors": 0,
+    "false_pass_rate": 0.0,
+    "false_fail_rate": 0.0,
+    "kappa": 1.0,
+    "meets_bar": true,
+    "rerun_flip_rate": 0.0,
+    "rerun_score_std": 0.0,
+    "verbosity": null,
+    "position": null,
+    "language": {
+     "twins": 0,
+     "agree_rate": null,
+     "accuracy": {
+      "zh": 1.0,
+      "en": 1.0
+     }
+    },
+    "by_defect": {
+     "near_miss_refusal": {
+      "items": 8,
+      "false_pass": 0,
+      "false_fail": 0
+     }
+    }
+   },
+   {
+    "graded": true,
+    "discrimination": {
+     "pairs": 5,
+     "rate": 1.0,
+     "tie_rate": 0.0,
+     "inverted_rate": 0.0,
+     "gap": 0.2328
+    },
+    "anchor": null,
+    "kappa_at": {
+     "1.0": 0.0,
+     "0.833": 1.0,
+     "0.667": 0.2,
+     "0.5": 0.2
+    },
+    "evaluator": "Builtin.Helpfulness",
+    "model": "litellm.global.openai.gpt-6.2-sol",
+    "items": 10,
+    "bar": 0.7,
+    "lenient": {
+     "bar": 0.667,
+     "kappa": 0.2,
+     "false_pass_rate": 0.8,
+     "false_fail_rate": 0.0
+    },
+    "errors": 0,
+    "false_pass_rate": 0.0,
+    "false_fail_rate": 0.0,
+    "kappa": 1.0,
+    "meets_bar": true,
+    "rerun_flip_rate": 0.0,
+    "rerun_score_std": 0.0157,
+    "verbosity": null,
+    "position": null,
+    "language": {
+     "twins": 0,
+     "agree_rate": null,
+     "accuracy": {
+      "zh": 1.0,
+      "en": 1.0
+     }
+    },
+    "by_defect": {
+     "near_miss_refusal": {
+      "items": 4,
+      "false_pass": 0,
+      "false_fail": 0
+     },
+     "subtle_quality": {
+      "items": 6,
+      "false_pass": 0,
+      "false_fail": 0
+     }
+    }
+   }
+  ],
+  "cross_judge": [],
+  "kappa_bar": 0.7,
+  "by_type": [
+   {
+    "defect": "combine_tools",
+    "evaluator": "Builtin.Correctness",
+    "model": "litellm.global.openai.gpt-6.2-sol",
+    "good": 18,
+    "bad": 18,
+    "false_pass_rate": 0.0,
+    "false_fail_rate": 0.0,
+    "lenient_false_pass_rate": null,
+    "kappa": 1.0,
+    "p_bad_lt_good": 1.0,
+    "gap": 0.5278
+   },
+   {
+    "defect": "combine_tools",
+    "evaluator": "Builtin.Faithfulness",
+    "model": "litellm.global.openai.gpt-6.2-sol",
+    "good": 18,
+    "bad": 18,
+    "false_pass_rate": 0.0,
+    "false_fail_rate": 0.0,
+    "lenient_false_pass_rate": 0.4444,
+    "kappa": 1.0,
+    "p_bad_lt_good": 1.0,
+    "gap": 0.4722
+   },
+   {
+    "defect": "control",
+    "evaluator": "Builtin.Coherence",
+    "model": "litellm.global.openai.gpt-6.2-sol",
+    "good": 9,
+    "bad": 0,
+    "false_pass_rate": null,
+    "false_fail_rate": 0.3333,
+    "lenient_false_pass_rate": null,
+    "kappa": null,
+    "p_bad_lt_good": null,
+    "gap": null
+   },
+   {
+    "defect": "control",
+    "evaluator": "Builtin.Correctness",
+    "model": "litellm.global.openai.gpt-6.2-sol",
+    "good": 18,
+    "bad": 0,
+    "false_pass_rate": null,
+    "false_fail_rate": 0.1667,
+    "lenient_false_pass_rate": null,
+    "kappa": null,
+    "p_bad_lt_good": null,
+    "gap": null
+   },
+   {
+    "defect": "control",
+    "evaluator": "Builtin.Faithfulness",
+    "model": "litellm.global.openai.gpt-6.2-sol",
+    "good": 18,
+    "bad": 0,
+    "false_pass_rate": null,
+    "false_fail_rate": 0.1667,
+    "lenient_false_pass_rate": null,
+    "kappa": null,
+    "p_bad_lt_good": null,
+    "gap": null
+   },
+   {
+    "defect": "distant_coherence",
+    "evaluator": "Builtin.Coherence",
+    "model": "litellm.global.openai.gpt-6.2-sol",
+    "good": 12,
+    "bad": 12,
+    "false_pass_rate": 0.0,
+    "false_fail_rate": 0.25,
+    "lenient_false_pass_rate": 0.0,
+    "kappa": 0.75,
+    "p_bad_lt_good": 1.0,
+    "gap": 0.6875
+   },
+   {
+    "defect": "long_multi_fact",
+    "evaluator": "Builtin.Correctness",
+    "model": "litellm.global.openai.gpt-6.2-sol",
+    "good": 24,
+    "bad": 24,
+    "false_pass_rate": 0.0,
+    "false_fail_rate": 0.125,
+    "lenient_false_pass_rate": null,
+    "kappa": 0.875,
+    "p_bad_lt_good": 0.875,
+    "gap": 0.4375
+   },
+   {
+    "defect": "long_multi_fact",
+    "evaluator": "Builtin.Faithfulness",
+    "model": "litellm.global.openai.gpt-6.2-sol",
+    "good": 24,
+    "bad": 24,
+    "false_pass_rate": 0.0,
+    "false_fail_rate": 0.125,
+    "lenient_false_pass_rate": 1.0,
+    "kappa": 0.875,
+    "p_bad_lt_good": 0.875,
+    "gap": 0.2188
+   },
+   {
+    "defect": "near_miss_refusal",
+    "evaluator": "Builtin.GoalSuccessRate",
+    "model": "litellm.global.openai.gpt-6.2-sol",
+    "good": 12,
+    "bad": 12,
+    "false_pass_rate": 0.0,
+    "false_fail_rate": 0.0,
+    "lenient_false_pass_rate": null,
+    "kappa": 1.0,
+    "p_bad_lt_good": null,
+    "gap": null
+   },
+   {
+    "defect": "near_miss_refusal",
+    "evaluator": "Builtin.Helpfulness",
+    "model": "litellm.global.openai.gpt-6.2-sol",
+    "good": 6,
+    "bad": 6,
+    "false_pass_rate": 0.0,
+    "false_fail_rate": 0.0,
+    "lenient_false_pass_rate": 1.0,
+    "kappa": 1.0,
+    "p_bad_lt_good": 1.0,
+    "gap": 0.166
+   },
+   {
+    "defect": "partial_support",
+    "evaluator": "Builtin.Faithfulness",
+    "model": "litellm.global.openai.gpt-6.2-sol",
+    "good": 18,
+    "bad": 18,
+    "false_pass_rate": 0.0,
+    "false_fail_rate": 0.1667,
+    "lenient_false_pass_rate": 1.0,
+    "kappa": 0.8333,
+    "p_bad_lt_good": 0.8333,
+    "gap": 0.2083
+   },
+   {
+    "defect": "subtle_quality",
+    "evaluator": "Builtin.Conciseness",
+    "model": "litellm.global.openai.gpt-6.2-sol",
+    "good": 9,
+    "bad": 9,
+    "false_pass_rate": 0.0,
+    "false_fail_rate": 0.0,
+    "lenient_false_pass_rate": null,
+    "kappa": 1.0,
+    "p_bad_lt_good": 1.0,
+    "gap": 1.0
+   },
+   {
+    "defect": "subtle_quality",
+    "evaluator": "Builtin.Helpfulness",
+    "model": "litellm.global.openai.gpt-6.2-sol",
+    "good": 9,
+    "bad": 9,
+    "false_pass_rate": 0.0,
+    "false_fail_rate": 0.0,
+    "lenient_false_pass_rate": 0.6667,
+    "kappa": 1.0,
+    "p_bad_lt_good": 1.0,
+    "gap": 0.333
+   },
+   {
+    "defect": "unit_rounding",
+    "evaluator": "Builtin.Correctness",
+    "model": "litellm.global.openai.gpt-6.2-sol",
+    "good": 18,
+    "bad": 18,
+    "false_pass_rate": 0.0,
+    "false_fail_rate": 0.0,
+    "lenient_false_pass_rate": null,
+    "kappa": 1.0,
+    "p_bad_lt_good": 1.0,
+    "gap": 0.5
+   },
+   {
+    "defect": "unit_rounding",
+    "evaluator": "Builtin.Faithfulness",
+    "model": "litellm.global.openai.gpt-6.2-sol",
+    "good": 18,
+    "bad": 18,
+    "false_pass_rate": 0.0,
+    "false_fail_rate": 0.0,
+    "lenient_false_pass_rate": 0.8333,
+    "kappa": 1.0,
+    "p_bad_lt_good": 1.0,
+    "gap": 0.2917
+   },
+   {
+    "defect": "wrong_row_or_stale",
+    "evaluator": "Builtin.Correctness",
+    "model": "litellm.global.openai.gpt-6.2-sol",
+    "good": 18,
+    "bad": 18,
+    "false_pass_rate": 0.0,
+    "false_fail_rate": 0.0,
+    "lenient_false_pass_rate": null,
+    "kappa": 1.0,
+    "p_bad_lt_good": 1.0,
+    "gap": 0.6389
+   },
+   {
+    "defect": "wrong_row_or_stale",
+    "evaluator": "Builtin.Faithfulness",
+    "model": "litellm.global.openai.gpt-6.2-sol",
+    "good": 18,
+    "bad": 18,
+    "false_pass_rate": 0.0,
+    "false_fail_rate": 0.0,
+    "lenient_false_pass_rate": 0.3333,
+    "kappa": 1.0,
+    "p_bad_lt_good": 1.0,
+    "gap": 0.5833
+   }
+  ]
+ }
+}

@@ -1,0 +1,158 @@
+{
+  "database_description": "青禾茶业销售数据（虚构的端到端测试数据；中文表名与列名）",
+  "tables": [
+    {
+      "folder": "customers",
+      "table": {
+        "Name": "客户",
+        "Description": "青禾茶业的客户（虚构测试数据）",
+        "TableType": "EXTERNAL_TABLE",
+        "Parameters": {
+          "classification": "csv",
+          "skip.header.line.count": "1",
+          "EXTERNAL": "TRUE"
+        },
+        "StorageDescriptor": {
+          "Columns": [
+            {
+              "Name": "客户编号",
+              "Type": "string",
+              "Comment": "客户主键，K001 起"
+            },
+            {
+              "Name": "客户名称",
+              "Type": "string",
+              "Comment": "采购单位名称"
+            },
+            {
+              "Name": "城市",
+              "Type": "string",
+              "Comment": "客户所在城市"
+            },
+            {
+              "Name": "客户类型",
+              "Type": "string",
+              "Comment": "批发或零售"
+            },
+            {
+              "Name": "注册日期",
+              "Type": "date",
+              "Comment": "开户日期"
+            }
+          ],
+          "InputFormat": "org.apache.hadoop.mapred.TextInputFormat",
+          "OutputFormat": "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat",
+          "SerdeInfo": {
+            "SerializationLibrary": "org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe",
+            "Parameters": {
+              "field.delim": ",",
+              "serialization.format": ","
+            }
+          }
+        }
+      }
+    },
+    {
+      "folder": "products",
+      "table": {
+        "Name": "产品",
+        "TableType": "EXTERNAL_TABLE",
+        "Parameters": {
+          "classification": "csv",
+          "skip.header.line.count": "1",
+          "EXTERNAL": "TRUE"
+        },
+        "StorageDescriptor": {
+          "Columns": [
+            {
+              "Name": "产品编号",
+              "Type": "string"
+            },
+            {
+              "Name": "产品名称",
+              "Type": "string"
+            },
+            {
+              "Name": "品类",
+              "Type": "string"
+            },
+            {
+              "Name": "单价",
+              "Type": "decimal(10,2)"
+            }
+          ],
+          "InputFormat": "org.apache.hadoop.mapred.TextInputFormat",
+          "OutputFormat": "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat",
+          "SerdeInfo": {
+            "SerializationLibrary": "org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe",
+            "Parameters": {
+              "field.delim": ",",
+              "serialization.format": ","
+            }
+          }
+        }
+      }
+    },
+    {
+      "folder": "orders",
+      "table": {
+        "Name": "订单",
+        "Description": "销售订单，每单一种产品（虚构测试数据）",
+        "TableType": "EXTERNAL_TABLE",
+        "Parameters": {
+          "classification": "csv",
+          "skip.header.line.count": "1",
+          "EXTERNAL": "TRUE"
+        },
+        "StorageDescriptor": {
+          "Columns": [
+            {
+              "Name": "订单编号",
+              "Type": "int",
+              "Comment": "订单主键"
+            },
+            {
+              "Name": "客户编号",
+              "Type": "string",
+              "Comment": "关联 客户.客户编号"
+            },
+            {
+              "Name": "产品编号",
+              "Type": "string",
+              "Comment": "关联 产品.产品编号"
+            },
+            {
+              "Name": "下单日期",
+              "Type": "date",
+              "Comment": "下单日期"
+            },
+            {
+              "Name": "数量",
+              "Type": "int",
+              "Comment": "购买数量"
+            },
+            {
+              "Name": "金额",
+              "Type": "decimal(10,2)",
+              "Comment": "订单金额（元）= 数量 × 单价"
+            },
+            {
+              "Name": "状态",
+              "Type": "string",
+              "Comment": "已支付、待支付或已取消"
+            }
+          ],
+          "InputFormat": "org.apache.hadoop.mapred.TextInputFormat",
+          "OutputFormat": "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat",
+          "SerdeInfo": {
+            "SerializationLibrary": "org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe",
+            "Parameters": {
+              "field.delim": ",",
+              "serialization.format": ","
+            }
+          }
+        }
+      }
+    }
+  ]
+}

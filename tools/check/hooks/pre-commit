@@ -1,0 +1,8 @@
+#!/bin/sh
+# 提交钩子：只跑敏感串扫描，扫的是这次提交暂存的内容（账号 ID、邮箱、公网 IP、密钥样字符串、
+# 真实环境的资源标识）。有命中就不让提交。不联网，不访问 AWS，一次不到一秒。
+#
+# 可选安装，只对装了它的那个工作树生效：tools/check/install-hooks.sh（说明见 tools/check/README.md）。
+# 整个仓库的扫描在 make verify 里；这个钩子不代替它。
+root="$(git rev-parse --show-toplevel)" || exit 1
+exec python3 "$root/tools/check/scan-sensitive.py" --staged

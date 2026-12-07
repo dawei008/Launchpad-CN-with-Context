@@ -1,0 +1,578 @@
+// Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+// SPDX-License-Identifier: Apache-2.0
+// Modified from the upstream original. See NOTICE at the repository root.
+
+import React from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  Badge,
+  Box,
+  ExpandableSection,
+  KeyValuePairs,
+  Link,
+  SpaceBetween,
+  StatusIndicator,
+  Steps,
+} from "@cloudscape-design/components";
+import type { StepsProps } from "@cloudscape-design/components/steps";
+import type { TraceStep, ChatMessage } from "@app-types";
+import { formatStepDetail } from "./format-step-detail";
+import {
+  FIREWALL_STEP_IDS,
+  cedarStatus,
+  firewallLabel,
+  firewallStatus,
+  localizeDisplayStep,
+  mapTraceStatus,
+  tier2FamiliesIn,
+  tier2Title,
+  toolName,
+} from "@components/Chat/step-labels";
+import type { BoundaryStatus } from "@components/Chat/step-labels";
+import type { AppMessage } from "../../../i18n/appMessages";
+import { useAppI18n, type AppTranslate } from "../../../i18n/LocaleProvider";
+import { personLabel } from "@utils/person";
+import { queryTraceDetailPath } from "@utils/query-trace-paths";
+import { relevanceScoresMeasured } from "@utils/relevance";
+
+export interface RationalePanelProps {
+  message: ChatMessage | undefined;
+  sessionId?: string | null;
+  userQuery?: string;
+  /** Id of the namespace the question was asked in (what the Playground
+   *  sends as `namespace`). Needed for the link to the stored record. */
+  namespaceId?: string;
+}
+
+const TIER_LABELS: Readonly<Record<number, AppMessage>> = {
+  1: "Tier 1 — Metric Match",
+  2: "Tier 2 — Structured Query",
+  2.5: "Tier 2.5 — Structured Query",
+  3: "Tier 3 — Knowledge Retrieval",
+};
+
+// Deep Reasoning is an execution mode, not a tier. It resolves through the
+// tier-3 assembly path but is labelled by its mode.
+const DEEP_REASONING_LABEL = "Deep Reasoning";
+
+// Only surface a parallel-savings hint when it's material — for fast sources
+// the delta is just the quicker source's time and adds noise, not insight.
+const MIN_NOTABLE_SAVINGS_MS = 500;
+
+/**
+ * Resolution label shown in the metadata header. For Tier 2 it delegates to
+ * tier2Title so the header and the execution-plan section title never disagree
+ * about which strategy/strategies ran.
+ */
+function resolutionLabel(
+  t: AppTranslate,
+  tier: number,
+  trace: TraceStep[],
+  executionMode?: string,
+): string {
+  if (executionMode === "deep-reasoning") {
+    return t(DEEP_REASONING_LABEL);
+  }
+  if (tier === 2) {
+    return tier2Title(t, trace);
+  }
+  const label = TIER_LABELS[tier];
+  return label ? t(label) : t("Tier {tier}", { tier });
+}
+
+function formatStepName(t: AppTranslate, name: string): string {
+  return localizeDisplayStep(t, name);
+}
+
+function formatDuration(ms: number): string {
+  if (ms === 0) return "0ms";
+  if (ms < 1000) return `${ms}ms`;
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
+// Confidence display bands only, independent of the backend routing filter.
+// They reuse the badge-colour thresholds so the word and colour agree.
+const CONFIDENCE_HIGH_MIN = 0.8;
+const CONFIDENCE_MEDIUM_MIN = 0.5;
+
+// Catalogue keys: the badge shows the band in the reader's language.
+type ConfidenceBand = Extract<AppMessage, "High" | "Medium" | "Low">;
+
+function confidenceBand(score: number): ConfidenceBand {
+  if (score >= CONFIDENCE_HIGH_MIN) return "High";
+  if (score >= CONFIDENCE_MEDIUM_MIN) return "Medium";
+  return "Low";
+}
+
+function confidenceBadgeColor(
+  score: number,
+): "green" | "severity-medium" | "red" {
+  const band = confidenceBand(score);
+  if (band === "High") return "green";
+  if (band === "Medium") return "severity-medium";
+  return "red";
+}
+
+const STATUS_LABELS: Readonly<Record<string, AppMessage>> = {
+  success: "Resolved",
+  ok: "Resolved",
+  allow: "Resolved",
+  completed: "Resolved",
+  skipped: "Skipped",
+  miss: "Skipped",
+  empty: "Empty",
+  error: "Error",
+  denied: "Denied",
+  failed: "Failed",
+  retry: "Retried",
+  retrying: "Retrying",
+  timeout: "Timed out",
+  degraded: "Degraded",
+  multi_metric_bypass: "Skipped",
+  residual_qualifier_bypass: "Skipped",
+  not_a_data_query: "Skipped: not a data query",
+};
+
+function getStepDetail(t: AppTranslate, step: TraceStep): React.ReactNode {
+  const detail = formatStepDetail(step.step, step.detail, t, step.status);
+  const statusMessage = STATUS_LABELS[step.status];
+  const statusLabel = statusMessage ? t(statusMessage) : step.status;
+  // Parallel-group wrappers (e.g. t3.retrieve) carry their elapsed time in
+  // wallMs, not durationMs — prefer it and label it as wall-clock time.
+  const timeLabel =
+    step.wallMs != null
+      ? t("{duration} wall", { duration: formatDuration(step.wallMs) })
+      : formatDuration(step.durationMs);
+
+  return (
+    <Box variant="small" color="text-body-secondary">
+      {detail && <>{detail}</>}
+      <Box
+        variant="small"
+        display="inline"
+        padding={{ left: "s" }}
+        color="text-status-inactive"
+      >
+        {statusLabel} · {timeLabel}
+      </Box>
+    </Box>
+  );
+}
+
+export const RationalePanel: React.FC<RationalePanelProps> = ({
+  message,
+  sessionId,
+  userQuery,
+  namespaceId,
+}) => {
+  const { t } = useAppI18n();
+  const navigate = useNavigate();
+  if (!message || !message.response) {
+    return (
+      <Box padding="l" textAlign="center" color="text-body-secondary">
+        {t("Select a response to view its rationale.")}
+      </Box>
+    );
+  }
+
+  const { result, requestId } = message.response;
+  // The stored record is filed under the request id the response carries.
+  const historyRequestId = requestId || undefined;
+  const trace = result.trace ?? message.liveTraceSteps ?? [];
+  const metadata = result.metadata ?? {};
+  const { namespace, modelId, principal } = metadata;
+  const latencyMs =
+    typeof metadata.totalMs === "number"
+      ? metadata.totalMs
+      : trace.reduce((sum, t) => sum + t.durationMs, 0);
+  // A relevance figure only when the retrieval measured one (`utils/relevance`).
+  const scoresMeasured = relevanceScoresMeasured(result.supportingContent);
+
+  return (
+    <SpaceBetween size="l">
+      <KeyValuePairs
+        columns={2}
+        items={[
+          {
+            label: t("Resolution"),
+            value: resolutionLabel(t, result.tier, trace, result.executionMode),
+          },
+          { label: t("Latency"), value: `${latencyMs}ms` },
+          {
+            label: t("Model"),
+            value: modelId ?? "—",
+          },
+          {
+            label: t("Principal"),
+            value: principal ? personLabel(principal) : "—",
+          },
+          {
+            label: t("Namespace"),
+            value: namespace ?? "—",
+          },
+          {
+            label: t("Request ID"),
+            value: requestId ?? "—",
+          },
+        ]}
+      />
+
+      <SpaceBetween size="xxs">
+        <Box variant="h5">{t("Confidence")}</Box>
+        <SpaceBetween size="xs" direction="horizontal" alignItems="center">
+          <Badge color={confidenceBadgeColor(result.confidence.score)}>
+            {t(confidenceBand(result.confidence.score))}
+          </Badge>
+          <Box variant="span" color="text-body-secondary" fontSize="body-s">
+            {result.confidence.rationale}
+          </Box>
+        </SpaceBetween>
+      </SpaceBetween>
+
+      <SpaceBetween size="xxs">
+        <Box variant="h5">{t("Boundary controls")}</Box>
+        <SpaceBetween size="xs" direction="horizontal">
+          <BoundaryBadge label="Cedar" status={cedarStatus(trace)} />
+          <BoundaryBadge
+            label={t(
+              firewallLabel(
+                trace.find((s) => FIREWALL_STEP_IDS.has(s.step))?.step,
+              ),
+            )}
+            status={firewallStatus(trace)}
+          />
+        </SpaceBetween>
+      </SpaceBetween>
+
+      {result.dataSources && result.dataSources.length > 0 && (
+        <SpaceBetween size="xxs">
+          <Box variant="h5">{t("Data sources")}</Box>
+          <SpaceBetween size="xs" direction="horizontal">
+            {result.dataSources.map((ds) => (
+              <Badge key={ds} color="blue">
+                {ds}
+              </Badge>
+            ))}
+          </SpaceBetween>
+        </SpaceBetween>
+      )}
+
+      {result.supportingContent && result.supportingContent.length > 0 && (
+        <ExpandableSection
+          headerText={t("Supporting content ({count})", {
+            count: result.supportingContent.length,
+          })}
+          variant="footer"
+        >
+          <SpaceBetween size="s">
+            {result.supportingContent.map((item, idx) => {
+              const sourceLabel =
+                [
+                  item.sourceDocumentName,
+                  item.sourceDoc,
+                  item.label,
+                  item.sourceDocumentId,
+                ].find((value) => typeof value === "string" && value.trim()) ??
+                undefined;
+              return (
+                <Box
+                  key={item.chunkId ?? `evidence-${idx}`}
+                  padding={{ vertical: "xs" }}
+                >
+                  <SpaceBetween size="xxs">
+                    {sourceLabel && (
+                      <Box variant="span" fontWeight="bold" fontSize="body-s">
+                        {sourceLabel}
+                      </Box>
+                    )}
+                    {item.text && (
+                      <Box
+                        variant="span"
+                        fontSize="body-s"
+                        color="text-body-secondary"
+                      >
+                        {item.text.slice(0, 200)}
+                        {item.text.length > 200 ? "…" : ""}
+                      </Box>
+                    )}
+                    {scoresMeasured && item.relevanceScore != null && (
+                      <Box
+                        variant="span"
+                        fontSize="body-s"
+                        color="text-body-secondary"
+                      >
+                        {t("Relevance: {score}%", {
+                          score: Math.round(item.relevanceScore * 100),
+                        })}
+                      </Box>
+                    )}
+                  </SpaceBetween>
+                </Box>
+              );
+            })}
+          </SpaceBetween>
+        </ExpandableSection>
+      )}
+
+      {trace.length > 0 && (
+        <SpaceBetween size="s">
+          <Box variant="h3">{t("Execution plan")}</Box>
+          {buildTierSections(t, trace).map((section) => (
+            <SpaceBetween size="xxs" key={section.key}>
+              <Box variant="h5" color="text-body-secondary">
+                {section.title}
+              </Box>
+              {section.steps.length > 0 && (
+                <Steps ariaLabel={section.title} steps={section.steps} />
+              )}
+              {section.subgroups?.map((sub) => (
+                <SpaceBetween size="xxs" key={sub.label}>
+                  <Box
+                    variant="small"
+                    fontWeight="bold"
+                    color="text-body-secondary"
+                    padding={{ left: "s" }}
+                  >
+                    {sub.label}
+                  </Box>
+                  <Box padding={{ left: "s" }}>
+                    <Steps
+                      ariaLabel={`${section.title} — ${sub.label}`}
+                      steps={sub.steps}
+                    />
+                  </Box>
+                </SpaceBetween>
+              ))}
+            </SpaceBetween>
+          ))}
+          <Link
+            fontSize="body-s"
+            onFollow={() => {
+              const rid = message.response?.requestId ?? message.requestId;
+              if (!sessionId || !rid) return;
+              navigate(`/playground/trace/${sessionId}/${rid}`, {
+                state: { message, query: userQuery },
+              });
+            }}
+          >
+            {t("Open full trace")}
+          </Link>
+          {namespaceId && historyRequestId && (
+            <Link
+              fontSize="body-s"
+              href={queryTraceDetailPath(namespaceId, historyRequestId)}
+              onFollow={(e) => {
+                e.preventDefault();
+                navigate(queryTraceDetailPath(namespaceId, historyRequestId));
+              }}
+              data-testid="rationale-query-history-link"
+            >
+              {t("Open in query history")}
+            </Link>
+          )}
+        </SpaceBetween>
+      )}
+    </SpaceBetween>
+  );
+};
+
+interface StrategySubgroup {
+  label: string;
+  steps: StepsProps.Step[];
+}
+
+interface TierSection {
+  key: string;
+  title: string;
+  steps: StepsProps.Step[];
+  // When set, the section's strategy-specific steps are split into labeled
+  // subgroups (e.g. NL→SQL vs VKG) so each maps to a name in the title.
+  subgroups?: StrategySubgroup[];
+}
+
+const SECTION_TITLES: Readonly<Record<string, AppMessage>> = {
+  t1: "Tier 1 — Metric Match",
+  t2: "Tier 2 — Structured Query",
+  t3: "Tier 3 — Knowledge Retrieval",
+  other: "Other",
+};
+
+const SECTION_ORDER = ["t1", "t2", "t3", "other"];
+
+// Setup steps (embedding/routing) run once Tier 1 misses, as a lead-in to the
+// retrieval tiers — they are folded into the first retrieval section that ran.
+const SETUP_STEP_IDS = new Set(["query.embed", "routing.select"]);
+
+/**
+ * Classify a step ID into a tier-section key. Setup steps are routed to the
+ * first retrieval tier that ran (Tier 2, else Tier 3) so they appear as a
+ * lead-in rather than a free-floating section.
+ */
+function sectionKeyFor(stepId: string, setupTarget: string): string {
+  if (SETUP_STEP_IDS.has(stepId)) return setupTarget;
+  if (stepId.startsWith("t1.")) return "t1";
+  if (stepId.startsWith("t2.")) return "t2";
+  if (stepId.startsWith("t3.")) return "t3";
+  // The lexical retriever emits this Tier-3 step without a "t3." prefix.
+  if (stepId === "lexical_baseline_retrieve") return "t3";
+  return "other";
+}
+
+/**
+ * Group the trace into tier sections for display. Parallel children (those
+ * tagged with a parallelGroup) are pulled out and rendered nested inside their
+ * group wrapper's detail, so each section reflects the true execution shape.
+ */
+function buildTierSections(t: AppTranslate, trace: TraceStep[]): TierSection[] {
+  const childrenByGroup = new Map<string, TraceStep[]>();
+  for (const step of trace) {
+    if (step.parallelGroup) {
+      const list = childrenByGroup.get(step.parallelGroup) ?? [];
+      list.push(step);
+      childrenByGroup.set(step.parallelGroup, list);
+    }
+  }
+
+  const setupTarget = trace.some((s) => s.step.startsWith("t2.")) ? "t2" : "t3";
+
+  const toRow = (step: TraceStep): StepsProps.Step => {
+    const children = childrenByGroup.get(step.step);
+    return {
+      status: mapTraceStatus(step.status),
+      header: formatStepName(t, step.step),
+      details: children
+        ? getGroupDetail(t, step, children)
+        : getStepDetail(t, step),
+    };
+  };
+
+  const stepsByKey = new Map<string, StepsProps.Step[]>();
+  for (const step of trace) {
+    if (step.parallelGroup) continue; // rendered nested under its group wrapper
+    const key = sectionKeyFor(step.step, setupTarget);
+    const list = stepsByKey.get(key) ?? [];
+    list.push(toRow(step));
+    stepsByKey.set(key, list);
+  }
+
+  // When more than one Tier 2 strategy ran, split the t2 section's steps into
+  // labeled subgroups so each maps to a name in the title. Setup steps folded
+  // into t2 (embed/routing) stay as the section's lead-in steps.
+  const families = tier2FamiliesIn(trace);
+  const splitTier2 = families.length > 1;
+
+  return SECTION_ORDER.filter((key) => stepsByKey.has(key)).map((key) => {
+    if (key === "t2" && splitTier2) {
+      const leadIn = trace.filter(
+        (s) => !s.parallelGroup && SETUP_STEP_IDS.has(s.step),
+      );
+      return {
+        key,
+        title: t(SECTION_TITLES.t2),
+        steps: leadIn.map(toRow),
+        subgroups: families.map((f) => ({
+          label: t(f.label),
+          steps: trace
+            .filter((s) => !s.parallelGroup && s.step.startsWith(f.prefix))
+            .map(toRow),
+        })),
+      };
+    }
+    return {
+      key,
+      title:
+        key === "t2" ? tier2Title(t, trace) : t(SECTION_TITLES[key] ?? "Other"),
+      steps: stepsByKey.get(key) ?? [],
+    };
+  });
+}
+
+/** Detail renderer for a parallel-group wrapper: nested children + speedup hint. */
+function getGroupDetail(
+  t: AppTranslate,
+  group: TraceStep,
+  children: TraceStep[],
+): React.ReactNode {
+  const wall = group.wallMs ?? group.durationMs;
+  const sum = children.reduce((acc, c) => acc + c.durationMs, 0);
+  const saved = sum - wall;
+  const statusMessage = STATUS_LABELS[group.status];
+  const statusLabel = statusMessage ? t(statusMessage) : group.status;
+
+  return (
+    <Box variant="small" color="text-body-secondary">
+      {t("{count} sources in parallel", { count: children.length })}
+      <Box
+        variant="small"
+        display="inline"
+        padding={{ left: "s" }}
+        color="text-status-inactive"
+      >
+        {statusLabel} ·{" "}
+        {t("{duration} wall", { duration: formatDuration(wall) })}
+      </Box>
+      <SpaceBetween size="xxs">
+        {children.map((child, i) => {
+          const childDetail = formatStepDetail(
+            child.step,
+            child.detail,
+            t,
+            child.status,
+          );
+          return (
+            <Box
+              key={`${child.step}-${i}`}
+              variant="small"
+              padding={{ left: "l" }}
+            >
+              <StatusIndicator type={mapTraceStatus(child.status)}>
+                {formatStepName(t, child.step)}
+              </StatusIndicator>
+              <Box
+                variant="small"
+                display="inline"
+                padding={{ left: "xs" }}
+                color="text-status-inactive"
+              >
+                {childDetail ? `${childDetail} · ` : ""}
+                {formatDuration(child.durationMs)}
+                {child.toolUsed ? ` · ${toolName(child.toolUsed, t)}` : ""}
+              </Box>
+            </Box>
+          );
+        })}
+      </SpaceBetween>
+      {saved >= MIN_NOTABLE_SAVINGS_MS && (
+        <Box variant="small" color="text-status-success">
+          {t("~{duration} saved by running in parallel", {
+            duration: formatDuration(saved),
+          })}
+        </Box>
+      )}
+    </Box>
+  );
+}
+
+const BOUNDARY_COLORS: Record<BoundaryStatus, "green" | "red" | "grey"> = {
+  allow: "green",
+  ok: "green",
+  passed: "green",
+  blocked: "red",
+  "n/a": "grey",
+};
+
+function BoundaryBadge({
+  label,
+  status,
+}: {
+  label: string;
+  status: BoundaryStatus;
+}) {
+  const { t } = useAppI18n();
+
+  return (
+    <Badge color={BOUNDARY_COLORS[status]}>
+      {t("{label}: {status}", { label, status: t(status) })}
+    </Badge>
+  );
+}

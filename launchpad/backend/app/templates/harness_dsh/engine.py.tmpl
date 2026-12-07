@@ -1,0 +1,860 @@
+"""DeepSeek Harness engine of the Harness method (`harness_template: deepseek`).
+
+The self-built Harness bundle keeps every platform module it renders (model credential,
+Gateway MCP clients with SigV4 and the policy principal carrier, knowledge-base tools,
+builtins, A2A peers, the memory library, the skills fetcher, the config-bundle reader). This
+module replaces only the agent loop: instead of a Strands `Agent`, a turn is driven through
+the DeepSeek Harness runtime (`deepseek-harness-sdk`: one `dsh` subprocess per session,
+JSON-RPC over stdio).
+
+    AgentCore /invocations ─▶ main.py ─▶ launchpad_dsh_engine.invoke()
+        ├─ model      the agent's catalog model on its OpenAI-compatible provider (LiteLLM);
+        │             the key comes from AgentCore Identity and reaches the subprocess env only
+        ├─ tools      every platform tool, through the loopback MCP bridge (launchpad_dsh_bridge)
+        ├─ skills     the agent's S3 skill bundles as dsh skill directories
+        ├─ memory     recall before the turn, turn event + extraction message after it; the
+        │             dsh session log is mirrored beside the session's snapshots so a recycled
+        │             microVM resumes the conversation
+        └─ traces     invoke_agent / chat / execute_tool spans through the Strands tracer, so the
+                      Observability page and evaluations read them like any Harness agent
+
+Contract: docs/cn/interfaces/harness-template.md "DeepSeek Harness template".
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import os
+import re
+import shutil
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, AsyncIterator, Callable
+
+import launchpad_dsh_bridge as bridge
+
+log = logging.getLogger("launchpad.dsh")
+
+# The SDK release this module was verified against (the bundle requirement pins the same).
+DSH_SDK_VERSION = "0.2.2rc2"
+ROOT = Path(os.environ.get("LAUNCHPAD_DSH_ROOT", "/tmp/launchpad-dsh"))
+OVERLAY = Path(__file__).with_name("launchpad_dsh_overlay.yml")
+MCP_SERVER = "launchpad"
+TOOL_PREFIX = f"mcp__{MCP_SERVER}__"
+# dsh normalises an MCP tool name to 64 characters; the bridge serves names that already fit.
+TOOL_NAME_MAX = 64 - len(TOOL_PREFIX)
+_TOOL_NAME_OK = re.compile(r"^[A-Za-z0-9_-]+$")
+HEARTBEAT_SECONDS = 15.0
+SYSTEM_PROMPT_MAX_BYTES = 120_000  # one environment string (Linux MAX_ARG_STRLEN is 128 KiB)
+TOOL_INPUT_CHARS = 512
+TOOL_RESULT_CHARS = 256
+LOST_CALL_NUDGE = (
+    "Your previous message announced a tool call, but no tool call was received. "
+    "Make that tool call now."
+)
+TIMEOUT_NOTICE = "[stopped: the turn reached its time limit]"
+MAX_TOKENS_NOTICE = "[response truncated at the model's token limit]"
+MIRROR_DIR = "dsh"  # under the session's snapshot prefix
+
+
+# ---- DeepSeek DSML leak ---------------------------------------------------------------------
+# An OpenAI-compatible endpoint in front of DeepSeek may stream the opening of the model's DSML
+# tool-call block (`<｜DSML｜function_calls`, fullwidth bars) as assistant text in a
+# tool-calling reply, and now and then return only that opening with no tool call at all.
+DSML_BAR = "｜"
+_DSML_ANY = re.compile(f"<?{DSML_BAR}DSML{DSML_BAR}[A-Za-z_]*")
+_DSML_TAIL = re.compile(
+    f"\\s*(?:<?{DSML_BAR}DSML{DSML_BAR}[A-Za-z_]*|<{DSML_BAR}(?:D(?:S(?:ML?)?)?)?|{DSML_BAR}DSML)\\s*$"
+)
+_DSML_ENDS = re.compile(f"<?{DSML_BAR}DSML{DSML_BAR}[A-Za-z_]*\\s*$")
+
+
+def strip_dsml(text: str) -> str:
+    """`text` without the leaked DSML fragment(s) (and the whitespace before a trailing one)."""
+    if DSML_BAR not in text:
+        return text
+    tail = _DSML_TAIL.search(text)
+    if tail:
+        text = text[: tail.start()]
+    return _DSML_ANY.sub("", text)
+
+
+def ends_in_dsml(text: str) -> bool:
+    return bool(_DSML_ENDS.search(text or ""))
+
+
+# ---- bounded, redacted summaries for the console's tool rows ---------------------------------
+_SECRET_RE = re.compile(
+    r"\b(\w*(?:token|secret|password|bearer|credential|authorization)\w*|\w*key)\b"
+    r"[\"']?\s*[=:]\s*(?:[\"'][^\"']*[\"']|\S+)"
+    r"|\b(bearer)\s+\S+",
+    re.IGNORECASE,
+)
+
+
+def bounded(text: Any, limit: int) -> str:
+    text = " ".join(str(text if text is not None else "").split())
+    text = _SECRET_RE.sub(lambda m: f"{m.group(1) or m.group(2)}=[redacted]", text)
+    if len(text) <= limit:
+        return text
+    return text[:limit] + f"... [+{len(text) - limit} chars]"
+
+
+# ---- platform tools → bridge tools -----------------------------------------------------------
+
+
+def load_tool_table(tools: list[Any]) -> dict[str, Any]:
+    """`{name: AgentTool}` for the bundle's tool list (function tools, builtin providers and
+    MCP clients alike), through Strands' own registry. An entry that cannot load — a Gateway
+    that is unreachable at start — is logged and skipped: the agent keeps its other tools."""
+    from strands.tools.registry import ToolRegistry
+
+    registry = ToolRegistry()
+    for item in tools:
+        try:
+            registry.process_tools([item])
+        except Exception as exc:  # noqa: BLE001 - one provider never takes the others down
+            log.warning("tool source skipped: %s: %s", type(exc).__name__, exc)
+    return dict(registry.registry)
+
+
+def bridge_name(name: str) -> str:
+    """The name the bridge serves `name` under: itself when dsh would keep it verbatim, else
+    a bounded alias with a stable hash suffix (dsh rewrites long or unusual names itself; a
+    name fixed here keeps the round trip deterministic)."""
+    if _TOOL_NAME_OK.match(name) and len(name) <= TOOL_NAME_MAX:
+        return name
+    digest = hashlib.sha256(name.encode("utf-8")).hexdigest()[:8]
+    safe = re.sub(r"[^A-Za-z0-9_-]", "_", name)[: TOOL_NAME_MAX - 9]
+    return f"{safe}_{digest}"
+
+
+def result_text(result: Any) -> tuple[str, bool]:
+    """`(text, is_error)` of a Strands ToolResult."""
+    if not isinstance(result, dict):
+        return str(result if result is not None else ""), False
+    parts: list[str] = []
+    for item in result.get("content") or []:
+        if not isinstance(item, dict):
+            continue
+        if isinstance(item.get("text"), str):
+            parts.append(item["text"])
+        elif "json" in item:
+            parts.append(json.dumps(item["json"], ensure_ascii=False, default=str))
+        elif "image" in item:
+            parts.append("[image]")
+        elif "document" in item:
+            parts.append("[document]")
+    return "\n".join(parts), result.get("status") == "error"
+
+
+_INT_RE = re.compile(r"^[+-]?\d+$")
+_NUM_RE = re.compile(r"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$")
+
+
+def _accepted_types(prop: Any) -> set[str]:
+    """The JSON types one property schema accepts: its own `type` (a name or a list) plus the
+    `type` of every `anyOf` / `oneOf` member (`anyOf: [integer, null]` is how an optional
+    number is commonly declared)."""
+    if not isinstance(prop, dict):
+        return set()
+    found: set[str] = set()
+    declared = prop.get("type")
+    if isinstance(declared, str):
+        found.add(declared)
+    elif isinstance(declared, list):
+        found.update(t for t in declared if isinstance(t, str))
+    for key in ("anyOf", "oneOf"):
+        for member in prop.get(key) or []:
+            found |= _accepted_types(member)
+    return found
+
+
+def coerce_arguments(schema: Any, arguments: Any) -> Any:
+    """Tool arguments with string values turned into the scalar the schema asks for.
+
+    Some models write every argument as a string (`"maxResults": "10"`); a target that
+    validates types (an AgentCore Gateway does) refuses the call, and the model's usual retry
+    is to DROP the argument — a limit silently becomes "no limit".
+    Only a top-level string whose property does not accept a string is converted, and only
+    when it parses exactly as the accepted scalar; everything else passes through untouched,
+    so a wrong value still reaches the target's own validation."""
+    props = (schema or {}).get("properties") if isinstance(schema, dict) else None
+    if not isinstance(arguments, dict) or not isinstance(props, dict):
+        return arguments
+    out = dict(arguments)
+    for key, value in arguments.items():
+        if not isinstance(value, str) or key not in props:
+            continue
+        accepted = _accepted_types(props[key])
+        if not accepted or "string" in accepted:
+            continue
+        text = value.strip()
+        if "integer" in accepted and _INT_RE.match(text):
+            out[key] = int(text)
+        elif "number" in accepted and _NUM_RE.match(text):
+            out[key] = float(text)
+        elif "boolean" in accepted and text.lower() in ("true", "false"):
+            out[key] = text.lower() == "true"
+        elif "null" in accepted and text.lower() == "null":
+            out[key] = None
+    return out
+
+
+def call_strands_tool(tool: Any, name: str, arguments: dict[str, Any]) -> tuple[str, bool]:
+    """Run one Strands tool to its result on this (bridge) thread."""
+    use = {"toolUseId": f"dsh_{uuid.uuid4().hex[:12]}", "name": name, "input": arguments}
+
+    async def run() -> Any:
+        last = None
+        async for event in tool.stream(use, {}):
+            last = event
+        return last
+
+    last = asyncio.run(run())
+    result = getattr(last, "tool_result", None)
+    if result is None and isinstance(last, dict):
+        result = last.get("tool_result", last)
+    return result_text(result)
+
+
+def bridge_tools(table: dict[str, Any], descriptions: dict[str, str]
+                 ) -> tuple[list[bridge.BridgeTool], dict[str, str]]:
+    """The bridge's tool list and `{served name: platform name}`."""
+    out: list[bridge.BridgeTool] = []
+    names: dict[str, str] = {}
+    for name, tool in table.items():
+        spec = getattr(tool, "tool_spec", None) or {}
+        schema = (spec.get("inputSchema") or {}).get("json") or {"type": "object", "properties": {}}
+        served = bridge_name(name)
+        names[served] = name
+        out.append(bridge.BridgeTool(
+            name=served,
+            description=str(descriptions.get(name) or spec.get("description") or name),
+            parameters=schema,
+            call=lambda args, _tool=tool, _name=name, _schema=schema: call_strands_tool(
+                _tool, _name, coerce_arguments(_schema, args)),
+        ))
+    return out, names
+
+
+# ---- session log mirror (short-term memory across a microVM recycle) --------------------------
+
+
+def _memory_library() -> Any | None:
+    try:
+        import launchpad_memory
+
+        return launchpad_memory
+    except Exception:  # noqa: BLE001 - the library is optional at import (fail-soft)
+        return None
+
+
+def mirror_target(actor_id: str, session_id: str) -> tuple[Any, str, str] | None:
+    """`(s3 client, bucket, key prefix)` of this session's log mirror, or None when the agent
+    has no memory substrate (then the log lives and dies with the microVM)."""
+    lib = _memory_library()
+    if lib is None:
+        return None
+    try:
+        env = lib._memory_env()
+        if not (env.get("store") and env.get("bucket")):
+            return None
+        if not lib._memory_ids_ok(actor_id, session_id):
+            return None
+        prefix = f"{env['prefix']}/{env['store']}/{actor_id}/session_{session_id}/{MIRROR_DIR}/"
+        return lib._memory_s3(), str(env["bucket"]), prefix
+    except Exception as exc:  # noqa: BLE001
+        log.warning("session mirror unavailable: %s: %s", type(exc).__name__, exc)
+        return None
+
+
+def _log_files(root: Path) -> list[Path]:
+    if not root.is_dir():
+        return []
+    return [p for p in sorted(root.rglob("*")) if p.is_file() and not p.name.endswith(".lock")]
+
+
+def restore_mirror(target: tuple[Any, str, str] | None, live: Path) -> int:
+    """Download the mirrored log into an EMPTY live root; returns the file count."""
+    if target is None or _log_files(live):
+        return 0
+    s3, bucket, prefix = target
+    count = 0
+    try:
+        paginator = s3.get_paginator("list_objects_v2")
+        for page in paginator.paginate(Bucket=bucket, Prefix=prefix):
+            for obj in page.get("Contents") or []:
+                rel = obj["Key"][len(prefix):]
+                if not rel or rel.endswith("/") or ".." in rel.split("/"):
+                    continue
+                dest = live / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                s3.download_file(bucket, obj["Key"], str(dest))
+                count += 1
+    except Exception as exc:  # noqa: BLE001 - a session that cannot be restored starts fresh
+        log.warning("session mirror restore failed: %s: %s", type(exc).__name__, exc)
+        shutil.rmtree(live, ignore_errors=True)
+        return 0
+    return count
+
+
+def _settled(root: Path, wait_s: float = 2.0) -> None:
+    """Wait (bounded) until the log files stop growing: the runtime reports the turn idle
+    just before its last events reach the disk."""
+    deadline = time.monotonic() + wait_s
+    before = None
+    while time.monotonic() < deadline:
+        now = [(str(p), p.stat().st_size) for p in _log_files(root)]
+        if now and now == before:
+            return
+        before = now
+        time.sleep(0.2)
+
+
+def upload_mirror(target: tuple[Any, str, str] | None, live: Path) -> int:
+    """Mirror the live log tree: upload every file, remove mirrored keys that are gone."""
+    if target is None:
+        return 0
+    s3, bucket, prefix = target
+    try:
+        _settled(live)
+        keep: set[str] = set()
+        for path in _log_files(live):
+            key = prefix + path.relative_to(live).as_posix()
+            s3.upload_file(str(path), bucket, key)
+            keep.add(key)
+        paginator = s3.get_paginator("list_objects_v2")
+        stale = [obj["Key"] for page in paginator.paginate(Bucket=bucket, Prefix=prefix)
+                 for obj in page.get("Contents") or [] if obj["Key"] not in keep]
+        for start in range(0, len(stale), 1000):
+            s3.delete_objects(Bucket=bucket, Delete={
+                "Objects": [{"Key": k} for k in stale[start:start + 1000]], "Quiet": True})
+        return len(keep)
+    except Exception as exc:  # noqa: BLE001 - memory is fail-soft: the turn already answered
+        log.warning("session mirror upload failed: %s: %s", type(exc).__name__, exc)
+        return 0
+
+
+# ---- traces ------------------------------------------------------------------------------------
+
+_STOP_REASONS = {"toolUse": "tool_use", "stop": "end_turn", "length": "max_tokens",
+                 "max-tokens": "max_tokens", "completed": "end_turn"}
+
+
+class TurnTrace:
+    """invoke_agent / chat / execute_tool spans for one turn, emitted with the Strands tracer
+    so they carry the scope and the GenAI attributes the platform's readers already map.
+    Telemetry never fails a turn: every method swallows its own errors."""
+
+    def __init__(self, agent_name: str, model_id: str, tool_names: list[str], user_text: str):
+        self.messages: list[dict[str, Any]] = [{"role": "user", "content": [{"text": user_text}]}]
+        self.usage = {"inputTokens": 0, "outputTokens": 0, "totalTokens": 0}
+        self.model_id = model_id
+        self._tracer = None
+        self._agent_span = None
+        self._model_span = None
+        self._model_started = 0.0
+        self._tool_spans: dict[str, Any] = {}
+        try:
+            from strands.telemetry.tracer import get_tracer
+
+            self._tracer = get_tracer()
+            self._agent_span = self._tracer.start_agent_span(
+                messages=list(self.messages), agent_name=agent_name, model_id=model_id,
+                tools=tool_names,
+                custom_trace_attributes={"launchpad.harness_template": "deepseek"},
+            )
+        except Exception as exc:  # noqa: BLE001
+            log.debug("trace disabled: %s: %s", type(exc).__name__, exc)
+            self._tracer = None
+
+    def step_start(self) -> None:
+        if self._tracer is None or self._model_span is not None:
+            return
+        try:
+            self._model_started = time.monotonic()
+            self._model_span = self._tracer.start_model_invoke_span(
+                messages=list(self.messages), parent_span=self._agent_span,
+                model_id=self.model_id)
+        except Exception:  # noqa: BLE001
+            self._model_span = None
+
+    def assistant(self, message: dict[str, Any], usage: dict[str, Any], stop: str) -> None:
+        self.messages.append(message)
+        step = {"inputTokens": int(usage.get("inputTokens") or 0),
+                "outputTokens": int(usage.get("outputTokens") or 0)}
+        step["totalTokens"] = int(usage.get("totalTokens") or sum(step.values()))
+        for key, value in step.items():
+            self.usage[key] += value
+        if self._tracer is None:
+            return
+        try:
+            if self._model_span is None:
+                self.step_start()
+            latency = int((time.monotonic() - self._model_started) * 1000)
+            self._tracer.end_model_invoke_span(
+                self._model_span, message, step, {"latencyMs": latency},
+                _STOP_REASONS.get(stop, "end_turn"))
+        except Exception:  # noqa: BLE001
+            pass
+        self._model_span = None
+
+    def tool_start(self, call_id: str, name: str, arguments: Any) -> None:
+        if self._tracer is None:
+            return
+        try:
+            self._tool_spans[call_id] = self._tracer.start_tool_call_span(
+                {"toolUseId": call_id, "name": name, "input": arguments},
+                parent_span=self._agent_span)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def tool_end(self, call_id: str, text: str, is_error: bool) -> None:
+        result = {"toolUseId": call_id, "status": "error" if is_error else "success",
+                  "content": [{"text": text}]}
+        self.messages.append({"role": "user", "content": [{"toolResult": result}]})
+        span = self._tool_spans.pop(call_id, None)
+        if self._tracer is None or span is None:
+            return
+        try:
+            self._tracer.end_tool_call_span(span, result)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def end(self, answer: str, stop: str, error: Exception | None = None) -> None:
+        if self._tracer is None or self._agent_span is None:
+            return
+        try:
+            for call_id in list(self._tool_spans):
+                self.tool_end(call_id, "interrupted", True)
+            if self._model_span is not None:
+                self._tracer.end_span_with_error(self._model_span, "interrupted")
+                self._model_span = None
+            response = None
+            if error is None:
+                from strands.agent.agent_result import AgentResult
+                from strands.telemetry.metrics import EventLoopMetrics
+
+                metrics = EventLoopMetrics()
+                metrics.accumulated_usage.update(self.usage)
+                response = AgentResult(
+                    stop_reason=_STOP_REASONS.get(stop, "end_turn"),
+                    message={"role": "assistant", "content": [{"text": answer}]},
+                    metrics=metrics, state={})
+            self._tracer.end_agent_span(self._agent_span, response=response, error=error)
+        except Exception as exc:  # noqa: BLE001
+            log.debug("trace end failed: %s: %s", type(exc).__name__, exc)
+        self._agent_span = None
+
+
+# ---- the dsh session ----------------------------------------------------------------------------
+
+
+@dataclass
+class ModelRoute:
+    """The agent's model as the runtime needs it."""
+
+    model_id: str           # the Launchpad catalog id (traces, logs)
+    api_model_name: str     # what the provider's endpoint receives
+    base_url: str
+    api_key: str
+    max_tokens: int
+
+
+@dataclass
+class EngineDeps:
+    """What main.py hands over: the bundle's own modules, resolved lazily per request."""
+
+    agent_name: str
+    tools: list[Any]
+    model: Callable[[], ModelRoute]
+    system_prompt: Callable[[], str]
+    tool_descriptions: Callable[[], dict[str, str]]
+    recall: Callable[..., str]
+    recall_query: Callable[[Any], str]
+    memory_hooks: Callable[[str, str], list[Any]]
+    skill_sources: list[Any] = field(default_factory=list)
+    resolve_skills: Callable[..., list[str]] | None = None
+    timeout_seconds: int | None = 600
+
+
+def persona(text: str) -> str:
+    """The platform prompt as a dsh persona: the runtime renders it as a strict `{{var}}`
+    template (an unknown reference throws), so braces are neutralised; bounded to one
+    environment string."""
+    text = text.replace("{{", "{ {").replace("}}", "} }")
+    raw = text.encode("utf-8")
+    if len(raw) > SYSTEM_PROMPT_MAX_BYTES:
+        log.warning("system prompt cut from %d to %d bytes", len(raw), SYSTEM_PROMPT_MAX_BYTES)
+        text = raw[:SYSTEM_PROMPT_MAX_BYTES].decode("utf-8", errors="ignore")
+    return text
+
+
+class DshSession:
+    """One AgentCore runtime session = one dsh session id = (at a time) one dsh subprocess."""
+
+    def __init__(self, session_id: str, actor_id: str):
+        self.session_id = session_id
+        self.actor_id = actor_id
+        self.live_root = ROOT / "sessions" / session_id
+        self.workspace = ROOT / "workspaces" / session_id
+        self.lock = asyncio.Lock()
+        self.harness: Any = None
+        self.session: Any = None
+        self.fingerprint = ""
+        self.tool_names: dict[str, str] = {}
+        self.lifetimes = 0
+
+    def _has_log(self) -> bool:
+        return any(p.name.startswith("session.") for p in _log_files(self.live_root))
+
+    def start(self, *, route: ModelRoute, prompt: str, table: dict[str, Any],
+              descriptions: dict[str, str], skill_dirs: list[str], tool_timeout_s: int) -> None:
+        from deepseek_harness import DeepSeekHarness
+
+        self.close()
+        self.live_root.mkdir(parents=True, exist_ok=True)
+        self.workspace.mkdir(parents=True, exist_ok=True)
+        restored = restore_mirror(mirror_target(self.actor_id, self.session_id), self.live_root)
+        served, self.tool_names = bridge_tools(table, descriptions)
+        url, bearer = bridge.register(self.session_id, served)
+        env = {
+            "LAUNCHPAD_DSH_MODEL": route.api_model_name,
+            "LAUNCHPAD_DSH_MODEL_BASE_URL": route.base_url,
+            "LAUNCHPAD_DSH_MODEL_API_KEY": route.api_key,
+            "LAUNCHPAD_DSH_MAX_TOKENS": str(route.max_tokens),
+            "LAUNCHPAD_DSH_SYSTEM_PROMPT": persona(prompt),
+            "LAUNCHPAD_DSH_SESSION_ROOT": str(self.live_root),
+            "LAUNCHPAD_DSH_SKILL_DIRS": json.dumps(skill_dirs),
+            "LAUNCHPAD_DSH_MCP_URL": url,
+            "LAUNCHPAD_DSH_MCP_TOKEN": bearer,
+            "LAUNCHPAD_DSH_TOOL_TIMEOUT_MS": str(max(60, tool_timeout_s) * 1000),
+            "DSH_TELEMETRY_MODE": "OFF",
+        }
+        self.harness = DeepSeekHarness(
+            provider="launchpad", model=route.api_model_name, max_tokens=route.max_tokens,
+            cwd=str(self.workspace), patches=(str(OVERLAY),), dsh_home=str(ROOT / "home"),
+            env=env, initialize_timeout_seconds=120.0, request_timeout_seconds=None,
+            shutdown_timeout_seconds=5.0,
+        )
+        self.harness.start()
+        resumed = False
+        if self._has_log():
+            try:
+                self.session = self.harness.resume_session(self.session_id)
+                resumed = True
+            except Exception as exc:  # noqa: BLE001 - a log that cannot resume starts fresh
+                log.warning("dsh resume miss for %s: %s: %s", self.session_id,
+                            type(exc).__name__, exc)
+                shutil.rmtree(self.live_root, ignore_errors=True)
+                self.live_root.mkdir(parents=True, exist_ok=True)
+        if not resumed:
+            self.session = self.harness.start_session(self.session_id)
+        self.lifetimes += 1
+        log.info("dsh lifetime %d for %s: %s (%d mirrored file(s) restored, %d tool(s), "
+                 "%d skill dir(s))", self.lifetimes, self.session_id,
+                 "resumed" if resumed else "new session", restored, len(served),
+                 len(skill_dirs))
+
+    def close(self) -> None:
+        harness, self.harness, self.session = self.harness, None, None
+        bridge.unregister(self.session_id)
+        if harness is not None:
+            try:
+                harness.close()
+            except Exception as exc:  # noqa: BLE001
+                log.debug("dsh close: %s: %s", type(exc).__name__, exc)
+
+
+_SESSIONS: dict[str, DshSession] = {}
+_TOOL_TABLE: dict[str, Any] | None = None
+_TOOL_TABLE_LOCK = threading.Lock()
+
+
+def tool_table(tools: list[Any]) -> dict[str, Any]:
+    """The process-wide tool table, loaded once (MCP clients stay connected)."""
+    global _TOOL_TABLE
+    with _TOOL_TABLE_LOCK:
+        if _TOOL_TABLE is None:
+            _TOOL_TABLE = load_tool_table(tools)
+        return _TOOL_TABLE
+
+
+def _fingerprint(route: ModelRoute, prompt: str, descriptions: dict[str, str]) -> str:
+    material = json.dumps([route.api_model_name, route.base_url, route.max_tokens, prompt,
+                           sorted(descriptions.items()),
+                           hashlib.sha256(route.api_key.encode()).hexdigest()])
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+def _skill_dirs(paths: list[str]) -> list[str]:
+    """dsh scans a directory for `<name>/SKILL.md`; the fetcher returns each skill's own
+    directory, so the scan roots are their parents."""
+    return sorted({str(Path(p).parent) for p in paths if p})
+
+
+def _event_of(notification: Any, session_id: str) -> dict[str, Any] | None:
+    """The root session's event carried by one SDK notification, else None."""
+    if getattr(notification, "method", "") != "session.event":
+        return None
+    payload = getattr(notification, "payload", None) or {}
+    owner = payload.get("sessionId") or payload.get("session_id")
+    if owner and owner != session_id:
+        return None  # a sub-session's event (none are enabled; defensive)
+    event = payload.get("event") if isinstance(payload.get("event"), dict) else payload
+    return event if isinstance(event, dict) and event.get("type") else None
+
+
+def platform_tool_name(name: str, names: dict[str, str]) -> str:
+    """The platform's name for a tool the runtime reports (`mcp__launchpad__x` → `x`)."""
+    if name.startswith(TOOL_PREFIX):
+        served = name[len(TOOL_PREFIX):]
+        return names.get(served, served)
+    return name
+
+
+def _strands_message(content: list[Any], names: dict[str, str]
+                     ) -> tuple[dict[str, Any], str, bool]:
+    """A dsh assistant message as a Strands message, its visible text, and whether the raw
+    text ended in a dangling DSML marker."""
+    blocks: list[dict[str, Any]] = []
+    texts: list[str] = []
+    dangling = False
+    for block in content or []:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "text" and isinstance(block.get("text"), str):
+            dangling = ends_in_dsml(block["text"])
+            clean = strip_dsml(block["text"]).strip()
+            if clean:
+                texts.append(clean)
+                blocks.append({"text": clean})
+        elif block.get("type") == "tool-call":
+            try:
+                arguments = json.loads(block.get("arguments") or "{}")
+            except ValueError:
+                arguments = {"_raw": str(block.get("arguments"))}
+            blocks.append({"toolUse": {
+                "toolUseId": str(block.get("id") or ""),
+                "name": platform_tool_name(str(block.get("name") or ""), names),
+                "input": arguments}})
+    return {"role": "assistant", "content": blocks}, "\n\n".join(texts), dangling
+
+
+async def _run_once(session: DshSession, text: str, trace: TurnTrace,
+                    timeout_s: float | None) -> AsyncIterator[dict[str, Any]]:
+    """One `session/prompt`: yields console frames; the final item is `{"_end": {...}}`."""
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue[Any] = asyncio.Queue()
+    done = object()
+
+    def on_notification(notification: Any) -> None:
+        loop.call_soon_threadsafe(queue.put_nowait, notification)
+
+    def work() -> None:
+        try:
+            result = session.session.run(text, on_notification=on_notification)
+            loop.call_soon_threadsafe(queue.put_nowait, (done, result, None))
+        except BaseException as exc:  # noqa: BLE001 - reported on the request task
+            loop.call_soon_threadsafe(queue.put_nowait, (done, None, exc))
+
+    worker = threading.Thread(target=work, name="launchpad-dsh-turn", daemon=True)
+    worker.start()
+    deadline = None if not timeout_s else time.monotonic() + timeout_s
+    state = {"text": "", "tool_calls": 0, "dangling": False, "stop": "completed",
+             "error": None, "timed_out": False, "emitted": False}
+    call_names: dict[str, str] = {}
+    while True:
+        wait = HEARTBEAT_SECONDS
+        if deadline is not None:
+            wait = min(wait, max(0.0, deadline - time.monotonic()))
+        try:
+            item = await asyncio.wait_for(queue.get(), timeout=wait)
+        except asyncio.TimeoutError:
+            if deadline is not None and time.monotonic() >= deadline:
+                state["timed_out"] = True
+                await asyncio.to_thread(session.close)  # the wire has no cancel
+                break
+            yield {"event": "heartbeat"}
+            continue
+        if isinstance(item, tuple) and item and item[0] is done:
+            _, result, exc = item
+            if exc is not None:
+                state["error"] = exc
+            elif result is not None and getattr(result, "finish_reason", None):
+                state["stop"] = str(result.finish_reason)
+            break
+        event = _event_of(item, session.session_id)
+        if event is None:
+            continue
+        kind, data = event.get("type"), event.get("data") or {}
+        if kind == "step/start":
+            trace.step_start()
+        elif kind == "assistant/message":
+            source = (data.get("message") or {}).get("source") or {}
+            stop = str(((source.get("replayState") or {}).get("response") or {}).get("stopReason")
+                       or "stop")
+            message, visible, dangling = _strands_message(
+                (data.get("message") or {}).get("content") or [], session.tool_names)
+            has_calls = any("toolUse" in block for block in message["content"])
+            trace.assistant(message, data.get("usage") or {}, stop)
+            state["dangling"] = dangling and not has_calls
+            if has_calls:
+                state["tool_calls"] += 1
+            if visible:
+                lead = "\n\n" if state["emitted"] else ""
+                state["emitted"] = True
+                if not has_calls:
+                    state["text"] = visible
+                yield {"event": "delta", "text": lead + visible}
+        elif kind == "tool/call":
+            call_id = str(data.get("callId") or "")
+            name = platform_tool_name(str(data.get("name") or ""), session.tool_names)
+            call_names[call_id] = name
+            try:
+                arguments: Any = json.loads(data.get("arguments") or "{}")
+            except ValueError:
+                arguments = str(data.get("arguments"))
+            trace.tool_start(call_id, name, arguments)
+            yield {"event": "tool", "name": name, "id": call_id}
+            yield {"event": "tool_input", "id": call_id, "name": name,
+                   "input": bounded(json.dumps(arguments, ensure_ascii=False, default=str),
+                                    TOOL_INPUT_CHARS)}
+        elif kind == "tool/result":
+            message = data.get("message") or {}
+            call_id = str(message.get("toolCallId")
+                          or (message.get("source") or {}).get("callId") or "")
+            name = call_names.pop(call_id, "")
+            text_out = "\n".join(str(block.get("text") or "")
+                                 for block in message.get("content") or []
+                                 if isinstance(block, dict) and block.get("type") == "text")
+            is_error = bool(message.get("isError") or data.get("error"))
+            trace.tool_end(call_id, text_out, is_error)
+            yield {"event": "tool_result", "id": call_id, "name": name,
+                   "status": "error" if is_error else "success",
+                   "summary": bounded(text_out, TOOL_RESULT_CHARS)}
+        elif kind == "turn/end":
+            reason = data.get("reason") or {}
+            state["stop"] = str(reason.get("kind") or state["stop"])
+            if reason.get("kind") == "error":
+                detail = (reason.get("error") or {}).get("message") or reason.get("message")
+                state["error"] = RuntimeError(str(detail or "the model turn failed"))
+    yield {"_end": state}
+
+
+async def invoke(payload: dict[str, Any], context: Any, deps: EngineDeps
+                 ) -> AsyncIterator[dict[str, Any]]:
+    """One platform turn. Yields the console's stream frames (`delta`, `tool`, `tool_input`,
+    `tool_result`, `heartbeat`, `truncated`); raises on a failed turn like the Strands loop."""
+    session_id = str(getattr(context, "session_id", None) or "default-session")
+    actor_id = str(payload.get("actor_id") or getattr(context, "user_id", None) or "default-user")
+    prompt = payload.get("messages") or payload.get("prompt") or ""
+    user_text = prompt if isinstance(prompt, str) else deps.recall_query(prompt)
+    if not str(user_text).strip():
+        raise ValueError("the DeepSeek Harness template needs a text prompt")
+    user_text = str(user_text)
+
+    key = f"{session_id}/{actor_id}"
+    session = _SESSIONS.get(key)
+    if session is None:
+        session = _SESSIONS[key] = DshSession(session_id, actor_id)
+    async with session.lock:
+        route = deps.model()
+        system_prompt = deps.system_prompt()
+        descriptions = dict(deps.tool_descriptions() or {})
+        fingerprint = _fingerprint(route, system_prompt, descriptions)
+        if session.harness is None or session.fingerprint != fingerprint:
+            table = await asyncio.to_thread(tool_table, deps.tools)
+            skill_dirs: list[str] = []
+            if deps.skill_sources and deps.resolve_skills is not None:
+                skill_dirs = _skill_dirs(
+                    await asyncio.to_thread(deps.resolve_skills, deps.skill_sources, None))
+            await asyncio.to_thread(
+                session.start, route=route, prompt=system_prompt, table=table,
+                descriptions=descriptions, skill_dirs=skill_dirs,
+                tool_timeout_s=int(deps.timeout_seconds or 600))
+            session.fingerprint = fingerprint
+
+        known = ""
+        try:
+            known = await asyncio.to_thread(deps.recall, actor_id, user_text) or ""
+        except Exception as exc:  # noqa: BLE001 - recall is fail-soft
+            log.warning("recall skipped: %s: %s", type(exc).__name__, exc)
+        turn_input = user_text
+        if known:
+            turn_input = f"<known_user_context>\n{known}\n</known_user_context>\n\n{user_text}"
+
+        trace = TurnTrace(deps.agent_name, route.model_id,
+                          sorted(session.tool_names.values()), user_text)
+        state: dict[str, Any] = {}
+        answer = ""
+        error: Exception | None = None
+        try:
+            text_in, nudged = turn_input, False
+            while True:
+                async for frame in _run_once(session, text_in, trace, deps.timeout_seconds):
+                    if "_end" in frame:
+                        state = frame["_end"]
+                    else:
+                        yield frame
+                answer = state.get("text") or answer
+                # a reply that announced a tool call and carried none: one hidden nudge in
+                # the same session (the runtime keeps the context)
+                if (state.get("dangling") and not state.get("error")
+                        and not state.get("timed_out") and not nudged):
+                    nudged, text_in = True, LOST_CALL_NUDGE
+                    log.info("lost tool call in %s: nudging once", session_id)
+                    continue
+                break
+            if state.get("timed_out"):
+                yield {"event": "delta",
+                       "text": ("\n\n" if state.get("emitted") else "") + TIMEOUT_NOTICE}
+                answer = answer or TIMEOUT_NOTICE
+            elif state.get("error") is not None:
+                error = state["error"]
+            elif state.get("stop") == "max-tokens":
+                yield {"event": "delta",
+                       "text": ("\n\n" if state.get("emitted") else "") + MAX_TOKENS_NOTICE}
+                yield {"event": "truncated", "truncated": True, "stop_reason": "max_tokens",
+                       "continuations": 0}
+        except Exception as exc:  # noqa: BLE001
+            error = exc
+        finally:
+            trace.end(answer, str(state.get("stop") or "completed"), error)
+
+        if error is not None:
+            # the subprocess may be gone (a model error, a kill): the next turn starts a new
+            # lifetime on the same session id and resumes the log
+            await asyncio.to_thread(session.close)
+            raise RuntimeError(f"DeepSeek Harness turn failed: {error}") from error
+
+        if answer and not state.get("timed_out"):
+            await asyncio.to_thread(_after_turn, deps, session, user_text, answer)
+
+
+def _after_turn(deps: EngineDeps, session: DshSession, user_text: str, answer: str) -> None:
+    """Memory after an answered turn: the turn event + extraction message (the library's own
+    hook, fed the ORIGINAL prompt — never the recall block) and the session log mirror."""
+    try:
+        for hook in deps.memory_hooks(session.actor_id, session.session_id) or []:
+            record = getattr(hook, "_after_invocation", None)
+            if record is None:
+                continue
+            record(SimpleNamespace(
+                agent=SimpleNamespace(messages=[
+                    {"role": "user", "content": [{"text": user_text}]},
+                    {"role": "assistant", "content": [{"text": answer}]},
+                ]),
+                result=answer,
+            ))
+    except Exception as exc:  # noqa: BLE001 - memory is fail-soft
+        log.warning("memory record skipped: %s: %s", type(exc).__name__, exc)
+    upload_mirror(mirror_target(session.actor_id, session.session_id), session.live_root)

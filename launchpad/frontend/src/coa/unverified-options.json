@@ -1,0 +1,9 @@
+{
+  "about": "Options of the 'add data source' form that were never verified against a real instance or a real second account. This list is the one definition: the form marks each entry '(not verified)' (src/coa/utils/unverified-options.ts) and integration/tests/test_unverified_options.py holds the deployment guide to it. To drop a mark, delete the entry; that test then names the sentence of the guide to delete with it.",
+  "options": [
+    { "id": "glue.athenaDataCatalogName" },
+    { "id": "glue.crossAccountRoleArn" },
+    { "id": "jdbc.crossAccountRoleArn" },
+    { "id": "documents.crossAccountRoleArn" }
+  ]
+}

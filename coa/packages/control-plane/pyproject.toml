@@ -1,0 +1,38 @@
+[project]
+name = "coa-control-plane"
+version = "1.0.8"
+description = "Control Plane for Context Ontology Accelerator"
+requires-python = ">=3.12"
+
+dependencies = [
+    "coa-common",
+    "coa-control-plane-server",
+    "cedarpy>=4.8.0",
+    "boto3>=1.35.0",
+    "pydantic>=2.13.4",
+    "structlog>=24.0",
+    "opensearch-py>=2.5",
+    "botocore>=1.35.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/coa_control_plane"]
+
+[tool.pytest.ini_options]
+# One test may run for ten minutes; then the process it runs in is ended (pytest-timeout;
+# under xdist that is one worker). A test that needs longer carries its own
+# @pytest.mark.timeout(<seconds>) with the reason.
+timeout = 600
+timeout_method = "thread"
+markers = [
+    "unit: Unit tests",
+    "integ: Integration tests",
+]
+
+[tool.uv.sources]
+coa-common = { workspace = true }
+coa-control-plane-server = { workspace = true }

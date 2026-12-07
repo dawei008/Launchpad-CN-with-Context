@@ -1,0 +1,9 @@
+# Build context filter for the entry image (context: this directory).
+# Ignore everything, then admit only what the Dockerfile copies.
+*
+!requirements.txt
+!src/coa_entry/
+# What a test or local build run leaves inside the admitted directory. Below
+# the `!` lines on purpose: the last matching pattern decides.
+**/__pycache__
+**/*.pyc

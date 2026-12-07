@@ -1,0 +1,2674 @@
+{
+ "about": "Test vectors of docs/cn/interfaces/api-auth.md, shared by libs/common (test_api_auth_vectors.py) and the entry's tests. Generated once from the unit tests' tables; edit by hand from now on and keep both consumers green.",
+ "context_header": {
+  "header": "X-Coa-Authorizer-Context",
+  "max_value_bytes": 8192,
+  "max_envelope_bytes": 65536,
+  "valid": [
+   {
+    "name": "plain",
+    "envelope": {
+     "principalId": "alice@example.com",
+     "context": {
+      "userId": "alice@example.com",
+      "sub": "9f1c2d3e",
+      "email": "alice@example.com",
+      "groups": "analysts,stewards",
+      "globalRoles": "",
+      "tokenType": "jwt"
+     },
+     "route": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/metrics",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666"
+      }
+     }
+    },
+    "value": "v1.eyJwcmluY2lwYWxJZCI6ImFsaWNlQGV4YW1wbGUuY29tIiwiY29udGV4dCI6eyJ1c2VySWQiOiJhbGljZUBleGFtcGxlLmNvbSIsInN1YiI6IjlmMWMyZDNlIiwiZW1haWwiOiJhbGljZUBleGFtcGxlLmNvbSIsImdyb3VwcyI6ImFuYWx5c3RzLHN0ZXdhcmRzIiwiZ2xvYmFsUm9sZXMiOiIiLCJ0b2tlblR5cGUiOiJqd3QifSwicm91dGUiOnsiaHR0cE1ldGhvZCI6IkdFVCIsInJlc291cmNlIjoiL25hbWVzcGFjZXMve25hbWVzcGFjZUlkfS9tZXRyaWNzIiwicGF0aFBhcmFtZXRlcnMiOnsibmFtZXNwYWNlSWQiOiIwYjZmNWMwZS0xMTExLTQyMjItODMzMy00NDQ0NTU1NTY2NjYifX19",
+    "encoder_must_produce": true
+   },
+   {
+    "name": "with integrationLatency",
+    "envelope": {
+     "principalId": "alice@example.com",
+     "context": {
+      "userId": "alice@example.com",
+      "sub": "9f1c2d3e",
+      "email": "alice@example.com",
+      "groups": "analysts,stewards",
+      "globalRoles": "",
+      "tokenType": "jwt"
+     },
+     "route": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/metrics",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666"
+      }
+     },
+     "integrationLatency": 12
+    },
+    "value": "v1.eyJwcmluY2lwYWxJZCI6ImFsaWNlQGV4YW1wbGUuY29tIiwiY29udGV4dCI6eyJ1c2VySWQiOiJhbGljZUBleGFtcGxlLmNvbSIsInN1YiI6IjlmMWMyZDNlIiwiZW1haWwiOiJhbGljZUBleGFtcGxlLmNvbSIsImdyb3VwcyI6ImFuYWx5c3RzLHN0ZXdhcmRzIiwiZ2xvYmFsUm9sZXMiOiIiLCJ0b2tlblR5cGUiOiJqd3QifSwicm91dGUiOnsiaHR0cE1ldGhvZCI6IkdFVCIsInJlc291cmNlIjoiL25hbWVzcGFjZXMve25hbWVzcGFjZUlkfS9tZXRyaWNzIiwicGF0aFBhcmFtZXRlcnMiOnsibmFtZXNwYWNlSWQiOiIwYjZmNWMwZS0xMTExLTQyMjItODMzMy00NDQ0NTU1NTY2NjYifX0sImludGVncmF0aW9uTGF0ZW5jeSI6MTJ9",
+    "encoder_must_produce": true
+   },
+   {
+    "name": "non-ASCII values (UTF-8, not \\u escapes)",
+    "envelope": {
+     "principalId": "张伟@example.com",
+     "context": {
+      "userId": "alice@example.com",
+      "sub": "9f1c2d3e",
+      "email": "alice@example.com",
+      "groups": "分析师,管理员",
+      "globalRoles": "",
+      "tokenType": "jwt"
+     },
+     "route": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/metrics",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666"
+      }
+     }
+    },
+    "value": "v1.eyJwcmluY2lwYWxJZCI6IuW8oOS8n0BleGFtcGxlLmNvbSIsImNvbnRleHQiOnsidXNlcklkIjoiYWxpY2VAZXhhbXBsZS5jb20iLCJzdWIiOiI5ZjFjMmQzZSIsImVtYWlsIjoiYWxpY2VAZXhhbXBsZS5jb20iLCJncm91cHMiOiLliIbmnpDluIgs566h55CG5ZGYIiwiZ2xvYmFsUm9sZXMiOiIiLCJ0b2tlblR5cGUiOiJqd3QifSwicm91dGUiOnsiaHR0cE1ldGhvZCI6IkdFVCIsInJlc291cmNlIjoiL25hbWVzcGFjZXMve25hbWVzcGFjZUlkfS9tZXRyaWNzIiwicGF0aFBhcmFtZXRlcnMiOnsibmFtZXNwYWNlSWQiOiIwYjZmNWMwZS0xMTExLTQyMjItODMzMy00NDQ0NTU1NTY2NjYifX19",
+    "encoder_must_produce": true
+   },
+   {
+    "name": "compressed (v1z); any zlib stream that inflates to the same JSON is acceptable",
+    "envelope": {
+     "principalId": "alice@example.com",
+     "context": {
+      "userId": "alice@example.com",
+      "sub": "9f1c2d3e",
+      "email": "alice@example.com",
+      "groups": "team-0000,team-0001,team-0002,team-0003,team-0004,team-0005,team-0006,team-0007,team-0008,team-0009,team-0010,team-0011,team-0012,team-0013,team-0014,team-0015,team-0016,team-0017,team-0018,team-0019,team-0020,team-0021,team-0022,team-0023,team-0024,team-0025,team-0026,team-0027,team-0028,team-0029,team-0030,team-0031,team-0032,team-0033,team-0034,team-0035,team-0036,team-0037,team-0038,team-0039,team-0040,team-0041,team-0042,team-0043,team-0044,team-0045,team-0046,team-0047,team-0048,team-0049,team-0050,team-0051,team-0052,team-0053,team-0054,team-0055,team-0056,team-0057,team-0058,team-0059,team-0060,team-0061,team-0062,team-0063,team-0064,team-0065,team-0066,team-0067,team-0068,team-0069,team-0070,team-0071,team-0072,team-0073,team-0074,team-0075,team-0076,team-0077,team-0078,team-0079,team-0080,team-0081,team-0082,team-0083,team-0084,team-0085,team-0086,team-0087,team-0088,team-0089,team-0090,team-0091,team-0092,team-0093,team-0094,team-0095,team-0096,team-0097,team-0098,team-0099,team-0100,team-0101,team-0102,team-0103,team-0104,team-0105,team-0106,team-0107,team-0108,team-0109,team-0110,team-0111,team-0112,team-0113,team-0114,team-0115,team-0116,team-0117,team-0118,team-0119,team-0120,team-0121,team-0122,team-0123,team-0124,team-0125,team-0126,team-0127,team-0128,team-0129,team-0130,team-0131,team-0132,team-0133,team-0134,team-0135,team-0136,team-0137,team-0138,team-0139,team-0140,team-0141,team-0142,team-0143,team-0144,team-0145,team-0146,team-0147,team-0148,team-0149,team-0150,team-0151,team-0152,team-0153,team-0154,team-0155,team-0156,team-0157,team-0158,team-0159,team-0160,team-0161,team-0162,team-0163,team-0164,team-0165,team-0166,team-0167,team-0168,team-0169,team-0170,team-0171,team-0172,team-0173,team-0174,team-0175,team-0176,team-0177,team-0178,team-0179,team-0180,team-0181,team-0182,team-0183,team-0184,team-0185,team-0186,team-0187,team-0188,team-0189,team-0190,team-0191,team-0192,team-0193,team-0194,team-0195,team-0196,team-0197,team-0198,team-0199,team-0200,team-0201,team-0202,team-0203,team-0204,team-0205,team-0206,team-0207,team-0208,team-0209,team-0210,team-0211,team-0212,team-0213,team-0214,team-0215,team-0216,team-0217,team-0218,team-0219,team-0220,team-0221,team-0222,team-0223,team-0224,team-0225,team-0226,team-0227,team-0228,team-0229,team-0230,team-0231,team-0232,team-0233,team-0234,team-0235,team-0236,team-0237,team-0238,team-0239,team-0240,team-0241,team-0242,team-0243,team-0244,team-0245,team-0246,team-0247,team-0248,team-0249,team-0250,team-0251,team-0252,team-0253,team-0254,team-0255,team-0256,team-0257,team-0258,team-0259,team-0260,team-0261,team-0262,team-0263,team-0264,team-0265,team-0266,team-0267,team-0268,team-0269,team-0270,team-0271,team-0272,team-0273,team-0274,team-0275,team-0276,team-0277,team-0278,team-0279,team-0280,team-0281,team-0282,team-0283,team-0284,team-0285,team-0286,team-0287,team-0288,team-0289,team-0290,team-0291,team-0292,team-0293,team-0294,team-0295,team-0296,team-0297,team-0298,team-0299,team-0300,team-0301,team-0302,team-0303,team-0304,team-0305,team-0306,team-0307,team-0308,team-0309,team-0310,team-0311,team-0312,team-0313,team-0314,team-0315,team-0316,team-0317,team-0318,team-0319,team-0320,team-0321,team-0322,team-0323,team-0324,team-0325,team-0326,team-0327,team-0328,team-0329,team-0330,team-0331,team-0332,team-0333,team-0334,team-0335,team-0336,team-0337,team-0338,team-0339,team-0340,team-0341,team-0342,team-0343,team-0344,team-0345,team-0346,team-0347,team-0348,team-0349,team-0350,team-0351,team-0352,team-0353,team-0354,team-0355,team-0356,team-0357,team-0358,team-0359,team-0360,team-0361,team-0362,team-0363,team-0364,team-0365,team-0366,team-0367,team-0368,team-0369,team-0370,team-0371,team-0372,team-0373,team-0374,team-0375,team-0376,team-0377,team-0378,team-0379,team-0380,team-0381,team-0382,team-0383,team-0384,team-0385,team-0386,team-0387,team-0388,team-0389,team-0390,team-0391,team-0392,team-0393,team-0394,team-0395,team-0396,team-0397,team-0398,team-0399,team-0400,team-0401,team-0402,team-0403,team-0404,team-0405,team-0406,team-0407,team-0408,team-0409,team-0410,team-0411,team-0412,team-0413,team-0414,team-0415,team-0416,team-0417,team-0418,team-0419,team-0420,team-0421,team-0422,team-0423,team-0424,team-0425,team-0426,team-0427,team-0428,team-0429,team-0430,team-0431,team-0432,team-0433,team-0434,team-0435,team-0436,team-0437,team-0438,team-0439,team-0440,team-0441,team-0442,team-0443,team-0444,team-0445,team-0446,team-0447,team-0448,team-0449,team-0450,team-0451,team-0452,team-0453,team-0454,team-0455,team-0456,team-0457,team-0458,team-0459,team-0460,team-0461,team-0462,team-0463,team-0464,team-0465,team-0466,team-0467,team-0468,team-0469,team-0470,team-0471,team-0472,team-0473,team-0474,team-0475,team-0476,team-0477,team-0478,team-0479,team-0480,team-0481,team-0482,team-0483,team-0484,team-0485,team-0486,team-0487,team-0488,team-0489,team-0490,team-0491,team-0492,team-0493,team-0494,team-0495,team-0496,team-0497,team-0498,team-0499,team-0500,team-0501,team-0502,team-0503,team-0504,team-0505,team-0506,team-0507,team-0508,team-0509,team-0510,team-0511,team-0512,team-0513,team-0514,team-0515,team-0516,team-0517,team-0518,team-0519,team-0520,team-0521,team-0522,team-0523,team-0524,team-0525,team-0526,team-0527,team-0528,team-0529,team-0530,team-0531,team-0532,team-0533,team-0534,team-0535,team-0536,team-0537,team-0538,team-0539,team-0540,team-0541,team-0542,team-0543,team-0544,team-0545,team-0546,team-0547,team-0548,team-0549,team-0550,team-0551,team-0552,team-0553,team-0554,team-0555,team-0556,team-0557,team-0558,team-0559,team-0560,team-0561,team-0562,team-0563,team-0564,team-0565,team-0566,team-0567,team-0568,team-0569,team-0570,team-0571,team-0572,team-0573,team-0574,team-0575,team-0576,team-0577,team-0578,team-0579,team-0580,team-0581,team-0582,team-0583,team-0584,team-0585,team-0586,team-0587,team-0588,team-0589,team-0590,team-0591,team-0592,team-0593,team-0594,team-0595,team-0596,team-0597,team-0598,team-0599,team-0600,team-0601,team-0602,team-0603,team-0604,team-0605,team-0606,team-0607,team-0608,team-0609,team-0610,team-0611,team-0612,team-0613,team-0614,team-0615,team-0616,team-0617,team-0618,team-0619,team-0620,team-0621,team-0622,team-0623,team-0624,team-0625,team-0626,team-0627,team-0628,team-0629,team-0630,team-0631,team-0632,team-0633,team-0634,team-0635,team-0636,team-0637,team-0638,team-0639,team-0640,team-0641,team-0642,team-0643,team-0644,team-0645,team-0646,team-0647,team-0648,team-0649,team-0650,team-0651,team-0652,team-0653,team-0654,team-0655,team-0656,team-0657,team-0658,team-0659,team-0660,team-0661,team-0662,team-0663,team-0664,team-0665,team-0666,team-0667,team-0668,team-0669,team-0670,team-0671,team-0672,team-0673,team-0674,team-0675,team-0676,team-0677,team-0678,team-0679,team-0680,team-0681,team-0682,team-0683,team-0684,team-0685,team-0686,team-0687,team-0688,team-0689,team-0690,team-0691,team-0692,team-0693,team-0694,team-0695,team-0696,team-0697,team-0698,team-0699,team-0700,team-0701,team-0702,team-0703,team-0704,team-0705,team-0706,team-0707,team-0708,team-0709,team-0710,team-0711,team-0712,team-0713,team-0714,team-0715,team-0716,team-0717,team-0718,team-0719,team-0720,team-0721,team-0722,team-0723,team-0724,team-0725,team-0726,team-0727,team-0728,team-0729,team-0730,team-0731,team-0732,team-0733,team-0734,team-0735,team-0736,team-0737,team-0738,team-0739,team-0740,team-0741,team-0742,team-0743,team-0744,team-0745,team-0746,team-0747,team-0748,team-0749,team-0750,team-0751,team-0752,team-0753,team-0754,team-0755,team-0756,team-0757,team-0758,team-0759,team-0760,team-0761,team-0762,team-0763,team-0764,team-0765,team-0766,team-0767,team-0768,team-0769,team-0770,team-0771,team-0772,team-0773,team-0774,team-0775,team-0776,team-0777,team-0778,team-0779,team-0780,team-0781,team-0782,team-0783,team-0784,team-0785,team-0786,team-0787,team-0788,team-0789,team-0790,team-0791,team-0792,team-0793,team-0794,team-0795,team-0796,team-0797,team-0798,team-0799,team-0800,team-0801,team-0802,team-0803,team-0804,team-0805,team-0806,team-0807,team-0808,team-0809,team-0810,team-0811,team-0812,team-0813,team-0814,team-0815,team-0816,team-0817,team-0818,team-0819,team-0820,team-0821,team-0822,team-0823,team-0824,team-0825,team-0826,team-0827,team-0828,team-0829,team-0830,team-0831,team-0832,team-0833,team-0834,team-0835,team-0836,team-0837,team-0838,team-0839,team-0840,team-0841,team-0842,team-0843,team-0844,team-0845,team-0846,team-0847,team-0848,team-0849,team-0850,team-0851,team-0852,team-0853,team-0854,team-0855,team-0856,team-0857,team-0858,team-0859,team-0860,team-0861,team-0862,team-0863,team-0864,team-0865,team-0866,team-0867,team-0868,team-0869,team-0870,team-0871,team-0872,team-0873,team-0874,team-0875,team-0876,team-0877,team-0878,team-0879,team-0880,team-0881,team-0882,team-0883,team-0884,team-0885,team-0886,team-0887,team-0888,team-0889,team-0890,team-0891,team-0892,team-0893,team-0894,team-0895,team-0896,team-0897,team-0898,team-0899",
+      "globalRoles": "",
+      "tokenType": "jwt"
+     },
+     "route": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/metrics",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666"
+      }
+     }
+    },
+    "value": "v1z.eNp12r1uXccVgNF3YW3F3j-zZ66rNEHgIkAQ-AVo-jpSQokESSEODL17rgovpPFU-5wZnK9axQHmt7vnlw-fHj483z_-8PPd93f3jx8ern--_nr_8fnx-qeHp49339w9PH16u_76dvf9b3efX68vf3ju9fNPt53LL_GQP9f19uL68f7D4x8c_ufL0-fn19vm2_X-47vvbuub36cwpalMbVqmMW3TMV1-n0IjNEIjNEIjNEIjNEIjNFIjNVIjNVIjNVIjNVIjNUqjNEqjNEqjNEqjNEqjNFqjNVqjNVqjNVqjNVqjNZbG0lgaS2NpLI2lsTSWxtIYjdEYjdEYjdEYjdEYjdHYGltja2yNrbE1tsbW2Bpb42gcjaNxNI7G0TgaR-NoHI2LxkXjonHRuGhcNC4aF42LxuX3RnAenAfnwXlwHpwH58F5cB6cB-fBeXAenAfnwXlwHpwH58F5cB6cB-fBeXAenAfnwXlwHpwH58F5cB6cB-fBeXAenAfnwXlwHpwH58F5cB6cB-fBeXAenAfnwXlwHpwH58F5cB6cB-fBeXAenAfnwXlwHpwH58F5cB6cB-fBeXAenAfnwXlwHpwH58F5cB6cB-fBeXAenAfnwXlwHpwH58F5cB6cB-fBeXAenAfnwXlynpwn58l5cp6cJ-fJeXKenCfnyXlynpwn58l5cp6cJ-fJeXKenCfnyXlynpwn58l5cp6cJ-fJeXKenCfnyXlynpwn58l5cp6cJ-fJeXKenCfnyXlynpwn58l5cp6cJ-fJeXKenCfnyXlynpwn58l5cp6cJ-fJeXKenCfnyXlynpwn58l5cp6cJ-fJeXKenCfnyXlynpwn58l5cp6cJ-fJeXKenCfnyXlynpwn58l5cV6cF-fFeXFenBfnxXlxXpwX58V5cV6cF-fFeXFenBfnxXlxXpwX58V5cV6cF-fFeXFenBfnxXlxXpwX58V5cV6cF-fFeXFenBfnxXlxXpwX58V5cV6cF-fFeXFenBfnxXlxXpwX58V5cV6cF-fFeXFenBfnxXlxXpwX58V5cV6cF-fFeXFenBfnxXlxXpwX58V5cV6cF-fFeXFenBfnxXlxXpwX58V5cV6cF-fFeXPenDfnzXlz3pw35815c96cN-fNeXPenDfnzXlz3pw35815c96cN-fNeXPenDfnzXlz3pw35815c96cN-fNeXPenDfnzXlz3pw35815c96cN-fNeXPenDfnzXlz3pw35815c96cN-fNeXPenDfnzXlz3pw35815c96cN-fNeXPenDfnzXlz3pw35815c96cN-fNeXPenDfnzXlz3pw35815c96cN-fNeXPenDfnzfnifHG-OF-cL84X54vzxfnifHG-OF-cL84X54vzxfnifHG-OF-cL84X54vzxfnifHG-OF-cL84X54vzxfnifHG-OF-cL84X54vzxfnifHG-OF-cL84X54vzxfnifHG-OF-cL84X54vzxfnifHG-OF-cL84X54vzxfnifHG-OF-cL84X54vzxfnifHG-OF-cL84X54vzxfnifHG-OF-cL84X54vzxfnifHG-OF-cL84X54vzxfnifHG-OF-cD-fD-XA-nA_nw_lwPpwP58P5cD6cD-fD-XA-nA_nw_lwPpwP58P5cD6cD-fD-XA-nA_nw_lwPpwP58P5cD6cD-fD-XA-nA_nw_lwPpwP58P5cD6cD-fD-XA-nA_nw_lwPpwP58P5cD6cD-fD-XA-nA_nw_lwPpwP58P5cD6cD-fD-XA-nA_nw_lwPpwP58P5cD6cD-fD-XA-nA_nw_lwPpwP58P5cD6cD-fD-XA-nG_ON-eb88355nxzvjnfnG_ON-eb88355nxzvjnfnG_ON-eb88355nxzvjnfnG_ON-eb88355nxzvjnfnG_ON-eb88355nxzvjnfnG_ON-eb88355nxzvjnfnG_ON-eb88355nxzvjnfnG_ON-eb88355nxzvjnfnG_ON-eb88355nxzvjnfnG_ON-eb88355nxzvjnfnG_ON-eb88355nxzvjnfnG_ON-eb88355nxzvjnfnG_ON-eb88354fxwfjg_nB_OD-eH88P54fxwfjg_nB_OD-eH88P54fxwfjg_nB_OD-eH88P54fxwfjg_nB_OD-eH88P54fxwfjg_nB_OD-eH88P54fxwfjg_nB_OD-eH88P54fxwfjg_nB_OD-eH88P54fxwfjg_nB_OD-eH88P54fxwfjg_nB_OD-eH88P54fxwfjg_nB_OD-eH88P54fxwfjg_nB_OD-eH88P54fxwfjg_nB_OD-eH88P54fxwfjg_l8vXKzOPTz_dP_7j6fH69d7M7cXb07-vn3787_P19viv_7zdffnm7uXp89v1602d929vz3-7vr1_-npb569_-fF2_OX6-vT55eHr6W8_3X-8vj7fP1xfv_3N_MPPX779eH17-fDwejv-fP_2_u_3L7fNt-vL69dv_t_B2ze--2l-WQ_fXd_Fbb3rzHx3s1Pv-rZuP4i3v7aZuy9fvvwPlLlAsg",
+    "encoder_must_produce": false
+   }
+  ],
+  "invalid": [
+   {
+    "name": "empty",
+    "value": ""
+   },
+   {
+    "name": "no scheme",
+    "value": "eyJwcmluY2lwYWxJZCI6ImFsaWNlQGV4YW1wbGUuY29tIiwiY29udGV4dCI6eyJ1c2VySWQiOiJhbGljZUBleGFtcGxlLmNvbSIsInN1YiI6IjlmMWMyZDNlIiwiZW1haWwiOiJhbGljZUBleGFtcGxlLmNvbSIsImdyb3VwcyI6ImFuYWx5c3RzLHN0ZXdhcmRzIiwiZ2xvYmFsUm9sZXMiOiIiLCJ0b2tlblR5cGUiOiJqd3QifSwicm91dGUiOnsiaHR0cE1ldGhvZCI6IkdFVCIsInJlc291cmNlIjoiL25hbWVzcGFjZXMve25hbWVzcGFjZUlkfS9tZXRyaWNzIiwicGF0aFBhcmFtZXRlcnMiOnsibmFtZXNwYWNlSWQiOiIwYjZmNWMwZS0xMTExLTQyMjItODMzMy00NDQ0NTU1NTY2NjYifX19"
+   },
+   {
+    "name": "unknown scheme",
+    "value": "v2.eyJwcmluY2lwYWxJZCI6ImFsaWNlQGV4YW1wbGUuY29tIiwiY29udGV4dCI6eyJ1c2VySWQiOiJhbGljZUBleGFtcGxlLmNvbSIsInN1YiI6IjlmMWMyZDNlIiwiZW1haWwiOiJhbGljZUBleGFtcGxlLmNvbSIsImdyb3VwcyI6ImFuYWx5c3RzLHN0ZXdhcmRzIiwiZ2xvYmFsUm9sZXMiOiIiLCJ0b2tlblR5cGUiOiJqd3QifSwicm91dGUiOnsiaHR0cE1ldGhvZCI6IkdFVCIsInJlc291cmNlIjoiL25hbWVzcGFjZXMve25hbWVzcGFjZUlkfS9tZXRyaWNzIiwicGF0aFBhcmFtZXRlcnMiOnsibmFtZXNwYWNlSWQiOiIwYjZmNWMwZS0xMTExLTQyMjItODMzMy00NDQ0NTU1NTY2NjYifX19"
+   },
+   {
+    "name": "scheme case",
+    "value": "V1.eyJwcmluY2lwYWxJZCI6ImFsaWNlQGV4YW1wbGUuY29tIiwiY29udGV4dCI6eyJ1c2VySWQiOiJhbGljZUBleGFtcGxlLmNvbSIsInN1YiI6IjlmMWMyZDNlIiwiZW1haWwiOiJhbGljZUBleGFtcGxlLmNvbSIsImdyb3VwcyI6ImFuYWx5c3RzLHN0ZXdhcmRzIiwiZ2xvYmFsUm9sZXMiOiIiLCJ0b2tlblR5cGUiOiJqd3QifSwicm91dGUiOnsiaHR0cE1ldGhvZCI6IkdFVCIsInJlc291cmNlIjoiL25hbWVzcGFjZXMve25hbWVzcGFjZUlkfS9tZXRyaWNzIiwicGF0aFBhcmFtZXRlcnMiOnsibmFtZXNwYWNlSWQiOiIwYjZmNWMwZS0xMTExLTQyMjItODMzMy00NDQ0NTU1NTY2NjYifX19"
+   },
+   {
+    "name": "not base64url",
+    "value": "v1.@@@not-base64@@@"
+   },
+   {
+    "name": "standard base64 alphabet",
+    "value": "v1.eyJhIjoi//79In0="
+   },
+   {
+    "name": "padding",
+    "value": "v1.eyJwcmluY2lwYWxJZCI6ImFsaWNlQGV4YW1wbGUuY29tIiwiY29udGV4dCI6eyJ1c2VySWQiOiJhbGljZUBleGFtcGxlLmNvbSIsInN1YiI6IjlmMWMyZDNlIiwiZW1haWwiOiJhbGljZUBleGFtcGxlLmNvbSIsImdyb3VwcyI6ImFuYWx5c3RzLHN0ZXdhcmRzIiwiZ2xvYmFsUm9sZXMiOiIiLCJ0b2tlblR5cGUiOiJqd3QifSwicm91dGUiOnsiaHR0cE1ldGhvZCI6IkdFVCIsInJlc291cmNlIjoiL25hbWVzcGFjZXMve25hbWVzcGFjZUlkfS9tZXRyaWNzIiwicGF0aFBhcmFtZXRlcnMiOnsibmFtZXNwYWNlSWQiOiIwYjZmNWMwZS0xMTExLTQyMjItODMzMy00NDQ0NTU1NTY2NjYifX19="
+   },
+   {
+    "name": "character outside the alphabet",
+    "value": "v1.eyJwcmluY2lwYWxJZ!CI6ImFsaWNlQGV4YW1wbGUuY29tIiwiY29udGV4dCI6eyJ1c2VySWQiOiJhbGljZUBleGFtcGxlLmNvbSIsInN1YiI6IjlmMWMyZDNlIiwiZW1haWwiOiJhbGljZUBleGFtcGxlLmNvbSIsImdyb3VwcyI6ImFuYWx5c3RzLHN0ZXdhcmRzIiwiZ2xvYmFsUm9sZXMiOiIiLCJ0b2tlblR5cGUiOiJqd3QifSwicm91dGUiOnsiaHR0cE1ldGhvZCI6IkdFVCIsInJlc291cmNlIjoiL25hbWVzcGFjZXMve25hbWVzcGFjZUlkfS9tZXRyaWNzIiwicGF0aFBhcmFtZXRlcnMiOnsibmFtZXNwYWNlSWQiOiIwYjZmNWMwZS0xMTExLTQyMjItODMzMy00NDQ0NTU1NTY2NjYifX19"
+   },
+   {
+    "name": "white space inside",
+    "value": "v1.eyJwcmluY2lwYWxJZ CI6ImFsaWNlQGV4YW1wbGUuY29tIiwiY29udGV4dCI6eyJ1c2VySWQiOiJhbGljZUBleGFtcGxlLmNvbSIsInN1YiI6IjlmMWMyZDNlIiwiZW1haWwiOiJhbGljZUBleGFtcGxlLmNvbSIsImdyb3VwcyI6ImFuYWx5c3RzLHN0ZXdhcmRzIiwiZ2xvYmFsUm9sZXMiOiIiLCJ0b2tlblR5cGUiOiJqd3QifSwicm91dGUiOnsiaHR0cE1ldGhvZCI6IkdFVCIsInJlc291cmNlIjoiL25hbWVzcGFjZXMve25hbWVzcGFjZUlkfS9tZXRyaWNzIiwicGF0aFBhcmFtZXRlcnMiOnsibmFtZXNwYWNlSWQiOiIwYjZmNWMwZS0xMTExLTQyMjItODMzMy00NDQ0NTU1NTY2NjYifX19"
+   },
+   {
+    "name": "trailing newline",
+    "value": "v1.eyJwcmluY2lwYWxJZCI6ImFsaWNlQGV4YW1wbGUuY29tIiwiY29udGV4dCI6eyJ1c2VySWQiOiJhbGljZUBleGFtcGxlLmNvbSIsInN1YiI6IjlmMWMyZDNlIiwiZW1haWwiOiJhbGljZUBleGFtcGxlLmNvbSIsImdyb3VwcyI6ImFuYWx5c3RzLHN0ZXdhcmRzIiwiZ2xvYmFsUm9sZXMiOiIiLCJ0b2tlblR5cGUiOiJqd3QifSwicm91dGUiOnsiaHR0cE1ldGhvZCI6IkdFVCIsInJlc291cmNlIjoiL25hbWVzcGFjZXMve25hbWVzcGFjZUlkfS9tZXRyaWNzIiwicGF0aFBhcmFtZXRlcnMiOnsibmFtZXNwYWNlSWQiOiIwYjZmNWMwZS0xMTExLTQyMjItODMzMy00NDQ0NTU1NTY2NjYifX19\n"
+   },
+   {
+    "name": "one character too many",
+    "value": "v1.eyJwcmluY2lwYWxJZCI6ImFsaWNlQGV4YW1wbGUuY29tIiwiY29udGV4dCI6eyJ1c2VySWQiOiJhbGljZUBleGFtcGxlLmNvbSIsInN1YiI6IjlmMWMyZDNlIiwiZW1haWwiOiJhbGljZUBleGFtcGxlLmNvbSIsImdyb3VwcyI6ImFuYWx5c3RzLHN0ZXdhcmRzIiwiZ2xvYmFsUm9sZXMiOiIiLCJ0b2tlblR5cGUiOiJqd3QifSwicm91dGUiOnsiaHR0cE1ldGhvZCI6IkdFVCIsInJlc291cmNlIjoiL25hbWVzcGFjZXMve25hbWVzcGFjZUlkfS9tZXRyaWNzIiwicGF0aFBhcmFtZXRlcnMiOnsibmFtZXNwYWNlSWQiOiIwYjZmNWMwZS0xMTExLTQyMjItODMzMy00NDQ0NTU1NTY2NjYifX19A"
+   },
+   {
+    "name": "not json",
+    "value": "v1.AAEgbm90IGpzb24"
+   },
+   {
+    "name": "not utf-8",
+    "value": "v1.eyJwcmluY2lwYWxJZCI6Iv8ifQ"
+   },
+   {
+    "name": "json array",
+    "value": "v1.WzEsIDJd"
+   },
+   {
+    "name": "json string",
+    "value": "v1.ImFsaWNlIg"
+   },
+   {
+    "name": "missing principalId",
+    "value": "v1.eyJjb250ZXh0IjogeyJ1c2VySWQiOiAiYWxpY2VAZXhhbXBsZS5jb20iLCAic3ViIjogIjlmMWMyZDNlIiwgImVtYWlsIjogImFsaWNlQGV4YW1wbGUuY29tIiwgImdyb3VwcyI6ICJhbmFseXN0cyxzdGV3YXJkcyIsICJnbG9iYWxSb2xlcyI6ICIiLCAidG9rZW5UeXBlIjogImp3dCJ9LCAicm91dGUiOiB7Imh0dHBNZXRob2QiOiAiR0VUIiwgInJlc291cmNlIjogIi9uYW1lc3BhY2VzL3tuYW1lc3BhY2VJZH0vbWV0cmljcyIsICJwYXRoUGFyYW1ldGVycyI6IHsibmFtZXNwYWNlSWQiOiAiMGI2ZjVjMGUtMTExMS00MjIyLTgzMzMtNDQ0NDU1NTU2NjY2In19fQ"
+   },
+   {
+    "name": "missing context",
+    "value": "v1.eyJwcmluY2lwYWxJZCI6ICJhbGljZUBleGFtcGxlLmNvbSIsICJyb3V0ZSI6IHsiaHR0cE1ldGhvZCI6ICJHRVQiLCAicmVzb3VyY2UiOiAiL25hbWVzcGFjZXMve25hbWVzcGFjZUlkfS9tZXRyaWNzIiwgInBhdGhQYXJhbWV0ZXJzIjogeyJuYW1lc3BhY2VJZCI6ICIwYjZmNWMwZS0xMTExLTQyMjItODMzMy00NDQ0NTU1NTY2NjYifX19"
+   },
+   {
+    "name": "missing route",
+    "value": "v1.eyJwcmluY2lwYWxJZCI6ICJhbGljZUBleGFtcGxlLmNvbSIsICJjb250ZXh0IjogeyJ1c2VySWQiOiAiYWxpY2VAZXhhbXBsZS5jb20iLCAic3ViIjogIjlmMWMyZDNlIiwgImVtYWlsIjogImFsaWNlQGV4YW1wbGUuY29tIiwgImdyb3VwcyI6ICJhbmFseXN0cyxzdGV3YXJkcyIsICJnbG9iYWxSb2xlcyI6ICIiLCAidG9rZW5UeXBlIjogImp3dCJ9fQ"
+   },
+   {
+    "name": "extra member",
+    "value": "v1.eyJwcmluY2lwYWxJZCI6ICJhbGljZUBleGFtcGxlLmNvbSIsICJjb250ZXh0IjogeyJ1c2VySWQiOiAiYWxpY2VAZXhhbXBsZS5jb20iLCAic3ViIjogIjlmMWMyZDNlIiwgImVtYWlsIjogImFsaWNlQGV4YW1wbGUuY29tIiwgImdyb3VwcyI6ICJhbmFseXN0cyxzdGV3YXJkcyIsICJnbG9iYWxSb2xlcyI6ICIiLCAidG9rZW5UeXBlIjogImp3dCJ9LCAicm91dGUiOiB7Imh0dHBNZXRob2QiOiAiR0VUIiwgInJlc291cmNlIjogIi9uYW1lc3BhY2VzL3tuYW1lc3BhY2VJZH0vbWV0cmljcyIsICJwYXRoUGFyYW1ldGVycyI6IHsibmFtZXNwYWNlSWQiOiAiMGI2ZjVjMGUtMTExMS00MjIyLTgzMzMtNDQ0NDU1NTU2NjY2In19LCAiaXNBZG1pbiI6IHRydWV9"
+   },
+   {
+    "name": "empty principalId",
+    "value": "v1.eyJwcmluY2lwYWxJZCI6ICIiLCAiY29udGV4dCI6IHsidXNlcklkIjogImFsaWNlQGV4YW1wbGUuY29tIiwgInN1YiI6ICI5ZjFjMmQzZSIsICJlbWFpbCI6ICJhbGljZUBleGFtcGxlLmNvbSIsICJncm91cHMiOiAiYW5hbHlzdHMsc3Rld2FyZHMiLCAiZ2xvYmFsUm9sZXMiOiAiIiwgInRva2VuVHlwZSI6ICJqd3QifSwgInJvdXRlIjogeyJodHRwTWV0aG9kIjogIkdFVCIsICJyZXNvdXJjZSI6ICIvbmFtZXNwYWNlcy97bmFtZXNwYWNlSWR9L21ldHJpY3MiLCAicGF0aFBhcmFtZXRlcnMiOiB7Im5hbWVzcGFjZUlkIjogIjBiNmY1YzBlLTExMTEtNDIyMi04MzMzLTQ0NDQ1NTU1NjY2NiJ9fX0"
+   },
+   {
+    "name": "principalId not a string",
+    "value": "v1.eyJwcmluY2lwYWxJZCI6IDcsICJjb250ZXh0IjogeyJ1c2VySWQiOiAiYWxpY2VAZXhhbXBsZS5jb20iLCAic3ViIjogIjlmMWMyZDNlIiwgImVtYWlsIjogImFsaWNlQGV4YW1wbGUuY29tIiwgImdyb3VwcyI6ICJhbmFseXN0cyxzdGV3YXJkcyIsICJnbG9iYWxSb2xlcyI6ICIiLCAidG9rZW5UeXBlIjogImp3dCJ9LCAicm91dGUiOiB7Imh0dHBNZXRob2QiOiAiR0VUIiwgInJlc291cmNlIjogIi9uYW1lc3BhY2VzL3tuYW1lc3BhY2VJZH0vbWV0cmljcyIsICJwYXRoUGFyYW1ldGVycyI6IHsibmFtZXNwYWNlSWQiOiAiMGI2ZjVjMGUtMTExMS00MjIyLTgzMzMtNDQ0NDU1NTU2NjY2In19fQ"
+   },
+   {
+    "name": "context not an object",
+    "value": "v1.eyJwcmluY2lwYWxJZCI6ICJhbGljZUBleGFtcGxlLmNvbSIsICJjb250ZXh0IjogIngiLCAicm91dGUiOiB7Imh0dHBNZXRob2QiOiAiR0VUIiwgInJlc291cmNlIjogIi9uYW1lc3BhY2VzL3tuYW1lc3BhY2VJZH0vbWV0cmljcyIsICJwYXRoUGFyYW1ldGVycyI6IHsibmFtZXNwYWNlSWQiOiAiMGI2ZjVjMGUtMTExMS00MjIyLTgzMzMtNDQ0NDU1NTU2NjY2In19fQ"
+   },
+   {
+    "name": "context value not a string",
+    "value": "v1.eyJwcmluY2lwYWxJZCI6ICJhbGljZUBleGFtcGxlLmNvbSIsICJjb250ZXh0IjogeyJncm91cHMiOiBbImEiXX0sICJyb3V0ZSI6IHsiaHR0cE1ldGhvZCI6ICJHRVQiLCAicmVzb3VyY2UiOiAiL25hbWVzcGFjZXMve25hbWVzcGFjZUlkfS9tZXRyaWNzIiwgInBhdGhQYXJhbWV0ZXJzIjogeyJuYW1lc3BhY2VJZCI6ICIwYjZmNWMwZS0xMTExLTQyMjItODMzMy00NDQ0NTU1NTY2NjYifX19"
+   },
+   {
+    "name": "context value bool",
+    "value": "v1.eyJwcmluY2lwYWxJZCI6ICJhbGljZUBleGFtcGxlLmNvbSIsICJjb250ZXh0IjogeyJjYW5WaWV3U291cmNlIjogdHJ1ZX0sICJyb3V0ZSI6IHsiaHR0cE1ldGhvZCI6ICJHRVQiLCAicmVzb3VyY2UiOiAiL25hbWVzcGFjZXMve25hbWVzcGFjZUlkfS9tZXRyaWNzIiwgInBhdGhQYXJhbWV0ZXJzIjogeyJuYW1lc3BhY2VJZCI6ICIwYjZmNWMwZS0xMTExLTQyMjItODMzMy00NDQ0NTU1NTY2NjYifX19"
+   },
+   {
+    "name": "principalId inside context",
+    "value": "v1.eyJwcmluY2lwYWxJZCI6ICJhbGljZUBleGFtcGxlLmNvbSIsICJjb250ZXh0IjogeyJwcmluY2lwYWxJZCI6ICJtYWxsb3J5In0sICJyb3V0ZSI6IHsiaHR0cE1ldGhvZCI6ICJHRVQiLCAicmVzb3VyY2UiOiAiL25hbWVzcGFjZXMve25hbWVzcGFjZUlkfS9tZXRyaWNzIiwgInBhdGhQYXJhbWV0ZXJzIjogeyJuYW1lc3BhY2VJZCI6ICIwYjZmNWMwZS0xMTExLTQyMjItODMzMy00NDQ0NTU1NTY2NjYifX19"
+   },
+   {
+    "name": "route not an object",
+    "value": "v1.eyJwcmluY2lwYWxJZCI6ICJhbGljZUBleGFtcGxlLmNvbSIsICJjb250ZXh0IjogeyJ1c2VySWQiOiAiYWxpY2VAZXhhbXBsZS5jb20iLCAic3ViIjogIjlmMWMyZDNlIiwgImVtYWlsIjogImFsaWNlQGV4YW1wbGUuY29tIiwgImdyb3VwcyI6ICJhbmFseXN0cyxzdGV3YXJkcyIsICJnbG9iYWxSb2xlcyI6ICIiLCAidG9rZW5UeXBlIjogImp3dCJ9LCAicm91dGUiOiAiR0VUIC94In0"
+   },
+   {
+    "name": "route missing resource",
+    "value": "v1.eyJwcmluY2lwYWxJZCI6ICJhbGljZUBleGFtcGxlLmNvbSIsICJjb250ZXh0IjogeyJ1c2VySWQiOiAiYWxpY2VAZXhhbXBsZS5jb20iLCAic3ViIjogIjlmMWMyZDNlIiwgImVtYWlsIjogImFsaWNlQGV4YW1wbGUuY29tIiwgImdyb3VwcyI6ICJhbmFseXN0cyxzdGV3YXJkcyIsICJnbG9iYWxSb2xlcyI6ICIiLCAidG9rZW5UeXBlIjogImp3dCJ9LCAicm91dGUiOiB7Imh0dHBNZXRob2QiOiAiR0VUIiwgInBhdGhQYXJhbWV0ZXJzIjoge319fQ"
+   },
+   {
+    "name": "route extra member",
+    "value": "v1.eyJwcmluY2lwYWxJZCI6ICJhbGljZUBleGFtcGxlLmNvbSIsICJjb250ZXh0IjogeyJ1c2VySWQiOiAiYWxpY2VAZXhhbXBsZS5jb20iLCAic3ViIjogIjlmMWMyZDNlIiwgImVtYWlsIjogImFsaWNlQGV4YW1wbGUuY29tIiwgImdyb3VwcyI6ICJhbmFseXN0cyxzdGV3YXJkcyIsICJnbG9iYWxSb2xlcyI6ICIiLCAidG9rZW5UeXBlIjogImp3dCJ9LCAicm91dGUiOiB7Imh0dHBNZXRob2QiOiAiR0VUIiwgInJlc291cmNlIjogIi94IiwgInBhdGhQYXJhbWV0ZXJzIjoge30sICJwYXRoIjogIi94In19"
+   },
+   {
+    "name": "route method lower case",
+    "value": "v1.eyJwcmluY2lwYWxJZCI6ICJhbGljZUBleGFtcGxlLmNvbSIsICJjb250ZXh0IjogeyJ1c2VySWQiOiAiYWxpY2VAZXhhbXBsZS5jb20iLCAic3ViIjogIjlmMWMyZDNlIiwgImVtYWlsIjogImFsaWNlQGV4YW1wbGUuY29tIiwgImdyb3VwcyI6ICJhbmFseXN0cyxzdGV3YXJkcyIsICJnbG9iYWxSb2xlcyI6ICIiLCAidG9rZW5UeXBlIjogImp3dCJ9LCAicm91dGUiOiB7Imh0dHBNZXRob2QiOiAiZ2V0IiwgInJlc291cmNlIjogIi94IiwgInBhdGhQYXJhbWV0ZXJzIjoge319fQ"
+   },
+   {
+    "name": "pathParameters null",
+    "value": "v1.eyJwcmluY2lwYWxJZCI6ICJhbGljZUBleGFtcGxlLmNvbSIsICJjb250ZXh0IjogeyJ1c2VySWQiOiAiYWxpY2VAZXhhbXBsZS5jb20iLCAic3ViIjogIjlmMWMyZDNlIiwgImVtYWlsIjogImFsaWNlQGV4YW1wbGUuY29tIiwgImdyb3VwcyI6ICJhbmFseXN0cyxzdGV3YXJkcyIsICJnbG9iYWxSb2xlcyI6ICIiLCAidG9rZW5UeXBlIjogImp3dCJ9LCAicm91dGUiOiB7Imh0dHBNZXRob2QiOiAiR0VUIiwgInJlc291cmNlIjogIi94IiwgInBhdGhQYXJhbWV0ZXJzIjogbnVsbH19"
+   },
+   {
+    "name": "pathParameters value not a string",
+    "value": "v1.eyJwcmluY2lwYWxJZCI6ICJhbGljZUBleGFtcGxlLmNvbSIsICJjb250ZXh0IjogeyJ1c2VySWQiOiAiYWxpY2VAZXhhbXBsZS5jb20iLCAic3ViIjogIjlmMWMyZDNlIiwgImVtYWlsIjogImFsaWNlQGV4YW1wbGUuY29tIiwgImdyb3VwcyI6ICJhbmFseXN0cyxzdGV3YXJkcyIsICJnbG9iYWxSb2xlcyI6ICIiLCAidG9rZW5UeXBlIjogImp3dCJ9LCAicm91dGUiOiB7Imh0dHBNZXRob2QiOiAiR0VUIiwgInJlc291cmNlIjogIi94IiwgInBhdGhQYXJhbWV0ZXJzIjogeyJhIjogMX19fQ"
+   },
+   {
+    "name": "latency negative",
+    "value": "v1.eyJwcmluY2lwYWxJZCI6ICJhbGljZUBleGFtcGxlLmNvbSIsICJjb250ZXh0IjogeyJ1c2VySWQiOiAiYWxpY2VAZXhhbXBsZS5jb20iLCAic3ViIjogIjlmMWMyZDNlIiwgImVtYWlsIjogImFsaWNlQGV4YW1wbGUuY29tIiwgImdyb3VwcyI6ICJhbmFseXN0cyxzdGV3YXJkcyIsICJnbG9iYWxSb2xlcyI6ICIiLCAidG9rZW5UeXBlIjogImp3dCJ9LCAicm91dGUiOiB7Imh0dHBNZXRob2QiOiAiR0VUIiwgInJlc291cmNlIjogIi9uYW1lc3BhY2VzL3tuYW1lc3BhY2VJZH0vbWV0cmljcyIsICJwYXRoUGFyYW1ldGVycyI6IHsibmFtZXNwYWNlSWQiOiAiMGI2ZjVjMGUtMTExMS00MjIyLTgzMzMtNDQ0NDU1NTU2NjY2In19LCAiaW50ZWdyYXRpb25MYXRlbmN5IjogLTF9"
+   },
+   {
+    "name": "latency bool",
+    "value": "v1.eyJwcmluY2lwYWxJZCI6ICJhbGljZUBleGFtcGxlLmNvbSIsICJjb250ZXh0IjogeyJ1c2VySWQiOiAiYWxpY2VAZXhhbXBsZS5jb20iLCAic3ViIjogIjlmMWMyZDNlIiwgImVtYWlsIjogImFsaWNlQGV4YW1wbGUuY29tIiwgImdyb3VwcyI6ICJhbmFseXN0cyxzdGV3YXJkcyIsICJnbG9iYWxSb2xlcyI6ICIiLCAidG9rZW5UeXBlIjogImp3dCJ9LCAicm91dGUiOiB7Imh0dHBNZXRob2QiOiAiR0VUIiwgInJlc291cmNlIjogIi9uYW1lc3BhY2VzL3tuYW1lc3BhY2VJZH0vbWV0cmljcyIsICJwYXRoUGFyYW1ldGVycyI6IHsibmFtZXNwYWNlSWQiOiAiMGI2ZjVjMGUtMTExMS00MjIyLTgzMzMtNDQ0NDU1NTU2NjY2In19LCAiaW50ZWdyYXRpb25MYXRlbmN5IjogdHJ1ZX0"
+   },
+   {
+    "name": "latency float",
+    "value": "v1.eyJwcmluY2lwYWxJZCI6ICJhbGljZUBleGFtcGxlLmNvbSIsICJjb250ZXh0IjogeyJ1c2VySWQiOiAiYWxpY2VAZXhhbXBsZS5jb20iLCAic3ViIjogIjlmMWMyZDNlIiwgImVtYWlsIjogImFsaWNlQGV4YW1wbGUuY29tIiwgImdyb3VwcyI6ICJhbmFseXN0cyxzdGV3YXJkcyIsICJnbG9iYWxSb2xlcyI6ICIiLCAidG9rZW5UeXBlIjogImp3dCJ9LCAicm91dGUiOiB7Imh0dHBNZXRob2QiOiAiR0VUIiwgInJlc291cmNlIjogIi9uYW1lc3BhY2VzL3tuYW1lc3BhY2VJZH0vbWV0cmljcyIsICJwYXRoUGFyYW1ldGVycyI6IHsibmFtZXNwYWNlSWQiOiAiMGI2ZjVjMGUtMTExMS00MjIyLTgzMzMtNDQ0NDU1NTU2NjY2In19LCAiaW50ZWdyYXRpb25MYXRlbmN5IjogMS41fQ"
+   },
+   {
+    "name": "compressed garbage",
+    "value": "v1z.bm90IHpsaWI"
+   },
+   {
+    "name": "compressed with trailing bytes",
+    "value": "v1z.eJx9js1OwzAQhF-l8rkhbdJWwIkLQj0gIdQX2Gy2xOA_eTdqq8jvju0D4gJzsuabGe-iQtQOdQBzHNXjSoHRSE90BRsM3aG3ar1S6J3QVTJf1MwU_4nyPBT2cN5iN_ZULLKgzZ-Fj-jnwBU7MDcWXrPQBeLIFRs_gHn3hmqmWOK_yJ1ugYrxeRGVsplXhOqBk0h4JZl8PfLl-VQ6kdjPEWuldWCJAyBxu_y8j2NqLUnUWP8NINMbxEyFItfhX9EysxkO5z1uqNlmNbuu65r7vu-bXdY-65ClUkrfu_txXGV4dHJh"
+   },
+   {
+    "name": "longer than 8192 bytes",
+    "value": "v1.eyJwcmluY2lwYWxJZCI6ICJhbGljZUBleGFtcGxlLmNvbSIsICJjb250ZXh0IjogeyJ1c2VySWQiOiAiYWxpY2VAZXhhbXBsZS5jb20iLCAic3ViIjogIjlmMWMyZDNlIiwgImVtYWlsIjogImFsaWNlQGV4YW1wbGUuY29tIiwgImdyb3VwcyI6ICJnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnIiwgImdsb2JhbFJvbGVzIjogIiIsICJ0b2tlblR5cGUiOiAiand0In0sICJyb3V0ZSI6IHsiaHR0cE1ldGhvZCI6ICJHRVQiLCAicmVzb3VyY2UiOiAiL25hbWVzcGFjZXMve25hbWVzcGFjZUlkfS9tZXRyaWNzIiwgInBhdGhQYXJhbWV0ZXJzIjogeyJuYW1lc3BhY2VJZCI6ICIwYjZmNWMwZS0xMTExLTQyMjItODMzMy00NDQ0NTU1NTY2NjYifX19"
+   },
+   {
+    "name": "inflates beyond 65536 bytes",
+    "value": "v1z.eNrtwQENAAAAwqBK75_OHg4oAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADg3QDCn1uv"
+   },
+   {
+    "name": "60000 nested arrays",
+    "value": "v1z.eNrtwTEBAAAAwqCg69_DGh5AAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHwZbQxU_g"
+   }
+  ]
+ },
+ "ticket_records": {
+  "now": 1795000000,
+  "secret": "kq3mVtq0c1mB7m2yX9d4T8uZp5aEwR6sLhJ0nQfYgI4",
+  "record_object_key": "download-tickets/baa8a9e592774b005242958cc364f1c216878a1061386b13cafb548cd3f714e2.json",
+  "claim_object_key": "download-tickets/baa8a9e592774b005242958cc364f1c216878a1061386b13cafb548cd3f714e2.used",
+  "how_to_run": "For each case: put the record (JSON of `record`, or the bytes of `record_base64`) at record_object_key in the bucket of ticket_store; redeem the ticket '<ticket_store>.<secret>' at time `now` with an authorizer that answers as `authorizer` says; compare with `expect`. status 200 means the claim object was written and `key` is served; any other status means nothing was claimed. Unless `authorizer_asked` is given, the authorizer is asked exactly when status is 200 or 403.",
+  "cases": [
+   {
+    "name": "valid: proposal artifact",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "authorizer_request": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      },
+      "path": "/namespaces/0b6f5c0e-1111-4222-8333-444455556666/proposals/p-1"
+     }
+    }
+   },
+   {
+    "name": "valid: proposal revision",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/revisions/0f0e/r2rml.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/revisions/0f0e/r2rml.ttl",
+     "authorizer_request": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      },
+      "path": "/namespaces/0b6f5c0e-1111-4222-8333-444455556666/proposals/p-1"
+     }
+    }
+   },
+   {
+    "name": "valid: proposal matches",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/matches.json",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/matches.json",
+     "authorizer_request": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      },
+      "path": "/namespaces/0b6f5c0e-1111-4222-8333-444455556666/proposals/p-1"
+     }
+    }
+   },
+   {
+    "name": "valid: ontology download",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "downloads/0b6f5c0e-1111-4222-8333-444455556666/http%3A%2F%2Fexample.org%2Fonto%23v1.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/ontologies/{ontologyId}/download",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "ontologyId": "http%3A%2F%2Fexample.org%2Fonto%23v1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "key": "downloads/0b6f5c0e-1111-4222-8333-444455556666/http%3A%2F%2Fexample.org%2Fonto%23v1.ttl",
+     "authorizer_request": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/ontologies/{ontologyId}/download",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "ontologyId": "http%3A%2F%2Fexample.org%2Fonto%23v1"
+      },
+      "path": "/namespaces/0b6f5c0e-1111-4222-8333-444455556666/ontologies/http%3A%2F%2Fexample.org%2Fonto%23v1/download"
+     }
+    }
+   },
+   {
+    "name": "valid: osi export",
+    "ticket_store": "metric",
+    "record": {
+     "v": 1,
+     "store": "metric",
+     "key": "0b6f5c0e-1111-4222-8333-444455556666/exports/7d1f/metrics.osi.yaml",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/export-osi",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "key": "0b6f5c0e-1111-4222-8333-444455556666/exports/7d1f/metrics.osi.yaml",
+     "authorizer_request": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/export-osi",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666"
+      },
+      "path": "/namespaces/0b6f5c0e-1111-4222-8333-444455556666/export-osi"
+     }
+    }
+   },
+   {
+    "name": "not a ticket: system-health with the victim namespace",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/system-health",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: namespaces list",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: roles",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/roles",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: the namespace itself",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: proposals list",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: another read in the namespace",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/ontologies",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: template with a trailing slash",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}/",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: template in another case",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/NAMESPACES/{NAMESPACEID}/PROPOSALS/{PROPOSALID}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: allowed template, other method",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "POST",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: proposal: key in another namespace",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/ffffffff-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: download: key in another namespace",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "downloads/ffffffff-1111-4222-8333-444455556666/http%3A%2F%2Fexample.org%2Fonto%23v1.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/ontologies/{ontologyId}/download",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "ontologyId": "http%3A%2F%2Fexample.org%2Fonto%23v1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: export: key in another namespace",
+    "ticket_store": "metric",
+    "record": {
+     "v": 1,
+     "store": "metric",
+     "key": "ffffffff-1111-4222-8333-444455556666/exports/7d1f/metrics.osi.yaml",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/export-osi",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: proposal: key of another proposal",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-2/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: download: key of another ontology",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "downloads/0b6f5c0e-1111-4222-8333-444455556666/urn%3Aother.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/ontologies/{ontologyId}/download",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "ontologyId": "http%3A%2F%2Fexample.org%2Fonto%23v1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: download: id not percent-encoded in the parameter",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "downloads/0b6f5c0e-1111-4222-8333-444455556666/http%3A%2F%2Fexample.org%2Fonto%23v1.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/ontologies/{ontologyId}/download",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "ontologyId": "http://example.org/onto#v1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: proposal operation, download object",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "downloads/0b6f5c0e-1111-4222-8333-444455556666/http%3A%2F%2Fexample.org%2Fonto%23v1.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "http%3A%2F%2Fexample.org%2Fonto%23v1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: download operation, proposal object",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/ontologies/{ontologyId}/download",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "ontologyId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: export operation in the ontology store",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/export-osi",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: proposal operation in the metric store",
+    "ticket_store": "metric",
+    "record": {
+     "v": 1,
+     "store": "metric",
+     "key": "0b6f5c0e-1111-4222-8333-444455556666/exports/7d1f/metrics.osi.yaml",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "7d1f"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: proposal: parameter missing",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: proposal: extra parameter",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1",
+       "ontologyId": "x"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: download: parameter missing",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "downloads/0b6f5c0e-1111-4222-8333-444455556666/http%3A%2F%2Fexample.org%2Fonto%23v1.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/ontologies/{ontologyId}/download",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: export: extra parameter",
+    "ticket_store": "metric",
+    "record": {
+     "v": 1,
+     "store": "metric",
+     "key": "0b6f5c0e-1111-4222-8333-444455556666/exports/7d1f/metrics.osi.yaml",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/export-osi",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "name": "revenue"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: export: no parameters",
+    "ticket_store": "metric",
+    "record": {
+     "v": 1,
+     "store": "metric",
+     "key": "0b6f5c0e-1111-4222-8333-444455556666/exports/7d1f/metrics.osi.yaml",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/export-osi",
+      "pathParameters": {}
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: proposal: an upload, not an artifact",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "ontology-uploads/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: proposal: too shallow",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: proposal: too deep",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/revisions/a/b/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: proposal: other file type",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.html",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: download: nested",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "downloads/0b6f5c0e-1111-4222-8333-444455556666/a/http%3A%2F%2Fexample.org%2Fonto%23v1.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/ontologies/{ontologyId}/download",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "ontologyId": "http%3A%2F%2Fexample.org%2Fonto%23v1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: export: an import",
+    "ticket_store": "metric",
+    "record": {
+     "v": 1,
+     "store": "metric",
+     "key": "0b6f5c0e-1111-4222-8333-444455556666/imports/7d1f/metrics.osi.yaml",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/export-osi",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: export: other file",
+    "ticket_store": "metric",
+    "record": {
+     "v": 1,
+     "store": "metric",
+     "key": "0b6f5c0e-1111-4222-8333-444455556666/exports/7d1f/other.yaml",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/export-osi",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: dot-dot segment",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/../ffffffff-1111-4222-8333-444455556666/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": ".."
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: dot segment",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/./ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: empty segment",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1//ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: control character",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/onto\nlogy.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: NUL",
+    "ticket_store": "metric",
+    "record": {
+     "v": 1,
+     "store": "metric",
+     "key": "0b6f5c0e-1111-4222-8333-444455556666/exports/7d\u00001f/metrics.osi.yaml",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/export-osi",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: object in another namespace",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/ffffffff-1111-4222-8333-444455556666/p-9/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: object outside the store's prefixes",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "ontology-uploads/0b6f5c0e-1111-4222-8333-444455556666/secret.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: the ticket prefix itself",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "download-tickets/x.json",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: metric key in the ontology store",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "0b6f5c0e-1111-4222-8333-444455556666/exports/7d1f/metrics.osi.yaml",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: key not a string",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": [
+      "proposals",
+      "0b6f5c0e-1111-4222-8333-444455556666"
+     ],
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: authz for another namespace",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "ffffffff-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: authz without a namespace",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/roles",
+      "pathParameters": {}
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: authz missing",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": null
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: authz extra member",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666"
+      },
+      "x": 1
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: authz method lower case",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "get",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: another store",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "metric",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: version 2",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 2,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: version as string",
+    "ticket_store": "ontology",
+    "record": {
+     "v": "1",
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: version true",
+    "ticket_store": "ontology",
+    "record": {
+     "v": true,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: exp as string",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": "1795003600",
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: exp true",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": true,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: exp null",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": null,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: exp beyond the longest lifetime",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003901,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: sub empty",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": "",
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: sub not a string",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": 7,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: unknown member",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     },
+     "admin": true
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: member v missing",
+    "ticket_store": "ontology",
+    "record": {
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: member store missing",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: member key missing",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: member exp missing",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: member sub missing",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: member authz missing",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: empty body",
+    "ticket_store": "ontology",
+    "record_base64": "",
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: not json",
+    "ticket_store": "ontology",
+    "record_base64": "bm90IGpzb24=",
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: json array",
+    "ticket_store": "ontology",
+    "record_base64": "WzEsIDJd",
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: json string",
+    "ticket_store": "ontology",
+    "record_base64": "InRleHQi",
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: not utf-8",
+    "ticket_store": "ontology",
+    "record_base64": "//4=",
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: json null",
+    "ticket_store": "ontology",
+    "record_base64": "bnVsbA==",
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "not a ticket: larger than 16384 bytes",
+    "ticket_store": "ontology",
+    "record_base64": "eyJ2IjogMSwgInBhZCI6ICJ4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eCJ9",
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "name": "valid: lifetime exactly at the cap (now + 3600 + 300)",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003900,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl"
+    }
+   },
+   {
+    "name": "expired: now == exp",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795000000,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 410,
+     "authorizer_asked": false
+    }
+   },
+   {
+    "name": "expired: exp in the past",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1794999999,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 410,
+     "authorizer_asked": false
+    }
+   },
+   {
+    "name": "valid: last second (exp == now + 1)",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795000001,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl"
+    }
+   },
+   {
+    "name": "forbidden: the authorizer denies",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": false
+    },
+    "expect": {
+     "status": 403,
+     "claimed": false
+    }
+   },
+   {
+    "name": "valid: bound to the redeeming subject",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": "sub-alice",
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl"
+    }
+   },
+   {
+    "name": "forbidden: bound to another subject",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": "sub-bob",
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 403,
+     "claimed": false
+    }
+   },
+   {
+    "name": "forbidden: bound, authorizer context has no sub",
+    "ticket_store": "ontology",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": "sub-alice",
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "userId": "sub-alice"
+     }
+    },
+    "expect": {
+     "status": 403,
+     "claimed": false
+    }
+   },
+   {
+    "name": "not a ticket: record of the other store",
+    "ticket_store": "metric",
+    "record": {
+     "v": 1,
+     "store": "ontology",
+     "key": "proposals/0b6f5c0e-1111-4222-8333-444455556666/p-1/latest/ontology.ttl",
+     "exp": 1795003600,
+     "sub": null,
+     "authz": {
+      "httpMethod": "GET",
+      "resource": "/namespaces/{namespaceId}/proposals/{proposalId}",
+      "pathParameters": {
+       "namespaceId": "0b6f5c0e-1111-4222-8333-444455556666",
+       "proposalId": "p-1"
+      }
+     }
+    },
+    "authorizer": {
+     "allow": true,
+     "context": {
+      "sub": "sub-alice",
+      "userId": "alice@example.com"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   }
+  ]
+ },
+ "download_response_headers": {
+  "fixed": {
+   "Content-Disposition": "attachment",
+   "X-Content-Type-Options": "nosniff",
+   "Content-Security-Policy": "sandbox; default-src 'none'",
+   "Cache-Control": "no-store"
+  },
+  "content_type": [
+   {
+    "stored_content_type": "text/turtle",
+    "content_type": "text/turtle"
+   },
+   {
+    "stored_content_type": "application/json",
+    "content_type": "application/json"
+   },
+   {
+    "stored_content_type": "application/x-yaml",
+    "content_type": "application/x-yaml"
+   },
+   {
+    "stored_content_type": "Text/Turtle; charset=utf-8",
+    "content_type": "text/turtle"
+   },
+   {
+    "stored_content_type": "text/html",
+    "content_type": "application/octet-stream"
+   },
+   {
+    "stored_content_type": "image/svg+xml",
+    "content_type": "application/octet-stream"
+   },
+   {
+    "stored_content_type": "text/plain",
+    "content_type": "application/octet-stream"
+   },
+   {
+    "stored_content_type": "text/turtle, text/html",
+    "content_type": "application/octet-stream"
+   },
+   {
+    "stored_content_type": "",
+    "content_type": "application/octet-stream"
+   },
+   {
+    "stored_content_type": null,
+    "content_type": "application/octet-stream"
+   }
+  ]
+ }
+}

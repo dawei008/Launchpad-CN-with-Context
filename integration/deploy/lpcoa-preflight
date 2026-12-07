@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+"""部署的只读预检与快照。用法见 integration/deploy/README.md，或 ``lpcoa-preflight --help``。"""
+
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+from lpcoa_preflight.cli import main  # noqa: E402
+
+sys.exit(main())

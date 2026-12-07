@@ -1,0 +1,18 @@
+{
+  "name": "entry",
+  "namedInputs": { "default": ["python"] },
+  "targets": {
+    "lint": {
+      "command": "uv run ruff check entry && uv run ruff format --check entry && uv run mypy entry/src --ignore-missing-imports --cache-dir entry/.mypy_cache"
+    },
+    "test": {
+      "command": "../tools/check/via-heavy-run.sh uv run pytest entry/tests -v --tb=short -p no:cacheprovider --junitxml=entry/junit.xml"
+    },
+    "format": {
+      "command": "uv run ruff format entry"
+    },
+    "format:check": {
+      "command": "uv run ruff format --check entry"
+    }
+  }
+}

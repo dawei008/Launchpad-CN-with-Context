@@ -1,0 +1,349 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  The network of one Launchpad + COA environment that builds its own: one VPC
+  over two availability zones with a public and a private subnet in each, one
+  NAT gateway, the gateway endpoints for S3 and DynamoDB, and one interface
+  endpoint, for the data service's private API. Every other call to an AWS
+  service leaves through the NAT gateway. The data service, the console host and
+  the build host are handed the ids of this VPC and of its subnets and create
+  no network themselves. Not used when the environment is installed into a VPC
+  the operator already has. Name the stack lpcoa-<env>-vpc and create it with
+  platform/network/network.py, which turns on termination protection and
+  writes the outputs as the values every later step reads.
+
+Parameters:
+  # No default: the deployments of an account are told apart by name only, and
+  # the range must not overlap what the account already routes.
+  EnvName:
+    Type: String
+    AllowedPattern: "^[a-z][a-z0-9]{0,11}$"
+    ConstraintDescription: lower-case letters and digits, starting with a letter, at most 12 (for example v3)
+    Description: >
+      The environment this network is for (v3). Part of every Name tag this
+      stack writes (lpcoa-<EnvName>-...).
+  VpcCidr:
+    Type: String
+    AllowedPattern: "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.0/(1[6-9]|2[0-2])$"
+    ConstraintDescription: an IPv4 range between /16 and /22 (for example 10.1.0.0/16)
+    Description: >
+      Range of the VPC, /16 to /22. The four subnets are the first four /24
+      blocks of it, so a /22 is the smallest that holds them.
+
+Resources:
+  # ── The VPC ────────────────────────────────────────────────────────────────
+  # Both DNS attributes on: the private DNS of the interface endpoint, the
+  # service discovery names and the database host names all need them.
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref VpcCidr
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: !Sub "lpcoa-${EnvName}-vpc"
+        - Key: lpcoa:environment
+          Value: !Ref EnvName
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: !Sub "lpcoa-${EnvName}-vpc"
+        - Key: lpcoa:environment
+          Value: !Ref EnvName
+
+  InternetGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref InternetGateway
+
+  # ── Subnets: the first four /24 blocks of the range ────────────────────────
+  # Public first, then private, in the first two availability zones of the
+  # region: the layout of the VPC the data service's network stack creates
+  # when it owns the VPC.
+  # The public subnets hand out no public address: what is placed there (the
+  # two load balancers, the console host) brings an address of the addresses
+  # stack, and a VPC the operator gives is not asked for it either.
+  PublicSubnet1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: !Select [0, !Cidr [!Ref VpcCidr, 4, 8]]
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      Tags:
+        - Key: Name
+          Value: !Sub "lpcoa-${EnvName}-public-1"
+        - Key: lpcoa:environment
+          Value: !Ref EnvName
+
+  PublicSubnet2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: !Select [1, !Cidr [!Ref VpcCidr, 4, 8]]
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      Tags:
+        - Key: Name
+          Value: !Sub "lpcoa-${EnvName}-public-2"
+        - Key: lpcoa:environment
+          Value: !Ref EnvName
+
+  PrivateSubnet1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: !Select [2, !Cidr [!Ref VpcCidr, 4, 8]]
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      Tags:
+        - Key: Name
+          Value: !Sub "lpcoa-${EnvName}-private-1"
+        - Key: lpcoa:environment
+          Value: !Ref EnvName
+
+  PrivateSubnet2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: !Select [3, !Cidr [!Ref VpcCidr, 4, 8]]
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      Tags:
+        - Key: Name
+          Value: !Sub "lpcoa-${EnvName}-private-2"
+        - Key: lpcoa:environment
+          Value: !Ref EnvName
+
+  # ── Routes ─────────────────────────────────────────────────────────────────
+  # Public subnets: one table, default route to the internet gateway.
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "lpcoa-${EnvName}-public"
+        - Key: lpcoa:environment
+          Value: !Ref EnvName
+
+  PublicDefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicSubnet1RouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet1
+      RouteTableId: !Ref PublicRouteTable
+
+  PublicSubnet2RouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet2
+      RouteTableId: !Ref PublicRouteTable
+
+  # One NAT gateway, in the first public subnet. Its address is where every
+  # call from the private subnets to the internet comes from: the console
+  # admits the sign-in service's calls from it (the NatEgressCidr output).
+  NatAddress:
+    Type: AWS::EC2::EIP
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "lpcoa-${EnvName}-nat"
+        - Key: lpcoa:environment
+          Value: !Ref EnvName
+
+  NatGateway:
+    Type: AWS::EC2::NatGateway
+    Properties:
+      SubnetId: !Ref PublicSubnet1
+      AllocationId: !GetAtt NatAddress.AllocationId
+      Tags:
+        - Key: Name
+          Value: !Sub "lpcoa-${EnvName}-nat"
+        - Key: lpcoa:environment
+          Value: !Ref EnvName
+
+  # Private subnets: a table each, so the list of tables lines up with the
+  # list of subnets; both default routes go to the one NAT gateway.
+  PrivateRouteTable1:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "lpcoa-${EnvName}-private-1"
+        - Key: lpcoa:environment
+          Value: !Ref EnvName
+
+  PrivateDefaultRoute1:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref PrivateRouteTable1
+      DestinationCidrBlock: 0.0.0.0/0
+      NatGatewayId: !Ref NatGateway
+
+  PrivateSubnet1RouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnet1
+      RouteTableId: !Ref PrivateRouteTable1
+
+  PrivateRouteTable2:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "lpcoa-${EnvName}-private-2"
+        - Key: lpcoa:environment
+          Value: !Ref EnvName
+
+  PrivateDefaultRoute2:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref PrivateRouteTable2
+      DestinationCidrBlock: 0.0.0.0/0
+      NatGatewayId: !Ref NatGateway
+
+  PrivateSubnet2RouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnet2
+      RouteTableId: !Ref PrivateRouteTable2
+
+  # ── Gateway endpoints: S3 and DynamoDB, on every route table ───────────────
+  S3GatewayEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      VpcEndpointType: Gateway
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.s3"
+      RouteTableIds:
+        - !Ref PublicRouteTable
+        - !Ref PrivateRouteTable1
+        - !Ref PrivateRouteTable2
+      Tags:
+        - Key: Name
+          Value: !Sub "lpcoa-${EnvName}-s3"
+        - Key: lpcoa:environment
+          Value: !Ref EnvName
+
+  DynamoDbGatewayEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      VpcEndpointType: Gateway
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.dynamodb"
+      RouteTableIds:
+        - !Ref PublicRouteTable
+        - !Ref PrivateRouteTable1
+        - !Ref PrivateRouteTable2
+      Tags:
+        - Key: Name
+          Value: !Sub "lpcoa-${EnvName}-dynamodb"
+        - Key: lpcoa:environment
+          Value: !Ref EnvName
+
+  # ── The one interface endpoint ─────────────────────────────────────────────
+  # Its security group: HTTPS from inside the VPC and nothing else. An endpoint
+  # starts no connection, so the group allows none out (the one egress rule
+  # matches no traffic; without a rule CloudFormation leaves the default, which
+  # allows everything).
+  EndpointSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Interface endpoints - HTTPS from inside the VPC
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: !Ref VpcCidr
+          Description: HTTPS from the range of the VPC
+      SecurityGroupEgress:
+        - IpProtocol: icmp
+          FromPort: 252
+          ToPort: 86
+          CidrIp: 255.255.255.255/32
+          Description: No outbound traffic
+      Tags:
+        - Key: Name
+          Value: !Sub "lpcoa-${EnvName}-endpoints"
+        - Key: lpcoa:environment
+          Value: !Ref EnvName
+
+  # The data service's private REST API has no public address: it is called
+  # through this endpoint only. With private DNS on, every execute-api host
+  # name of the region resolves to this endpoint from inside the VPC. The
+  # service name is the region's: here it carries a "cn." prefix (read from
+  # cn-northwest-1; no rule says which services do).
+  #
+  # No other service has an interface endpoint here. Calls to AWS services
+  # leave through the NAT gateway to the services' public endpoints. An
+  # interface endpoint with private DNS answers for its service's whole domain
+  # inside the VPC, and a host name under that domain that another endpoint
+  # service serves then resolves to nothing: with an endpoint for
+  # bedrock-agentcore and none for its gateways, the console host could not
+  # find the environment's gateway. This is also all that a VPC the operator
+  # brings is asked for, so both kinds of environment run in one shape.
+  ExecuteApiEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      VpcEndpointType: Interface
+      ServiceName: !Sub "cn.com.amazonaws.${AWS::Region}.execute-api"
+      PrivateDnsEnabled: true
+      SubnetIds:
+        - !Ref PrivateSubnet1
+        - !Ref PrivateSubnet2
+      SecurityGroupIds:
+        - !Ref EndpointSecurityGroup
+      Tags:
+        - Key: Name
+          Value: !Sub "lpcoa-${EnvName}-execute-api"
+        - Key: lpcoa:environment
+          Value: !Ref EnvName
+
+Outputs:
+  # Copied into the inputs of the later steps by network.py vars (the name in
+  # brackets), never imported: a stack that imports an export pins this one.
+  VpcId:
+    Description: The VPC (SCL_VPC_ID).
+    Value: !Ref Vpc
+  VpcCidr:
+    Description: The VPC's range (SCL_VPC_CIDR_BLOCK).
+    Value: !GetAtt Vpc.CidrBlock
+  AvailabilityZones:
+    Description: The two availability zones, first then second (SCL_VPC_AZS).
+    Value: !Join [",", [!GetAtt PublicSubnet1.AvailabilityZone, !GetAtt PublicSubnet2.AvailabilityZone]]
+  PublicSubnetIds:
+    Description: >
+      The two public subnets, in the order of AvailabilityZones
+      (SCL_VPC_PUBLIC_SUBNET_IDS). The load balancers and the console host go
+      into the first.
+    Value: !Join [",", [!Ref PublicSubnet1, !Ref PublicSubnet2]]
+  PrivateSubnetIds:
+    Description: The two private subnets, in the order of AvailabilityZones (SCL_VPC_PRIVATE_SUBNET_IDS).
+    Value: !Join [",", [!Ref PrivateSubnet1, !Ref PrivateSubnet2]]
+  PrivateRouteTableIds:
+    Description: >
+      The route tables of the private subnets, in the same order
+      (SCL_VPC_PRIVATE_ROUTE_TABLE_IDS).
+    Value: !Join [",", [!Ref PrivateRouteTable1, !Ref PrivateRouteTable2]]
+  NatEgressCidr:
+    Description: >
+      The public address the private subnets reach the internet from, as a /32
+      (LPCOA_IDP_EGRESS_CIDR).
+    Value: !Sub "${NatAddress.PublicIp}/32"
+  ExecuteApiVpcEndpointId:
+    Description: The execute-api interface endpoint (SCL_EXECUTE_API_VPC_ENDPOINT_ID).
+    Value: !Ref ExecuteApiEndpoint

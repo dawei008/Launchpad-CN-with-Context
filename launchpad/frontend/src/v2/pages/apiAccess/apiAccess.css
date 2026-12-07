@@ -1,0 +1,75 @@
+/* API 访问 — the credential list, the pairing confirmation and the one-time display. */
+
+.v2 .v2-api-access-notes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.v2 .v2-api-access-rules {
+  margin: 0;
+  padding-left: 18px;
+  line-height: 1.8;
+}
+
+.v2 .v2-api-access-code {
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--v2-radius-sm);
+  background: var(--v2-fill);
+  font-family: var(--v2-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.v2 .v2-api-access-code.token {
+  font-size: 14px;
+  user-select: all;
+}
+
+.v2 .v2-api-access-code-form {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 420px;
+}
+
+.v2 .v2-api-access-code-form .v2-field {
+  flex: 1;
+}
+
+.v2 .v2-api-access-code-form .v2-btn {
+  margin-top: 26px;
+}
+
+.v2 .v2-api-access-code-form .v2-input {
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+/* the code to compare with the one the program shows: large, unmissable */
+.v2 .v2-api-access-usercode {
+  margin: 16px 0;
+  font-family: var(--v2-mono);
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+}
+
+.v2 .v2-api-access-tick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0 12px;
+  cursor: pointer;
+}
+
+.v2 .v2-api-access-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 12px 0;
+}

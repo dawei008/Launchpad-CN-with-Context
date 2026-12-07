@@ -1,0 +1,34 @@
+[project]
+name = "launchpad-infra"
+version = "1.0.8"
+description = "AgentCore Launchpad — shared AWS infrastructure (CDK)"
+requires-python = ">=3.12"
+dependencies = [
+    "aws-cdk-lib>=2.150,<3",
+    "constructs>=10.0,<11",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.6",
+    "pytest>=8.0",
+    "pytest-timeout>=2.4",
+    "pyyaml>=6.0.3",
+    "cfn-lint>=1.57.2",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B"]
+
+[tool.pytest.ini_options]
+# One test may run for ten minutes; then the process it runs in is ended (pytest-timeout;
+# under xdist that is one worker). A test that needs longer carries its own
+# @pytest.mark.timeout(<seconds>) with the reason.
+timeout = 600
+timeout_method = "thread"
+testpaths = ["tests"]
+pythonpath = ["."]

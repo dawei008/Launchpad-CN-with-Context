@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["crates/lp-dogwood", "crates/lp-policy-engine"]
+
+[workspace.package]
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+dogwood-local-engine = "=1.1.1"
+dogwood-language = "=1.1.0"
+serde = { version = "1", features = ["derive"] }
+# float_roundtrip: a number is read as the double its text names. The default parser may
+# be one unit in the last place off (9007199254740991.0 read as …990), and the engine
+# decides on the number the tool is sent (lp-dogwood values.rs)
+serde_json = { version = "1", features = ["float_roundtrip"] }
+thiserror = "1"

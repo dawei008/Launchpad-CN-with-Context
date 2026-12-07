@@ -1,0 +1,81 @@
+# Build context filter for the images built with the repository root as context.
+# Ignore everything, then admit only what an image build reads.
+#
+# Two builds read this file directly:
+#   - `docker build` in a build context CDK staged. CDK copies this file into
+#     every such context, and docker applies it there again, so it must admit
+#     every path an image's own context lists.
+#   - a build by hand from the repository root: scripts/deploy-serve.sh
+#     (context-manager).
+#
+# It does NOT decide what a CDK image asset's context holds, and so what its
+# asset hash covers: each image declares its own paths in
+# infra/lib/utils/image-build-contexts.ts, a subset of what is admitted here.
+# A path one image needs goes in both places;
+# infra/test/image-build-contexts.test.ts fails when the two disagree.
+#
+# This file itself is part of every one of those contexts (CDK always stages
+# it): a change here gives all five images a new asset hash.
+
+# Ignore everything by default
+*
+
+# Shared library, as `pip install` reads it (every image)
+!libs/common/pyproject.toml
+!libs/common/src/
+
+# The build-time import check and pip SBOM check (the last steps of each image)
+!scripts/image_import_check.py
+!scripts/pip_sbom_check.py
+
+# The lock and the script that turns it into install constraints
+# (context-manager)
+!uv.lock
+!scripts/uv_lock_constraints.py
+
+# Smithy-generated control-plane models (ontology-engine, the three sources
+# images)
+!smithy-generated/control-plane-python-server/
+
+# context-manager, with the MCP server package (same image, another entrypoint)
+!packages/context-manager/Dockerfile
+!packages/context-manager/pyproject.toml
+!packages/context-manager/src/
+!packages/mcp-server/pyproject.toml
+!packages/mcp-server/src/
+
+# ontology-engine
+!packages/ontology-engine/Dockerfile
+!packages/ontology-engine/requirements.txt
+!packages/ontology-engine/src/
+!packages/ontology-engine/tests/fixtures/data-catalog/sample_data/
+
+# The sources package, as `pip install` reads it (enrichment, kg-build, preprocessing)
+!packages/sources/pyproject.toml
+!packages/sources/src/
+!packages/sources/database/enrichment/Dockerfile
+!packages/sources/documents/kg-build/Dockerfile
+!packages/sources/documents/kg-build/requirements.txt
+!packages/sources/documents/preprocessing/Dockerfile
+!packages/sources/documents/preprocessing/constraints.txt
+!packages/sources/documents/preprocessing/requirements.txt
+
+# What a test, lint or local build run leaves inside the admitted directories.
+# Below every `!` line on purpose: the last matching pattern decides, so a
+# `!directory/` above would otherwise take these back with the directory.
+# No build reads them, and each one would change the asset hash of every image
+# whose context holds its directory. The same list is IMAGE_CONTEXT_LEFTOVERS in
+# infra/lib/utils/image-build-contexts.ts;
+# infra/test/image-context-test-artifacts.test.ts synthesizes around such files.
+**/__pycache__
+**/*.pyc
+**/*.egg-info
+**/.pytest_cache
+**/.coverage
+**/.coverage.*
+**/htmlcov
+**/coverage.xml
+**/junit.xml
+**/.venv
+**/.ruff_cache
+**/.mypy_cache

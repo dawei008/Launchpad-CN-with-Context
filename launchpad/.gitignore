@@ -1,0 +1,73 @@
+# --- session / tool artifacts (repo root only) ---
+/.claude/
+/self-evolution/
+/.codegraph/
+/.agents/
+/.trellis/
+/.supergoal/
+/.mcp.json
+/.run/
+/.krio/
+/.cursor/
+/.codex/
+/.darwin/
+/data/
+/design/
+/docs/issues/
+.playwright-cli/
+# --- python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+/issues/
+design/ 
+# --- node ---
+node_modules
+dist/
+*.tsbuildinfo
+.npm/
+prompt.md
+# --- local evaluation workbench cache: raw CloudWatch records + reports (make eval-local) ---
+/backend/.eval-cache/
+# --- local data & generated config ---
+data/*.db
+data/session_secret
+data/*.db-journal
+data/*.png
+data/.uv-cache/
+data/.npm-cache/
+data/build-info.json
+config/launchpad.yaml
+
+# --- misc ---
+.DS_Store
+*.log
+.env
+.env.*
+cdk.out/
+cdk.out-videos/
+vendor-src/
+data/harness-export/
+
+# --- security review artifacts ---
+# Output of security scans and of the threat model; never committed.
+docs/.threatmodel/
+docs/threat-model-summary.md
+docs/*_findings.json
+.worktrees/
+
+# e2e evidence screenshots (tests/e2e writes them here on a run); never committed
+docs/cn/evidence/
+# e2e run ledgers (tests/e2e appends its notes here on a run)
+tests/e2e/.run/
+
+# a saved copy of the gate's output; never committed
+verify.log
+
+# Hypothesis example database (tests/property)
+.hypothesis/

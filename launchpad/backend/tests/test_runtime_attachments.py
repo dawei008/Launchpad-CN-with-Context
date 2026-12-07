@@ -1,0 +1,249 @@
+"""Execute native-input contracts without AWS, SDK subprocesses, or model calls."""
+
+import ast
+import asyncio
+import base64
+import copy
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from app.services.harness_convert import ConversionError, graft_runtime_attachments
+from app.templates.attachment_support import has_attachment_contract, render_attachment_source
+
+from .test_strands_template import SPEC
+from .test_strands_template import _import_rendered as import_strands
+
+IMAGE = b"\x89PNG\r\n\x1a\n\x00\xff\x80binary image"
+PDF = b"%PDF-1.7\n\x00\xff\x80binary document"
+FILES = [
+    {
+        "name": "attachment-1.png",
+        "media_type": "image/png",
+        "data": base64.b64encode(IMAGE).decode(),
+    },
+    {
+        "name": "attachment-2.pdf",
+        "media_type": "application/pdf",
+        "data": base64.b64encode(PDF).decode(),
+    },
+]
+ACK = {"event": "attachments", "contract": "v1"}
+
+
+def helper_namespace():
+    namespace = {}
+    exec(compile(render_attachment_source(), "attachments.py", "exec"), namespace)
+    return namespace
+
+
+async def collect(events):
+    return [event async for event in events]
+
+
+def assert_binary_content(content):
+    assert content[-2] == {"image": {"format": "png", "source": {"bytes": IMAGE}}}
+    assert content[-1] == {
+        "document": {"format": "pdf", "name": "attachment-2", "source": {"bytes": PDF}}
+    }
+
+
+@pytest.mark.parametrize("invalid", ["not base64!", "YWJj\n", "é", "", None, 123])
+@pytest.mark.parametrize("adapter", ["_launchpad_strands_input", "_launchpad_claude_input"])
+def test_invalid_base64_is_rejected(adapter, invalid):
+    files = [{**FILES[0], "data": invalid}]
+    with pytest.raises(ValueError, match="attachment"):
+        helper_namespace()[adapter]("read", files)
+
+
+@pytest.mark.parametrize("media_type", ["image/png", "image/jpeg", "image/gif", "image/webp"])
+def test_image_format_and_bytes_are_preserved(media_type):
+    content = helper_namespace()["_launchpad_strands_input"](
+        "read", [{**FILES[0], "media_type": media_type}]
+    )
+    assert content == [
+        {"text": "read"},
+        {"image": {"format": media_type.split("/")[1], "source": {"bytes": IMAGE}}},
+    ]
+
+
+def test_native_helper_rejects_text_and_unknown_binary():
+    for media_type in ("text/plain", "application/zip"):
+        with pytest.raises(ValueError, match="unsupported"):
+            helper_namespace()["_launchpad_strands_input"](
+                "read", [{**FILES[0], "media_type": media_type}]
+            )
+
+
+@pytest.mark.parametrize("prompt", ["read the files", ""])
+def test_strands_delivers_bytes_after_ack_and_keeps_memory_query_text(
+    tmp_path, monkeypatch, prompt
+):
+    module = import_strands(SPEC, tmp_path, monkeypatch, "attachment_strands")
+    seen = []
+
+    class Agent:
+        async def stream_async(self, content):
+            seen.append(content)
+            yield {"data": "answer"}
+            yield {"result": "answer"}
+
+    memory_queries = []
+    monkeypatch.setattr(module, "memory_session_manager", lambda *args: None)
+    monkeypatch.setattr(module, "build_agent", lambda *args, **kwargs: Agent())
+    monkeypatch.setattr(module, "recall_context", lambda actor, text: memory_queries.append(text))
+
+    async def run():
+        events = module.invoke({"prompt": prompt, "attachments": FILES})
+        assert await anext(events) == ACK
+        # The heartbeat producer may already have begun model work, but no model
+        # event is exposed until the acknowledgement has been consumed.
+        rest = await collect(events)
+        assert rest[0] == {"event": "delta", "text": "answer"}
+        assert rest[-1]["event"] == "complete"
+
+    asyncio.run(run())
+    assert len(seen) == 1
+    assert_binary_content(seen[0])
+    assert memory_queries == [prompt]
+    assert module.LAUNCHPAD_ATTACHMENT_CONTRACT == "v1"
+
+
+def test_strands_invalid_attachment_has_no_ack_or_model_call(tmp_path, monkeypatch):
+    module = import_strands(SPEC, tmp_path, monkeypatch, "invalid_attachment_strands")
+    monkeypatch.setattr(module, "memory_session_manager", lambda *args: None)
+    monkeypatch.setattr(module, "build_agent", lambda *args, **kwargs: SimpleNamespace())
+    monkeypatch.setattr(module, "recall_context", lambda *args: "")
+    with pytest.raises(ValueError, match="base64"):
+        asyncio.run(
+            collect(
+                module.invoke(
+                    {
+                        "prompt": "read",
+                        "attachments": [{**FILES[0], "data": "invalid!"}],
+                    }
+                )
+            )
+        )
+
+
+@pytest.mark.parametrize("attachments", [None, []])
+def test_plain_text_keeps_both_sdk_inputs_as_strings(attachments):
+    namespace = helper_namespace()
+    for adapter in ("_launchpad_strands_input", "_launchpad_claude_input"):
+        assert namespace[adapter]("ordinary text", attachments) == "ordinary text"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "# LAUNCHPAD_ATTACHMENT_CONTRACT = 'v1'",
+        "description = \"LAUNCHPAD_ATTACHMENT_CONTRACT = 'v1'\"",
+        "def f():\n    LAUNCHPAD_ATTACHMENT_CONTRACT = 'v1'",
+        "LAUNCHPAD_ATTACHMENT_CONTRACT = 'v2'",
+    ],
+)
+def test_contract_marker_requires_top_level_v1_literal(code):
+    assert not has_attachment_contract(code)
+
+
+@pytest.mark.parametrize(
+    "fixture",
+    [
+        "harness_export_main.py",
+        "harness_export_nomemory_main.py",
+        "harness_export_skills_nomemory_main.py",
+    ],
+)
+def test_conversion_executes_bytes_ack_order_and_text_compatibility(fixture):
+    source = (Path(__file__).parent / "fixtures" / fixture).read_text()
+    grafted = graft_runtime_attachments(source)
+    assert graft_runtime_attachments(grafted) == grafted
+    assert has_attachment_contract(grafted)
+    compile(grafted, "converted.py", "exec")
+    # Execute the real exported entrypoint + extraction logic with runtime/model
+    # setup stubbed; its watchdog, filtering, and event yields run unchanged.
+    tree = ast.parse(grafted)
+    selected = [
+        node
+        for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and (node.name.startswith("_launchpad_") or node.name in ("invoke", "_extract_prompt"))
+    ]
+    for node in selected:
+        node.decorator_list = []
+    seen = []
+
+    class Agent:
+        async def stream_async(self, content):
+            seen.append(content)
+            yield {"event": {"contentBlockDelta": {"delta": {"text": "answer"}}}}
+
+    namespace = {
+        "asyncio": asyncio,
+        "log": SimpleNamespace(info=lambda *a: None),
+        "get_or_create_agent": lambda *args: Agent(),
+        "resolve_s3_skills": lambda *args: [],
+        "AgentSkills": lambda **kwargs: None,
+    }
+    exec(compile(ast.Module(body=selected, type_ignores=[]), "converted.py", "exec"), namespace)
+
+    async def run():
+        events = namespace["invoke"]({"prompt": "read", "attachments": FILES}, SimpleNamespace())
+        assert await anext(events) == ACK
+        assert seen == []
+        assert (await collect(events))[0]["event"]["contentBlockDelta"]
+        assert_binary_content(seen[0][0]["content"])
+        plain = await collect(namespace["invoke"]({"prompt": "text"}, SimpleNamespace()))
+        assert all(event != ACK for event in plain)
+        assert seen[-1] == "text"
+
+    asyncio.run(run())
+
+
+def test_conversion_appends_to_messages_without_mutating_history():
+    messages = [{"role": "user", "content": [{"text": "read files"}]}]
+    original = copy.deepcopy(messages)
+    result = helper_namespace()["_launchpad_attachment_messages"](messages, FILES)
+    assert_binary_content(result[0]["content"])
+    assert result[0]["content"][0] == {"text": "read files"}
+    assert messages == original
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        lambda text: text.replace("prompt = _extract_prompt(payload)", "prompt = 'ignored'"),
+        lambda text: text.replace("agent.stream_async(", "agent.other_stream("),
+        lambda text: text.replace(
+            "prompt = _extract_prompt(payload)",
+            "prompt = _extract_prompt(payload)\n    prompt = ''",
+        ),
+        lambda text: text.replace("@app.entrypoint", "@other.entrypoint"),
+        lambda text: text.replace(
+            "    prompt = _extract_prompt(payload)",
+            "    yield {'data': 'early'}\n    prompt = _extract_prompt(payload)",
+        ),
+        lambda text: text.replace(
+            "prompt = _extract_prompt(payload)", "prompt = _extract_prompt(payload); other = 1"
+        ),
+    ],
+)
+def test_conversion_rejects_drifted_anchors(mutation):
+    source = (Path(__file__).parent / "fixtures" / "harness_export_main.py").read_text()
+    with pytest.raises(ConversionError, match="attachment graft"):
+        graft_runtime_attachments(mutation(source))
+
+
+def test_conversion_rejects_modified_existing_graft():
+    source = (Path(__file__).parent / "fixtures" / "harness_export_main.py").read_text()
+    grafted = graft_runtime_attachments(source)
+    for damaged in (
+        grafted.replace('yield {"event": "attachments", "contract": "v1"}', "pass"),
+        grafted.replace("validate=True", "validate=False"),
+    ):
+        with pytest.raises(ConversionError, match="modified"):
+            graft_runtime_attachments(damaged)
+
+

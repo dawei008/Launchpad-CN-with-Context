@@ -1,0 +1,401 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  The build host of one Launchpad + COA environment: one EC2 instance that
+  builds the container images and runs the COA deploy scripts inside the
+  region, with no public address and no inbound port, reached through Systems
+  Manager only; the bucket the code bundles and the two build inputs without an
+  in-region mirror travel through; and the instance's role. The stack creates
+  no network. It is given a VPC and one private subnet of it, and that subnet
+  needs a route out through a NAT gateway: the host downloads packages and
+  base images. Name the stack lpcoa-<env>-buildhost and create it with
+  platform/buildhost/buildhost.py, which refuses the names of the frozen
+  environments and turns on termination protection.
+
+Parameters:
+  # No default for anything that names an environment: the deployments of this
+  # account are told apart by name only.
+  EnvName:
+    Type: String
+    AllowedPattern: "^[a-z][a-z0-9]{0,11}$"
+    ConstraintDescription: lower-case letters and digits, starting with a letter, at most 12 (for example v3)
+    Description: >
+      The environment this host builds for (v3). Part of every name this stack
+      creates (lpcoa-<EnvName>-...) and of the COA stacks the role may read
+      (<CoaPrefix>-<EnvName>-*).
+  CoaPrefix:
+    Type: String
+    AllowedPattern: "^[a-z][a-z0-9]{1,15}$"
+    ConstraintDescription: a lower-case COA resource prefix (for example coa3)
+    Description: >
+      The COA resource prefix of that environment (coa3): the role reads the
+      parameters under /<CoaPrefix>/ and the stacks <CoaPrefix>-<EnvName>-*.
+  ImageId:
+    Type: AWS::EC2::Image::Id
+    Description: >
+      Amazon Linux 2023 x86_64 image, as an image id. Not a "latest" parameter
+      on purpose: that one resolves to a newer image at every stack update,
+      which replaces the instance and deletes its disk.
+  InstanceType:
+    Type: String
+    Default: m6i.2xlarge
+    AllowedPattern: "^[a-z][a-z0-9-]*\\.[a-z0-9]+$"
+    Description: x86_64 instance type (the arm64 images are built under emulation).
+  VolumeSizeGiB:
+    Type: Number
+    Default: 120
+    MinValue: 60
+    MaxValue: 500
+    Description: Size of the encrypted root volume.
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: >
+      The VPC the host is placed in: the environment's VPC, whether the VPC
+      stack made it or you already had it. This stack adds one security group
+      to it and changes nothing else there. No range of the VPC may overlap
+      192.0.2.0/24, the network the host gives docker's bridge.
+  SubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Description: >
+      A private subnet of that VPC whose default route leaves through a NAT
+      gateway (or another device of yours that reaches the internet). The host
+      gets no public address, so this route is its only way to the package
+      mirrors, the registries and the AWS endpoints, Systems Manager among
+      them: without it the host never comes online and nothing can reach it.
+      The subnet must not contain the address 172.17.0.1: the host keeps it
+      for its file service, and there it would be the subnet's router.
+  CdkBootstrapQualifier:
+    Type: String
+    Default: hnb659fds
+    AllowedPattern: "^[a-z0-9]{1,10}$"
+    Description: Qualifier of the account's CDK bootstrap stack (CDKToolkit).
+
+Rules:
+  # One line per COA prefix that platform/guard/frozen-environments.json freezes
+  # with every environment name; tests/test_buildhost_template.py fails when the
+  # two differ. buildhost.py asks that list itself before it creates anything.
+  CoaPrefixIsNotFrozen:
+    Assertions:
+      - Assert: !Not [!Equals [!Ref CoaPrefix, coa]]
+        AssertDescription: >
+          The prefix coa is frozen (the default COA deployment's); a build
+          host for it is not created from this repository.
+
+Resources:
+  # ── Network: none of its own ───────────────────────────────────────────────
+  # The VPC, its subnets, routes and gateways belong to whoever made the VPC.
+  # The one thing this stack adds to it is the host's security group.
+  HostSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      # No fixed name: a group that has one cannot be replaced, and placing the
+      # host in another VPC replaces it. The Name tag tells it apart.
+      GroupDescription: Build host - no inbound rule, managed through Systems Manager
+      VpcId: !Ref VpcId
+      # No SecurityGroupIngress, here or as a separate resource: nothing reaches
+      # the host from outside. Outbound is open: the host fetches packages and
+      # base images from mirrors and registries whose addresses are not fixed.
+      SecurityGroupEgress:
+        - IpProtocol: "-1"
+          CidrIp: 0.0.0.0/0
+          Description: Outbound to package mirrors, registries and the AWS endpoints
+      Tags:
+        - Key: Name
+          Value: !Sub "lpcoa-${EnvName}-buildhost"
+        - Key: lpcoa:environment
+          Value: !Ref EnvName
+
+  # ── The environment's own artifact bucket ──────────────────────────────────
+  # Code bundles (bundles/), the two build inputs without an in-region mirror
+  # (build-inputs/) and the host scripts (host/). No bucket of another
+  # environment is read or written. Kept when the stack is deleted; released
+  # when the creation that made it rolls back, so a failed first attempt does
+  # not leave a bucket that blocks the next one by name.
+  ArtifactBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "lpcoa-${EnvName}-artifacts-${AWS::AccountId}-${AWS::Region}"
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-superseded-versions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+      Tags:
+        - Key: lpcoa:environment
+          Value: !Ref EnvName
+
+  ArtifactBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ArtifactBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyRequestsWithoutTls
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt ArtifactBucket.Arn
+              - !Sub "${ArtifactBucket.Arn}/*"
+            Condition:
+              Bool:
+                "aws:SecureTransport": "false"
+
+  # ── The host's role ────────────────────────────────────────────────────────
+  # Direct permissions only. What the host reaches through the CDK roles it may
+  # assume is far more than this list; README.md says what.
+  HostRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "lpcoa-${EnvName}-buildhost"
+      Description: !Sub "Build host of the ${EnvName} environment (stack ${AWS::StackName})"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: !Sub "ec2.${AWS::URLSuffix}"
+            Action: sts:AssumeRole
+      # No managed policy here. AmazonSSMManagedInstanceCore is left out on
+      # purpose: it allows ssm:GetParameter and ssm:GetParameters on every
+      # parameter of the account, other environments' included. An account
+      # may attach it to the role by itself all the same; buildhost.py verify
+      # reports that, and README.md says what the host can then read.
+      Policies:
+        - PolicyName: systems-manager-agent
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # What the agent needs for Session Manager and Run Command. None
+              # of these actions accepts a resource.
+              - Sid: AgentChannels
+                Effect: Allow
+                Action:
+                  - ssm:UpdateInstanceInformation
+                  - ssmmessages:CreateControlChannel
+                  - ssmmessages:CreateDataChannel
+                  - ssmmessages:OpenControlChannel
+                  - ssmmessages:OpenDataChannel
+                  - ec2messages:AcknowledgeMessage
+                  - ec2messages:DeleteMessage
+                  - ec2messages:FailMessage
+                  - ec2messages:GetEndpoint
+                  - ec2messages:GetMessages
+                  - ec2messages:SendReply
+                Resource: "*"
+        - PolicyName: deploy-coa
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Everything that changes the account is done by these four roles
+              # of the shared CDK bootstrap stack, which the CDK CLI assumes.
+              - Sid: AssumeCdkBootstrapRoles
+                Effect: Allow
+                Action: sts:AssumeRole
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-${CdkBootstrapQualifier}-deploy-role-${AWS::AccountId}-${AWS::Region}"
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-${CdkBootstrapQualifier}-file-publishing-role-${AWS::AccountId}-${AWS::Region}"
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-${CdkBootstrapQualifier}-image-publishing-role-${AWS::AccountId}-${AWS::Region}"
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-${CdkBootstrapQualifier}-lookup-role-${AWS::AccountId}-${AWS::Region}"
+              - Sid: ReadDeploymentParameters
+                Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                  - ssm:GetParameters
+                  - ssm:GetParametersByPath
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${CoaPrefix}/*"
+              # What the deploy scripts read before the CDK starts
+              # (coa/docs/cn/interfaces/dev-setup.md, section 6.5).
+              - Sid: ReadOwnStacks
+                Effect: Allow
+                Action:
+                  - cloudformation:DescribeStacks
+                  - cloudformation:ListStackResources
+                Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${CoaPrefix}-${EnvName}-*/*"
+              - Sid: ReadBootstrapAndTestDatabaseStacks
+                Effect: Allow
+                Action: cloudformation:DescribeStacks
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/CDKToolkit/*"
+                  - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${CoaPrefix}-integ-test-databases/*"
+              - Sid: ReadQueryTraceTableForGuard
+                Effect: Allow
+                Action: dynamodb:DescribeTable
+                Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${CoaPrefix}-${EnvName}-query-traces"
+              - Sid: PreflightOpenSearchServiceLinkedRole
+                Effect: Allow
+                Action: iam:GetRole
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-service-role/*/AWSServiceRoleForAmazonOpenSearchService"
+              # Account-wide reads of the preflight checks of a first
+              # deployment. These actions accept no narrower resource (Service
+              # Quotas does, but the scoped form is untested).
+              - Sid: PreflightAccountReads
+                Effect: Allow
+                Action:
+                  - lambda:GetAccountSettings
+                  - ec2:DescribeVpcs
+                  - ec2:DescribeInternetGateways
+                  - ec2:DescribeAddresses
+                  - ec2:DescribeSecurityGroups
+                  - servicequotas:GetServiceQuota
+                Resource: "*"
+        - PolicyName: artifact-bucket
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListOwnArtifactBucket
+                Effect: Allow
+                Action:
+                  - s3:ListBucket
+                  - s3:GetBucketLocation
+                Resource: !GetAtt ArtifactBucket.Arn
+              - Sid: ReadWriteOwnArtifacts
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:AbortMultipartUpload
+                Resource: !Sub "${ArtifactBucket.Arn}/*"
+      Tags:
+        - Key: lpcoa:environment
+          Value: !Ref EnvName
+
+  HostInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: !Sub "lpcoa-${EnvName}-buildhost"
+      Roles:
+        - !Ref HostRole
+
+  # ── The host ───────────────────────────────────────────────────────────────
+  Host:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref ImageId
+      InstanceType: !Ref InstanceType
+      # No network interface is declared, so no public address is asked for:
+      # outbound traffic leaves through the subnet's own route.
+      SubnetId: !Ref SubnetId
+      SecurityGroupIds:
+        - !Ref HostSecurityGroup
+      IamInstanceProfile: !Ref HostInstanceProfile
+      # IMDSv2 only. Hop limit 1: a container on the docker bridge (an image
+      # build runs downloaded code) is one hop further and gets no answer, so it
+      # cannot take the host role's credentials.
+      MetadataOptions:
+        HttpEndpoint: enabled
+        HttpTokens: required
+        HttpPutResponseHopLimit: 1
+      InstanceInitiatedShutdownBehavior: stop
+      EbsOptimized: true
+      PropagateTagsToVolumeOnCreation: true
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: !Ref VolumeSizeGiB
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+      Tags:
+        - Key: Name
+          Value: !Sub "lpcoa-${EnvName}-buildhost"
+        - Key: lpcoa:environment
+          Value: !Ref EnvName
+      # First boot only. It writes which environment the host belongs to (the
+      # host scripts read it and have no default), installs the file service as
+      # a systemd unit that starts at every boot, and installs docker and git.
+      # The unit below is host/lpcoa-build-inputs.service, byte for byte (a
+      # test compares them). Changing this script later does not run it again.
+      #
+      # Two things are set before docker is installed, so that the host works
+      # in a VPC of any range. Left to choose, docker puts its bridge on
+      # 172.17.0.0/16, or elsewhere when the host is already in that range: the
+      # file service then cannot bind 172.17.0.1, or the host cannot reach the
+      # VPC's addresses in that range. So the bridge is pinned to 192.0.2.0/24
+      # (a documentation range no VPC routes), and 172.17.0.1, which is part of
+      # the images' asset hashes, is an address of the host's own on a dummy
+      # interface. systemd-networkd brings the interface back at every boot; the
+      # three ip commands make it exist in this one.
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -uo pipefail
+          install -d -m 0755 /etc/lpcoa /opt/lpcoa /opt/coa-build-inputs /etc/docker /etc/systemd/network
+          cat >/etc/lpcoa/buildhost.env <<'ENV'
+          LPCOA_ENV=${EnvName}
+          LPCOA_COA_PREFIX=${CoaPrefix}
+          LPCOA_REGION=${AWS::Region}
+          LPCOA_ARTIFACT_BUCKET=${ArtifactBucket}
+          ENV
+          cat >/etc/systemd/system/lpcoa-build-inputs.service <<'UNIT'
+          [Unit]
+          Description=Build inputs for the image builds, served to docker builds on the bridge address
+          After=docker.service
+          Wants=docker.service
+          StartLimitIntervalSec=0
+
+          [Service]
+          Type=simple
+          ExecStart=/usr/bin/python3 -m http.server 8765 --bind 172.17.0.1 --directory /opt/coa-build-inputs
+          Restart=always
+          RestartSec=5
+          DynamicUser=yes
+          NoNewPrivileges=yes
+          ProtectSystem=strict
+          ProtectHome=yes
+          PrivateTmp=yes
+
+          [Install]
+          WantedBy=multi-user.target
+          UNIT
+          echo '{"bip": "192.0.2.1/24"}' >/etc/docker/daemon.json
+          printf '[NetDev]\nName=lpcoa0\nKind=dummy\n' >/etc/systemd/network/10-lpcoa0.netdev
+          printf '[Match]\nName=lpcoa0\n\n[Network]\nAddress=172.17.0.1/32\nLinkLocalAddressing=no\nIPv6AcceptRA=no\n' >/etc/systemd/network/10-lpcoa0.network
+          chmod 0644 /etc/systemd/network/10-lpcoa0.netdev /etc/systemd/network/10-lpcoa0.network
+          ip link add lpcoa0 type dummy
+          ip link set lpcoa0 up
+          ip addr add 172.17.0.1/32 dev lpcoa0
+          systemctl daemon-reload
+          systemctl enable lpcoa-build-inputs.service
+          dnf install -y docker git
+          systemctl enable --now docker
+          systemctl start lpcoa-build-inputs.service
+
+Outputs:
+  InstanceId:
+    Description: The build host. buildhost.py start/stop/verify read it from here.
+    Value: !Ref Host
+  HostRoleName:
+    Description: Name of the host's role.
+    Value: !Ref HostRole
+  HostRoleArn:
+    Description: ARN of the host's role.
+    Value: !GetAtt HostRole.Arn
+  ArtifactBucketName:
+    Description: The environment's artifact bucket (code bundles, build inputs, host scripts).
+    Value: !Ref ArtifactBucket
+  VpcId:
+    Description: The VPC the host is in (the VpcId parameter).
+    Value: !Ref VpcId
+  SecurityGroupId:
+    Description: The host's security group; it has no inbound rule.
+    Value: !GetAtt HostSecurityGroup.GroupId

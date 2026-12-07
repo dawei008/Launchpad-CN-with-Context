@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "categories": [
+    {"id": "home", "title": {"en": "Overview", "zh-CN": "概览"}},
+    {"id": "build", "title": {"en": "Agent development", "zh-CN": "Agent 开发"}},
+    {"id": "run", "title": {"en": "Agent runtime", "zh-CN": "Agent 运行"}},
+    {"id": "eval", "title": {"en": "Agent evaluation", "zh-CN": "Agent 评估"}},
+    {"id": "learn", "title": {"en": "Learn", "zh-CN": "学习"}},
+    {"id": "admin", "title": {"en": "Configuration", "zh-CN": "配置"}}
+  ],
+  "sections": [
+    {"id": "home", "categoryId": "home", "title": {"en": "Workbench", "zh-CN": "工作台"}, "path": "/v2"},
+    {"id": "agents", "categoryId": "build", "title": {"en": "Agent Management", "zh-CN": "Agent"}, "path": "/v2/agents"},
+    {"id": "registry", "categoryId": "build", "title": {"en": "Registry", "zh-CN": "资产目录"}, "path": "/v2/registry"},
+    {"id": "knowledge-bases", "categoryId": "build", "title": {"en": "Knowledge Bases", "zh-CN": "知识库"}, "path": "/v2/knowledge-bases"},
+    {"id": "chat", "categoryId": "run", "title": {"en": "Chat", "zh-CN": "对话"}, "path": "/v2/chat"},
+    {"id": "observability", "categoryId": "run", "title": {"en": "Observability", "zh-CN": "运行监控"}, "path": "/v2/observability"},
+    {"id": "memory", "categoryId": "run", "title": {"en": "Memory", "zh-CN": "记忆"}, "path": "/v2/memory"},
+    {"id": "governance", "categoryId": "run", "title": {"en": "Gateways & tools", "zh-CN": "工具与网关"}, "path": "/v2/governance"},
+    {"id": "policy", "categoryId": "run", "title": {"en": "Policy", "zh-CN": "工具策略"}, "path": "/v2/policy"},
+    {"id": "eval-data", "categoryId": "eval", "title": {"en": "Evaluation data", "zh-CN": "评估数据"}, "path": "/v2/eval/data"},
+    {"id": "eval-tasks", "categoryId": "eval", "title": {"en": "Evaluation tasks", "zh-CN": "评估任务"}, "path": "/v2/eval/tasks"},
+    {"id": "eval-insights", "categoryId": "eval", "title": {"en": "Evaluation overview", "zh-CN": "评估总览"}, "path": "/v2/eval/insights"},
+    {"id": "eval-plan", "categoryId": "eval", "title": {"en": "Generate an evaluation plan", "zh-CN": "生成评估方案"}, "path": "/v2/eval/plan"},
+    {"id": "eval-online", "categoryId": "eval", "title": {"en": "Online evaluation", "zh-CN": "在线评估"}, "path": "/v2/eval/online"},
+    {"id": "eval-evaluators", "categoryId": "eval", "title": {"en": "Evaluators", "zh-CN": "评估器"}, "path": "/v2/eval/evaluators"},
+    {"id": "eval-experiments", "categoryId": "eval", "title": {"en": "Canary experiments", "zh-CN": "灰度发布"}, "path": "/v2/eval/experiments"},
+    {"id": "users", "categoryId": "admin", "title": {"en": "User Management", "zh-CN": "用户"}, "path": "/v2/users"},
+    {"id": "workspaces", "categoryId": "admin", "title": {"en": "Workspaces", "zh-CN": "环境"}, "path": "/v2/workspaces"},
+    {"id": "connections", "categoryId": "admin", "title": {"en": "Outbound credentials", "zh-CN": "外部凭证"}, "path": "/v2/connections"},
+    {"id": "announcements", "categoryId": "admin", "title": {"en": "Announcements", "zh-CN": "公告管理"}, "path": "/v2/announcements"},
+    {"id": "model-providers", "categoryId": "admin", "title": {"en": "Model Providers", "zh-CN": "模型"}, "path": "/v2/settings/model-providers"},
+    {"id": "api-access", "categoryId": "admin", "title": {"en": "API access", "zh-CN": "API 访问"}, "path": "/v2/api-access"},
+    {"id": "my-access", "categoryId": "admin", "title": {"en": "My access", "zh-CN": "我的权限"}, "path": "/v2/my-access"},
+    {"id": "videos", "categoryId": "learn", "title": {"en": "Video introductions", "zh-CN": "视频介绍"}, "path": "/v2/videos"},
+    {"id": "workshop", "categoryId": "learn", "title": {"en": "Workshop manuals", "zh-CN": "实验手册"}, "path": "/v2/videos?category=learn&section=workshop"},
+    {"id": "video-management", "categoryId": "admin", "title": {"en": "Video management", "zh-CN": "视频管理"}, "path": "/v2/video-management"}
+  ]
+}

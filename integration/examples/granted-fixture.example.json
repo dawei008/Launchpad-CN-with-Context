@@ -1,0 +1,35 @@
+{
+  "calls": {
+    "list_metrics": {
+      "arguments": {},
+      "contains": ["<数据集里一个指标的名字>"]
+    },
+    "query": {
+      "arguments": {"query": "<数据集上的一个问题，答案是确定的数值>"},
+      "contains": ["<这个数值>"]
+    },
+    "describe_schema": {
+      "arguments": {},
+      "contains": ["<本体里一个类的名字>"]
+    },
+    "rag_retrieval": {
+      "arguments": {"query": "<文档里查得到的一句话>"},
+      "contains": []
+    },
+    "translate_sparql": {
+      "arguments": {"query": "<一个可以翻成 SPARQL 的问题>"},
+      "contains": ["SELECT"]
+    },
+    "graph_traversal": {
+      "arguments": {"startUri": "http://coa.amazon.com/namespace/{namespace_id}/ontology/induced#<类名>"},
+      "contains": []
+    }
+  },
+  "extra_refusals": [
+    {
+      "tool": "query",
+      "arguments": {"query": "<一个问到命名空间里没有的数据的问题>"},
+      "contains": ["Access denied"]
+    }
+  ]
+}

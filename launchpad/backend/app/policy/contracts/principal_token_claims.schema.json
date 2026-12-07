@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "launchpad.policy.contracts/principal_token_claims/v4",
+  "title": "I1 principal token: claims",
+  "description": "Minted by the hub once per turn, verified by the interceptor with codec.verify_token. A system principal carries no role.",
+  "type": "object",
+  "properties": {
+    "iss": {"const": "launchpad-hub"},
+    "v": {"const": 1},
+    "ws": {"type": "string", "minLength": 1, "maxLength": 32},
+    "env": {"type": "string", "maxLength": 32},
+    "agt": {"type": "string", "minLength": 1, "maxLength": 32},
+    "aud": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1, "maxLength": 32},
+      "minItems": 1,
+      "maxItems": 32,
+      "uniqueItems": true
+    },
+    "sid": {"type": "string", "minLength": 1, "maxLength": 128},
+    "psid": {"type": "string", "pattern": "^[A-Za-z0-9-]{1,128}$"},
+    "tsv": {"type": "integer", "minimum": 0},
+    "generation": {"type": "integer", "minimum": 0},
+    "engine_versions": {
+      "type": "object",
+      "propertyNames": {"pattern": "^pe_[a-zA-Z0-9_]+$"},
+      "additionalProperties": {"type": "integer", "minimum": 0}
+    },
+    "jti": {"type": "string", "minLength": 8, "maxLength": 64},
+    "iat": {"type": "integer", "minimum": 0},
+    "exp": {"type": "integer", "minimum": 0},
+    "sst": {"type": "integer", "minimum": 0, "description": "A renewed token only: the iat of the token the turn started with. A turn longer than one token is handed a new one with every other claim unchanged; sst keeps the session-start the engine is told (history_lost) the turn's own."},
+    "ch": {"enum": ["chat", "console", "v1", "eval", "canary", "system"]},
+    "coa": {
+      "description": "Amendment 18, a user principal only. The person's COA access token, sealed for the gateway interceptor (v = base64url(nonce + AES-256-GCM), under the gateway seal key named k, bound to this token's jti / ws / agt and to sub), with the identity provider's subject of that person as the hub's ledger holds it (sub) and the display fields of coa/caller-ref (ref) — or the reason the hub had no token to seal (why). The interceptor writes coa/user-token and coa/caller-ref from this claim alone; what a runtime sends under those keys is discarded.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "sub": {"type": "string", "minLength": 1, "maxLength": 255},
+            "k": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,47}$"},
+            "v": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$"},
+            "ref": {
+              "type": "object",
+              "properties": {
+                "sessionId": {"type": "string", "minLength": 1, "maxLength": 128},
+                "turn": {"type": "string", "minLength": 1, "maxLength": 64},
+                "entry": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": ["sub", "k", "v"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"why": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}},
+          "required": ["why"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "p": {
+      "type": "object",
+      "properties": {
+        "kind": {"enum": ["user", "system"]},
+        "id": {"type": "string", "minLength": 1, "maxLength": 160},
+        "label": {"type": "string", "maxLength": 160},
+        "role": {"enum": ["admin", "member"]},
+        "user_id": {"type": "string", "maxLength": 64},
+        "attrs": {"type": "object"}
+      },
+      "required": ["kind", "id"],
+      "additionalProperties": false,
+      "if": {"properties": {"kind": {"const": "user"}}},
+      "then": {"required": ["role"]},
+      "else": {"not": {"required": ["role"]}}
+    }
+  },
+  "required": ["iss", "v", "ws", "env", "agt", "aud", "sid", "psid", "tsv", "jti", "iat", "exp", "ch", "p"],
+  "additionalProperties": false,
+  "dependentRequired": {"engine_versions": ["generation"]}
+}

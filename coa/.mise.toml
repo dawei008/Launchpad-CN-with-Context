@@ -1,0 +1,10 @@
+[tools]
+python = "3.12"
+# Smithy code generation needs JDK 17 or newer (scripts/check-java-version.sh).
+java = "17"
+node = "22.23.4"
+# pnpm comes from the aqua backend (prebuilt release binaries), NOT `npm:pnpm`.
+# The npm backend resolves dependencies in the repo's workspace context, so it
+# tries to fetch the unpublished `@coa/control-plane-client` workspace package
+# from the registry and fails with "package not found".
+pnpm = "10.34.5"

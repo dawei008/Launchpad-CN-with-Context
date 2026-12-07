@@ -1,0 +1,87 @@
+[
+  {
+    "method": "GET",
+    "path": "/api/namespaces/3f0c2f6e-7c1e-4a53-9d55-2f1f0a8f9b11/ontologies/http%3A%2F%2Fexample.org%2Fontologies%2Fsales%23Order/download",
+    "from": "ontology-engine.ts"
+  },
+  {
+    "method": "GET",
+    "path": "/api/namespaces/3f0c2f6e-7c1e-4a53-9d55-2f1f0a8f9b11/ontologies/http%3A%2F%2Fexample.org%2Fontologies%2Fsales%23Order/ingest-status/job-1",
+    "from": "ontology-engine.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/namespaces/3f0c2f6e-7c1e-4a53-9d55-2f1f0a8f9b11/ontologies/http%3A%2F%2Fexample.org%2Fontologies%2Fsales%23Order/ingest-from-s3",
+    "from": "ontology-engine.ts"
+  },
+  {
+    "method": "GET",
+    "path": "/api/namespaces/3f0c2f6e-7c1e-4a53-9d55-2f1f0a8f9b11/ontologies/https%3A%2F%2Fexample.org%2Fonto%3Bv%3D1%2Fa%2520b%3Fx%3D1%26y%3D2/download",
+    "from": "ontology-engine.ts"
+  },
+  {
+    "method": "GET",
+    "path": "/api/namespaces/3f0c2f6e-7c1e-4a53-9d55-2f1f0a8f9b11/ontologies/https%3A%2F%2Fexample.org%2Fonto%3Bv%3D1%2Fa%2520b%3Fx%3D1%26y%3D2/ingest-status/job-1",
+    "from": "ontology-engine.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/namespaces/3f0c2f6e-7c1e-4a53-9d55-2f1f0a8f9b11/ontologies/https%3A%2F%2Fexample.org%2Fonto%3Bv%3D1%2Fa%2520b%3Fx%3D1%26y%3D2/ingest-from-s3",
+    "from": "ontology-engine.ts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/namespaces/3f0c2f6e-7c1e-4a53-9d55-2f1f0a8f9b11/ontology/foundational/schema.org%2Fcore/load",
+    "from": "ontology-engine.ts"
+  },
+  {
+    "method": "GET",
+    "path": "/api/namespaces/3f0c2f6e-7c1e-4a53-9d55-2f1f0a8f9b11/proposals/proposal%2F1",
+    "from": "ontology-engine.ts"
+  },
+  {
+    "method": "GET",
+    "path": "/api/namespaces/3f0c2f6e-7c1e-4a53-9d55-2f1f0a8f9b11/ontologies/http%3A%2F%2Fexample.org%2Fontologies%2Fsales%23Order",
+    "from": "@coa/control-plane-client"
+  },
+  {
+    "method": "GET",
+    "path": "/api/namespaces/3f0c2f6e-7c1e-4a53-9d55-2f1f0a8f9b11/ontologies/http%3A%2F%2Fexample.org%2Fontologies%2Fsales%23Order/download",
+    "from": "@coa/control-plane-client"
+  },
+  {
+    "method": "GET",
+    "path": "/api/namespaces/3f0c2f6e-7c1e-4a53-9d55-2f1f0a8f9b11/ontologies/https%3A%2F%2Fexample.org%2Fonto%3Bv%3D1%2Fa%2520b%3Fx%3D1%26y%3D2/download",
+    "from": "@coa/control-plane-client"
+  },
+  {
+    "method": "GET",
+    "path": "/api/namespaces/3f0c2f6e-7c1e-4a53-9d55-2f1f0a8f9b11/ontologies/http%3A%2F%2Fexample.org%2Fontologies%2Fsales%23Order/ingest-status/job-1",
+    "from": "@coa/control-plane-client"
+  },
+  {
+    "method": "POST",
+    "path": "/api/namespaces/3f0c2f6e-7c1e-4a53-9d55-2f1f0a8f9b11/ontology/foundational/schema.org%2Fcore/load",
+    "from": "@coa/control-plane-client"
+  },
+  {
+    "method": "GET",
+    "path": "/api/namespaces/3f0c2f6e-7c1e-4a53-9d55-2f1f0a8f9b11/metrics/gross%20margin%2Fregion%20%28%25%29",
+    "from": "@coa/control-plane-client"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/namespaces/3f0c2f6e-7c1e-4a53-9d55-2f1f0a8f9b11/metrics/gross%20margin%2Fregion%20%28%25%29",
+    "from": "@coa/control-plane-client"
+  },
+  {
+    "method": "GET",
+    "path": "/api/namespaces/3f0c2f6e-7c1e-4a53-9d55-2f1f0a8f9b11/sources/src-1/tables/sales.orders%2F2024",
+    "from": "@coa/control-plane-client"
+  },
+  {
+    "method": "GET",
+    "path": "/api/principals/user%3Aalice%40example.com/grants",
+    "from": "@coa/control-plane-client"
+  }
+]

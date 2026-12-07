@@ -1,0 +1,424 @@
+"""The request boundary: which workspace a call lands in, and who may say so.
+
+Everything here is about the *refusals*, because they are the security
+properties: a member reaches only granted workspaces, another workspace's
+resource ids read as missing, and a workspace whose bootstrap has not finished
+serves reads only.
+"""
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+import app.routers.agents as agents_router
+import app.routers.public_api as public_api
+from app.core.config import get_settings
+from app.core.db import DEFAULT_WORKSPACE_ID, SessionLocal
+from app.main import create_app
+from app.models.ledger import (
+    Agent,
+    ChatMessage,
+    ChatSession,
+    Job,
+    Workspace,
+)
+from app.routers.workspaces import WORKSPACE_HEADER
+from app.services import users as users_service
+from tests import accounts
+
+ADMIN_CREDS = {"username": "operator", "password": "s3cret-pass"}
+MEMBER_CREDS = {
+    "username": "ws-member",
+    "email": "ws-member@acme-corp.com",
+    "password": "sufficient-pass",
+}
+OTHER = "acct-usw1"
+#: a workspace-scoped write that needs nothing but a ready environment
+SPEC = {"name": "gate-probe", "method": "zip_runtime", "system_prompt": "Answer concisely."}
+
+
+@pytest.fixture
+def gated_app(monkeypatch):
+    monkeypatch.setenv("LAUNCHPAD_AUTH_USERNAME", ADMIN_CREDS["username"])
+    monkeypatch.setenv("LAUNCHPAD_AUTH_PASSWORD", ADMIN_CREDS["password"])
+    get_settings.cache_clear()
+    yield create_app()
+    get_settings.cache_clear()
+
+
+@pytest.fixture
+def admin(gated_app):
+    with TestClient(gated_app, client=("127.0.0.1", 4321)) as client:
+        assert client.post("/api/auth/login", json=ADMIN_CREDS).status_code == 200
+        yield client
+
+
+def _member_client(app, workspaces: list[str]) -> TestClient:
+    """A live member session granted exactly `workspaces` (what an approval does)."""
+    client = TestClient(app, client=("127.0.0.1", 4321))
+    accounts.first_sign_in(MEMBER_CREDS["username"], MEMBER_CREDS["email"])
+    db = SessionLocal()
+    try:
+        user = users_service.find_by_username(db, MEMBER_CREDS["username"])
+        assert user is not None
+        user.status = users_service.STATUS_ACTIVE
+        user.expires_at = datetime.now(UTC) + timedelta(days=7)
+        users_service.set_workspace_grants(db, user, workspaces)
+        db.commit()
+    finally:
+        db.close()
+    accounts.sign_in(client, MEMBER_CREDS["username"], MEMBER_CREDS["email"])
+    return client
+
+
+def _workspace(workspace_id: str = OTHER, region: str = "us-west-1", **columns) -> str:
+    db = SessionLocal()
+    try:
+        db.add(
+            Workspace(
+                id=workspace_id,
+                name=workspace_id,
+                account_id="444455556666",
+                region=region,
+                bootstrap_status=columns.pop("bootstrap_status", "ready"),
+                resources=columns.pop(
+                    "resources", {"gateway_id": "gw-2", "artifacts_bucket": "launchpad-other-art"},
+                ),
+                **columns,
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+    return workspace_id
+
+
+def _agent(workspace_id: str, name: str = "boundary-agent") -> str:
+    db = SessionLocal()
+    try:
+        agent = Agent(
+            workspace_id=workspace_id,
+            name=name,
+            method="zip_runtime",
+            status="active",
+            arn="arn:aws:bedrock-agentcore:us-west-2:1:runtime/x",
+            spec={"name": name},
+        )
+        db.add(agent)
+        db.commit()
+        return agent.id
+    finally:
+        db.close()
+
+
+class TestHeaderResolution:
+    def test_an_admin_without_a_header_lands_on_default(self, admin):
+        agent_id = _agent(DEFAULT_WORKSPACE_ID)
+        listed = admin.get("/api/agents").json()["agents"]
+        assert [row["id"] for row in listed] == [agent_id]
+
+    def test_an_admin_reaches_any_workspace_without_a_grant(self, admin):
+        _workspace()
+        foreign = _agent(OTHER, name="foreign-agent")
+        listed = admin.get("/api/agents", headers={WORKSPACE_HEADER: OTHER}).json()
+        assert [row["id"] for row in listed["agents"]] == [foreign]
+
+    def test_an_unknown_workspace_is_404(self, admin):
+        response = admin.get("/api/agents", headers={WORKSPACE_HEADER: "nope"})
+        assert response.status_code == 404
+        assert response.json()["code"] == "workspace.not_found"
+
+    def test_a_member_with_one_grant_needs_no_header(self, gated_app):
+        _workspace()
+        foreign = _agent(OTHER, name="member-agent")
+        _agent(DEFAULT_WORKSPACE_ID, name="hub-agent")
+        member = _member_client(gated_app, [OTHER])
+
+        listed = member.get("/api/agents").json()["agents"]
+
+        assert [row["id"] for row in listed] == [foreign]
+
+    def test_a_member_with_several_grants_must_name_one(self, gated_app):
+        _workspace()
+        member = _member_client(gated_app, [DEFAULT_WORKSPACE_ID, OTHER])
+
+        response = member.get("/api/agents")
+
+        assert response.status_code == 400
+        assert response.json()["code"] == "workspace.header_required"
+        assert response.json()["detail"]["available"] == [OTHER, DEFAULT_WORKSPACE_ID]
+        assert member.get("/api/agents", headers={WORKSPACE_HEADER: OTHER}).status_code == 200
+
+    def test_a_member_without_a_grant_reaches_nothing(self, gated_app):
+        member = _member_client(gated_app, [])
+
+        blind = member.get("/api/agents")
+        named = member.get("/api/agents", headers={WORKSPACE_HEADER: DEFAULT_WORKSPACE_ID})
+
+        assert blind.status_code == 403 and blind.json()["code"] == "workspace.forbidden"
+        assert named.status_code == 403 and named.json()["code"] == "workspace.forbidden"
+        # ...and the switcher has nothing to offer
+        assert member.get("/api/workspaces").json() == {
+            "workspaces": [],
+            "all_workspaces": False,
+        }
+
+    def test_a_member_is_not_told_which_role_reaches_a_workspace(self, gated_app):
+        """The switcher needs to know a workspace is cross-account (it is a
+        different account's data), not what the hub assumes to get there — that is
+        the admin's registration detail."""
+        _workspace(
+            role_arn="arn:aws:iam::444455556666:role/LaunchpadWorkspaceRole",
+            external_id="launchpad-other",
+        )
+        member = _member_client(gated_app, [OTHER])
+
+        listed = member.get("/api/workspaces").json()["workspaces"]
+
+        assert [row["id"] for row in listed] == [OTHER]
+        assert listed[0]["cross_account"] is True
+        assert "role_arn" not in listed[0] and "external_id" not in listed[0]
+
+    def test_a_member_is_refused_a_workspace_it_was_not_granted(self, gated_app):
+        _workspace()
+        member = _member_client(gated_app, [DEFAULT_WORKSPACE_ID])
+
+        response = member.get("/api/agents", headers={WORKSPACE_HEADER: OTHER})
+
+        assert response.status_code == 403
+        assert response.json()["code"] == "workspace.forbidden"
+        assert response.json()["detail"]["workspace_id"] == OTHER
+
+    def test_the_open_console_resolves_the_default_workspace(self, client):
+        """No password configured: the local operator is the built-in admin, so a
+        console with no login keeps working without ever sending the header."""
+        assert client.get("/api/agents").status_code == 200
+        assert client.get("/api/auth/api-credentials").status_code == 200
+
+
+class TestForeignIdsAreInvisible:
+    """A resource id from another workspace must read exactly like a missing one."""
+
+    def test_agents_jobs_and_chats_are_404(self, admin):
+        _workspace()
+        foreign_agent = _agent(OTHER, name="hidden")
+        db = SessionLocal()
+        try:
+            job = Job(workspace_id=OTHER, type="deploy_agent", payload={})
+            db.add_all(
+                [
+                    job,
+                    ChatSession(
+                        workspace_id=OTHER,
+                        agent_id=foreign_agent,
+                        session_id="f" * 40,
+                        actor_id="river",
+                    ),
+                    ChatMessage(
+                        workspace_id=OTHER,
+                        agent_id=foreign_agent,
+                        session_id="f" * 40,
+                        role="user",
+                        text="secret",
+                    ),
+                ]
+            )
+            db.commit()
+            job_id = job.id
+        finally:
+            db.close()
+
+        # every probe runs as an admin on `default`: authorization passes, the
+        # workspace predicate is what refuses
+        assert admin.get(f"/api/agents/{foreign_agent}").status_code == 404
+        assert admin.get(f"/api/jobs/{job_id}").status_code == 404
+        assert admin.delete(f"/api/agents/{foreign_agent}").status_code == 404
+        assert (
+            admin.get(f"/api/chat/{foreign_agent}/history?session_id={'f' * 40}").status_code
+            == 404
+        )
+        assert admin.get(f"/api/chat/{foreign_agent}/sessions").status_code == 404
+
+    def test_a_name_is_free_again_in_another_workspace(self, admin, monkeypatch):
+        """Agent names are unique per workspace: each environment owns its own
+        AgentCore resource namespace."""
+        monkeypatch.setattr(agents_router, "start_deploy_async", lambda job_id: None)
+        _workspace()
+        _agent(DEFAULT_WORKSPACE_ID, name="shared-name")
+        spec = {
+            "name": "shared-name",
+            "method": "zip_runtime",
+            "system_prompt": "Answer concisely.",
+        }
+
+        taken = admin.post("/api/agents", json=spec)
+        free = admin.post("/api/agents", headers={WORKSPACE_HEADER: OTHER}, json=spec)
+
+        assert taken.status_code == 409 and taken.json()["code"] == "agent.name_exists"
+        assert free.status_code == 202, free.text
+        assert free.json()["agent"]["name"] == "shared-name"
+
+
+class TestPublicApiScope:
+    """`/v1` carries no `X-Workspace` header: the access credential names the environment.
+
+    The hash lookup therefore has to stay global — it is the only way to learn
+    which workspace the caller is in — while everything it authorizes is scoped
+    to `api_credentials.workspace_id`.
+    """
+
+    @staticmethod
+    def _mint(_admin, workspace_id: str) -> str:
+        """A credential of one member granted both environments, confirmed in `workspace_id`
+        (the caller has registered the other environment already)."""
+        return accounts.api_credential(
+            "v1-two-envs", workspaces=(DEFAULT_WORKSPACE_ID, OTHER), workspace_id=workspace_id
+        )
+
+    def test_a_key_lists_only_its_own_workspaces_agents(self, admin):
+        _workspace()
+        hub_agent = _agent(DEFAULT_WORKSPACE_ID, name="hub-v1")
+        foreign_agent = _agent(OTHER, name="foreign-v1")
+        hub_key = self._mint(admin, DEFAULT_WORKSPACE_ID)
+        foreign_key = self._mint(admin, OTHER)
+
+        hub = admin.get("/v1/agents", headers=accounts.bearer(hub_key))
+        foreign = admin.get("/v1/agents", headers=accounts.bearer(foreign_key))
+
+        # both keys authenticate — the hash lookup is global by design
+        assert (hub.status_code, foreign.status_code) == (200, 200)
+        assert [row["id"] for row in hub.json()["agents"]] == [hub_agent]
+        assert [row["id"] for row in foreign.json()["agents"]] == [foreign_agent]
+
+    def test_a_key_cannot_invoke_another_workspaces_agent(self, admin, monkeypatch):
+        _workspace()
+        foreign_agent = _agent(OTHER, name="foreign-invoke")
+        hub_key = self._mint(admin, DEFAULT_WORKSPACE_ID)
+        foreign_key = self._mint(admin, OTHER)
+        monkeypatch.setattr(
+            public_api,
+            "invoke_agent_text",
+            lambda *a, **k: {"text": "hi", "session_id": "s-1"},
+        )
+        body = {"prompt": "hello"}
+
+        refused = admin.post(
+            f"/v1/agents/{foreign_agent}/invoke", headers=accounts.bearer(hub_key), json=body
+        )
+        allowed = admin.post(
+            f"/v1/agents/{foreign_agent}/invoke", headers=accounts.bearer(foreign_key), json=body
+        )
+
+        # identical to a missing agent: the key's scope must not be probeable
+        assert refused.status_code == 404 and refused.json()["code"] == "agent.not_found"
+        assert allowed.status_code == 200, allowed.text
+        assert allowed.json()["text"] == "hi"
+
+    def test_the_stream_route_is_scoped_too(self, admin):
+        _workspace()
+        foreign_agent = _agent(OTHER, name="foreign-stream")
+        hub_key = self._mint(admin, DEFAULT_WORKSPACE_ID)
+
+        refused = admin.post(
+            f"/v1/agents/{foreign_agent}/invoke-stream",
+            headers=accounts.bearer(hub_key),
+            json={"prompt": "hello"},
+        )
+
+        assert refused.status_code == 404 and refused.json()["code"] == "agent.not_found"
+
+    def test_a_revoked_credential_is_401(self, admin):
+        """The credential is checked before the workspace is."""
+        _workspace()
+        raw = self._mint(admin, DEFAULT_WORKSPACE_ID)
+        listed = admin.get("/api/auth/api-credentials", params={"everyone": "true"})
+        credential_id = listed.json()["credentials"][0]["id"]
+        assert admin.delete(f"/api/auth/api-credentials/{credential_id}").status_code == 200
+
+        response = admin.get("/v1/agents", headers=accounts.bearer(raw))
+
+        assert response.status_code == 401
+        assert response.json()["code"] == "auth.invalid_token"
+
+    def test_a_key_whose_workspace_is_gone_is_401(self, admin):
+        """A dangling key authenticates nothing: it names no agents, and resolving
+        an invoke target from a missing workspace row would fail mid-request."""
+        _workspace()
+        _agent(OTHER, name="orphan-owner")
+        raw = self._mint(admin, OTHER)
+        db = SessionLocal()
+        try:
+            # the DELETE route refuses this, so the row is dropped directly —
+            # what matters is that /v1 survives a workspace that went missing
+            db.delete(db.get(Workspace, OTHER))
+            db.commit()
+        finally:
+            db.close()
+
+        response = admin.get("/v1/agents", headers=accounts.bearer(raw))
+
+        assert response.status_code == 401
+        assert response.json()["code"] == "auth.invalid_token"
+
+
+class TestReadinessGate:
+    def test_a_registered_workspace_serves_reads_only(self, admin):
+        _workspace(bootstrap_status="registered", resources={})
+        headers = {WORKSPACE_HEADER: OTHER}
+
+        assert admin.get("/api/agents", headers=headers).status_code == 200
+        blocked = admin.post("/api/agents", headers=headers, json=SPEC)
+        assert blocked.status_code == 409
+        assert blocked.json()["code"] == "workspace.not_ready"
+        assert blocked.json()["detail"]["bootstrap_status"] == "registered"
+
+    def test_a_bootstrapping_workspace_is_also_read_only(self, admin):
+        _workspace(bootstrap_status="bootstrapping")
+        response = admin.post("/api/agents", headers={WORKSPACE_HEADER: OTHER}, json=SPEC)
+        assert response.status_code == 409
+
+    def test_the_default_workspace_is_never_gated(self, admin, monkeypatch):
+        """It mirrors settings, so it reads "registered" wherever `make bootstrap`
+        has not run — and the AWS-free local flows must keep working there."""
+        db = SessionLocal()
+        try:
+            db.get(Workspace, DEFAULT_WORKSPACE_ID).bootstrap_status = "registered"
+            db.commit()
+        finally:
+            db.close()
+
+        monkeypatch.setattr(agents_router, "start_deploy_async", lambda job_id: None)
+        assert admin.post("/api/agents", json=SPEC).status_code == 202
+
+
+class TestStamping:
+    def test_new_rows_carry_the_calling_workspace(self, admin, monkeypatch):
+        monkeypatch.setattr(agents_router, "start_deploy_async", lambda job_id: None)
+        _workspace()
+        created = admin.post("/api/agents", headers={WORKSPACE_HEADER: OTHER}, json=SPEC)
+        assert created.status_code == 202, created.text
+        db = SessionLocal()
+        try:
+            assert db.get(Agent, created.json()["agent"]["id"]).workspace_id == OTHER
+        finally:
+            db.close()
+        # ...and it is invisible from the other workspace
+        assert admin.get("/api/agents").json()["agents"] == []
+        assert [a["name"] for a in
+                admin.get("/api/agents", headers={WORKSPACE_HEADER: OTHER}).json()["agents"]
+                ] == [SPEC["name"]]
+
+    def test_a_deploy_job_inherits_the_agents_workspace(self):
+        """The pipeline row must name the environment of the agent it deploys, not
+        whatever a later request happens to target."""
+        from app.deployer.pipeline import create_deployment
+
+        _workspace()
+        db = SessionLocal()
+        try:
+            agent = db.get(Agent, _agent(OTHER, name="job-owner"))
+            deployment, job = create_deployment(db, agent)
+            assert (deployment.workspace_id, job.workspace_id) == (OTHER, OTHER)
+        finally:
+            db.close()

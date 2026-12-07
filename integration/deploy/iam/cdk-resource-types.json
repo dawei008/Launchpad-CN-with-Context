@@ -1,0 +1,327 @@
+{
+ "AWS::ApiGateway::Deployment": [
+  "coa3-v3-api"
+ ],
+ "AWS::ApiGateway::GatewayResponse": [
+  "coa3-v3-api"
+ ],
+ "AWS::ApiGateway::RestApi": [
+  "coa3-v3-api"
+ ],
+ "AWS::ApiGateway::Stage": [
+  "coa3-v3-api"
+ ],
+ "AWS::Athena::WorkGroup": [
+  "coa3-v3-sources"
+ ],
+ "AWS::BedrockAgentCore::Runtime": [
+  "coa3-v3-mcp",
+  "coa3-v3-serve"
+ ],
+ "AWS::CloudFormation::CustomResource": [
+  "coa3-v3-sources"
+ ],
+ "AWS::CloudWatch::Alarm": [
+  "coa3-v3-api",
+  "coa3-v3-metric-service",
+  "coa3-v3-ontology",
+  "coa3-v3-serve",
+  "coa3-v3-sources",
+  "coa3-v3-storage",
+  "coa3-v3-vkg"
+ ],
+ "AWS::CloudWatch::Dashboard": [
+  "coa3-v3-api",
+  "coa3-v3-metric-service",
+  "coa3-v3-ontology",
+  "coa3-v3-serve",
+  "coa3-v3-sources",
+  "coa3-v3-vkg"
+ ],
+ "AWS::CodeBuild::Project": [
+  "launchpad-base-v3"
+ ],
+ "AWS::DynamoDB::Table": [
+  "coa3-v3-authnz",
+  "coa3-v3-metric-service",
+  "coa3-v3-namespace",
+  "coa3-v3-ontology",
+  "coa3-v3-serve",
+  "coa3-v3-sources"
+ ],
+ "AWS::EC2::EIP": [
+  "coa3-v3-network"
+ ],
+ "AWS::EC2::InternetGateway": [
+  "coa3-v3-network"
+ ],
+ "AWS::EC2::NatGateway": [
+  "coa3-v3-network"
+ ],
+ "AWS::EC2::Route": [
+  "coa3-v3-network"
+ ],
+ "AWS::EC2::RouteTable": [
+  "coa3-v3-network"
+ ],
+ "AWS::EC2::SecurityGroup": [
+  "coa3-v3-identity",
+  "coa3-v3-mcp",
+  "coa3-v3-network",
+  "coa3-v3-serve"
+ ],
+ "AWS::EC2::SecurityGroupEgress": [
+  "coa3-v3-identity",
+  "coa3-v3-network"
+ ],
+ "AWS::EC2::SecurityGroupIngress": [
+  "coa3-v3-identity",
+  "coa3-v3-network",
+  "coa3-v3-serve"
+ ],
+ "AWS::EC2::Subnet": [
+  "coa3-v3-network"
+ ],
+ "AWS::EC2::SubnetRouteTableAssociation": [
+  "coa3-v3-network"
+ ],
+ "AWS::EC2::VPC": [
+  "coa3-v3-network"
+ ],
+ "AWS::EC2::VPCEndpoint": [
+  "coa3-v3-network"
+ ],
+ "AWS::EC2::VPCGatewayAttachment": [
+  "coa3-v3-network"
+ ],
+ "AWS::ECR::Repository": [
+  "launchpad-base-v3"
+ ],
+ "AWS::ECS::Cluster": [
+  "coa3-v3-identity",
+  "coa3-v3-ontology",
+  "coa3-v3-sources",
+  "coa3-v3-vkg"
+ ],
+ "AWS::ECS::Service": [
+  "coa3-v3-identity",
+  "coa3-v3-ontology"
+ ],
+ "AWS::ECS::TaskDefinition": [
+  "coa3-v3-identity",
+  "coa3-v3-ontology",
+  "coa3-v3-sources",
+  "coa3-v3-vkg"
+ ],
+ "AWS::ElasticLoadBalancingV2::Listener": [
+  "coa3-v3-identity"
+ ],
+ "AWS::ElasticLoadBalancingV2::LoadBalancer": [
+  "coa3-v3-identity"
+ ],
+ "AWS::ElasticLoadBalancingV2::TargetGroup": [
+  "coa3-v3-identity"
+ ],
+ "AWS::Events::Rule": [
+  "coa3-v3-identity",
+  "coa3-v3-ontology",
+  "coa3-v3-sources",
+  "coa3-v3-vkg"
+ ],
+ "AWS::IAM::ManagedPolicy": [
+  "coa3-v3-serve"
+ ],
+ "AWS::IAM::Policy": [
+  "coa3-v3-api",
+  "coa3-v3-authnz",
+  "coa3-v3-data-layer",
+  "coa3-v3-identity",
+  "coa3-v3-mcp",
+  "coa3-v3-metric-service",
+  "coa3-v3-namespace",
+  "coa3-v3-ontology",
+  "coa3-v3-serve",
+  "coa3-v3-sources",
+  "coa3-v3-storage",
+  "coa3-v3-vkg",
+  "coa3-v3-web",
+  "launchpad-base-v3",
+  "launchpad-memory-domain-v3",
+  "launchpad-memory-v3"
+ ],
+ "AWS::IAM::Role": [
+  "coa3-v3-api",
+  "coa3-v3-authnz",
+  "coa3-v3-data-layer",
+  "coa3-v3-eni-warm",
+  "coa3-v3-identity",
+  "coa3-v3-mcp",
+  "coa3-v3-metric-service",
+  "coa3-v3-namespace",
+  "coa3-v3-ontology",
+  "coa3-v3-serve",
+  "coa3-v3-sources",
+  "coa3-v3-vkg",
+  "coa3-v3-web",
+  "launchpad-base-v3",
+  "launchpad-memory-domain-v3",
+  "launchpad-memory-v3"
+ ],
+ "AWS::Lambda::EventSourceMapping": [
+  "coa3-v3-api",
+  "coa3-v3-metric-service",
+  "coa3-v3-sources",
+  "launchpad-memory-v3"
+ ],
+ "AWS::Lambda::Function": [
+  "coa3-v3-api",
+  "coa3-v3-authnz",
+  "coa3-v3-data-layer",
+  "coa3-v3-eni-warm",
+  "coa3-v3-identity",
+  "coa3-v3-metric-service",
+  "coa3-v3-namespace",
+  "coa3-v3-ontology",
+  "coa3-v3-serve",
+  "coa3-v3-sources",
+  "coa3-v3-vkg",
+  "coa3-v3-web",
+  "launchpad-base-v3",
+  "launchpad-memory-domain-v3",
+  "launchpad-memory-v3"
+ ],
+ "AWS::Lambda::LayerVersion": [
+  "coa3-v3-web"
+ ],
+ "AWS::Lambda::Permission": [
+  "coa3-v3-api",
+  "coa3-v3-identity",
+  "coa3-v3-sources",
+  "coa3-v3-vkg"
+ ],
+ "AWS::Logs::LogGroup": [
+  "coa3-v3-api",
+  "coa3-v3-identity",
+  "coa3-v3-ontology",
+  "coa3-v3-sources",
+  "coa3-v3-vkg",
+  "launchpad-memory-v3"
+ ],
+ "AWS::Logs::MetricFilter": [
+  "coa3-v3-identity",
+  "coa3-v3-ontology"
+ ],
+ "AWS::Neptune::DBCluster": [
+  "coa3-v3-storage"
+ ],
+ "AWS::Neptune::DBInstance": [
+  "coa3-v3-storage"
+ ],
+ "AWS::Neptune::DBSubnetGroup": [
+  "coa3-v3-storage"
+ ],
+ "AWS::OpenSearchService::Domain": [
+  "coa3-v3-storage",
+  "launchpad-memory-domain-v3"
+ ],
+ "AWS::RDS::DBInstance": [
+  "coa3-v3-identity"
+ ],
+ "AWS::RDS::DBSubnetGroup": [
+  "coa3-v3-identity"
+ ],
+ "AWS::S3::Bucket": [
+  "coa3-v3-identity",
+  "coa3-v3-metric-service",
+  "coa3-v3-sources",
+  "coa3-v3-storage",
+  "launchpad-base-v3"
+ ],
+ "AWS::S3::BucketPolicy": [
+  "coa3-v3-identity",
+  "coa3-v3-metric-service",
+  "coa3-v3-sources",
+  "coa3-v3-storage",
+  "launchpad-base-v3"
+ ],
+ "AWS::SQS::Queue": [
+  "coa3-v3-api",
+  "coa3-v3-metric-service",
+  "coa3-v3-sources",
+  "launchpad-memory-v3"
+ ],
+ "AWS::SQS::QueuePolicy": [
+  "coa3-v3-api",
+  "coa3-v3-metric-service",
+  "coa3-v3-sources"
+ ],
+ "AWS::SSM::Parameter": [
+  "coa3-v3-api",
+  "coa3-v3-auth",
+  "coa3-v3-authnz",
+  "coa3-v3-data-layer",
+  "coa3-v3-identity",
+  "coa3-v3-mcp",
+  "coa3-v3-metric-service",
+  "coa3-v3-namespace",
+  "coa3-v3-network",
+  "coa3-v3-ontology",
+  "coa3-v3-serve",
+  "coa3-v3-sources",
+  "coa3-v3-storage",
+  "coa3-v3-vkg",
+  "launchpad-memory-domain-v3"
+ ],
+ "AWS::Scheduler::ScheduleGroup": [
+  "coa3-v3-sources"
+ ],
+ "AWS::SecretsManager::Secret": [
+  "coa3-v3-identity"
+ ],
+ "AWS::SecretsManager::SecretTargetAttachment": [
+  "coa3-v3-identity"
+ ],
+ "AWS::ServiceDiscovery::PrivateDnsNamespace": [
+  "coa3-v3-network"
+ ],
+ "AWS::ServiceDiscovery::Service": [
+  "coa3-v3-identity",
+  "coa3-v3-ontology"
+ ],
+ "AWS::StepFunctions::StateMachine": [
+  "coa3-v3-namespace",
+  "coa3-v3-sources"
+ ],
+ "AWS::WAFv2::WebACL": [
+  "coa3-v3-api"
+ ],
+ "AWS::WAFv2::WebACLAssociation": [
+  "coa3-v3-api"
+ ],
+ "Custom::AWS": [
+  "coa3-v3-authnz",
+  "coa3-v3-vkg"
+ ],
+ "Custom::CDKBucketDeployment": [
+  "coa3-v3-web"
+ ],
+ "Custom::CloudwatchLogResourcePolicy": [
+  "coa3-v3-ontology"
+ ],
+ "Custom::CoaEntryCertificates": [
+  "coa3-v3-identity"
+ ],
+ "Custom::CoaIdpInitialization": [
+  "coa3-v3-identity"
+ ],
+ "Custom::LogRetention": [
+  "coa3-v3-api",
+  "coa3-v3-vkg"
+ ],
+ "Custom::OpenSearchAccessPolicy": [
+  "launchpad-memory-domain-v3"
+ ],
+ "Custom::S3AutoDeleteObjects": [
+  "launchpad-base-v3"
+ ]
+}

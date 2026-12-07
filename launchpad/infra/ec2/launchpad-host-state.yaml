@@ -1,0 +1,291 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  What a Launchpad CN host must not lose, and nothing else: the data volume the
+  host keeps its ledger on. This stack is created before the host stack
+  (infra/ec2/launchpad-cn-ec2.yaml) and is never deleted with it: the host stack
+  takes the volume as an input and creates none of its own, so a host can be
+  deleted and created again on the same data. The ledger has no backup: a lost
+  volume or a broken ledger is answered by deploying the environment again from
+  code (docs/cn/interfaces/deploy.md, section 12). It also holds the permissions
+  boundary of the roles the host makes: those roles outlive a host too. Name the
+  stack launchpad-cn-host-state-<EnvName>; scripts/deploy_cn.py creates it, turns
+  on its termination protection and reads that back.
+
+Parameters:
+  EnvName:
+    Type: String
+    # NO Default, same literal as the host template's EnvName.
+    AllowedPattern: "^[a-z][a-z0-9]{0,2}$"
+    ConstraintDescription: 1-3 lowercase letters/digits, the first a letter
+    Description: >
+      The environment's name - required, there is no default. It is written on
+      the volume as a tag (launchpad:env): scripts/deploy_cn.py refuses to attach
+      a volume tagged for another environment.
+  AvailabilityZone:
+    Type: AWS::EC2::AvailabilityZone::Name
+    # NO Default: a volume attaches only within its own zone, and where the host is
+    # placed is decided outside this stack.
+    Description: >
+      The availability zone the data volume is created in: the zone of the
+      subnet the host is placed in (the host template's PublicSubnetId).
+      scripts/deploy_cn.py reads that subnet's zone and passes it. It is fixed
+      for the life of the volume: a volume cannot move to another zone, so a
+      stack that exists is only ever given the zone its volume is already in
+      (scripts/host_stack_update.py reads it from the stack and refuses any
+      change of the volume).
+  DataVolumeSize:
+    Type: Number
+    Default: 30
+    MinValue: 20
+    MaxValue: 500
+    Description: >
+      Size of the data volume in GiB. It holds the host's data/ directory (the
+      SQLite ledger, the session secret, agent build directories and the uv / npm
+      caches) and the self-hosted media directory. A volume can be grown later
+      (EC2 ModifyVolume, then resize2fs on the host); it cannot be shrunk.
+
+Rules:
+  EnvNameIsNamedAndNotFrozen:
+    # The same refusals as the host template and scripts/env_guard.py.
+    Assertions:
+      - Assert: !Not [!Equals [!Ref EnvName, ""]]
+        AssertDescription: >
+          EnvName is required: an empty name is the frozen default environment.
+      - Assert: !Not [!Equals [!Ref EnvName, "kb"]]
+        AssertDescription: EnvName "kb" is reserved.
+
+Resources:
+  # The volume is kept when the stack is deleted or the resource is replaced.
+  # RetainExceptOnCreate: a failed FIRST creation removes what it made (nothing
+  # holds data yet) instead of leaving an orphan volume behind.
+
+  DataVolume:
+    # In the availability zone of the host's subnet (the AvailabilityZone
+    # parameter): a volume attaches only within its own zone. Encrypted with the
+    # account's EBS key. Attached by the host
+    # stack (Instance.Volumes), formatted and mounted by infra/ec2/data-volume.sh.
+    Type: AWS::EC2::Volume
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      AvailabilityZone: !Ref AvailabilityZone
+      Encrypted: true
+      Size: !Ref DataVolumeSize
+      VolumeType: gp3
+      Tags:
+        - Key: Name
+          Value: !Sub "launchpad-cn-host-data-${EnvName}"
+        - Key: launchpad:env
+          Value: !Ref EnvName
+        - Key: launchpad:state
+          Value: host-data
+
+  RoleBoundary:
+    # The ceiling of every role the host makes or writes (an Agent's execution role, a
+    # workspace's execution / gateway / build roles, the policy interceptor's and the code
+    # evaluators' Lambda roles). The host's own role (launchpad-cn-ec2.yaml) may create a
+    # role, or put a policy on one, ONLY while this policy is the role's permissions
+    # boundary, and it may not change, replace or remove the boundary. So whatever the
+    # host writes into such a role, the role can do no more than what is listed here:
+    # what the code under those roles calls today, and nothing that makes or changes an
+    # identity (no iam:*, no sts:AssumeRole), a stack, a function or a build.
+    #
+    # Here and not in the host stack: an Agent's role lives longer than a host. A policy
+    # that is some role's boundary cannot be deleted, so a host stack that owned it could
+    # neither be deleted nor be created again under the same name (host_rebuild).
+    #
+    # backend/tests/consistency/test_role_boundary.py builds every policy the back end can
+    # write into these roles and fails when a statement is outside this document: a grant
+    # the boundary does not cover is silently without effect, so add it HERE first.
+    Type: AWS::IAM::ManagedPolicy
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      ManagedPolicyName: !Sub "launchpad-role-boundary-${EnvName}"
+      Description: !Sub "Upper limit of the roles the Launchpad host makes (${EnvName})"
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AgentCoreDataPlane
+            # Memory events and records, workload tokens, the credential fetches, the
+            # built-in tools, invoking a gateway or another runtime. No control-plane
+            # action: a role under this boundary cannot create or change a runtime, a
+            # gateway, a credential provider or a policy.
+            Effect: Allow
+            Action:
+              - bedrock-agentcore:CreateEvent
+              - bedrock-agentcore:GetEvent
+              - bedrock-agentcore:ListEvents
+              - bedrock-agentcore:ListSessions
+              - bedrock-agentcore:ListActors
+              - bedrock-agentcore:RetrieveMemoryRecords
+              - bedrock-agentcore:GetMemoryRecord
+              - bedrock-agentcore:ListMemoryRecords
+              - bedrock-agentcore:GetWorkloadAccessToken
+              - bedrock-agentcore:GetWorkloadAccessTokenForJWT
+              - bedrock-agentcore:GetWorkloadAccessTokenForUserId
+              - bedrock-agentcore:GetResourceApiKey
+              - bedrock-agentcore:GetResourceOauth2Token
+              - bedrock-agentcore:InvokeCodeInterpreter
+              - bedrock-agentcore:StartCodeInterpreterSession
+              - bedrock-agentcore:StopCodeInterpreterSession
+              - bedrock-agentcore:GetCodeInterpreterSession
+              - bedrock-agentcore:ConnectBrowserAutomationStream
+              - bedrock-agentcore:ConnectBrowserLiveViewStream
+              - bedrock-agentcore:StartBrowserSession
+              - bedrock-agentcore:StopBrowserSession
+              - bedrock-agentcore:GetBrowserSession
+              - bedrock-agentcore:GetGateway
+              - bedrock-agentcore:GetGatewayTarget
+              - bedrock-agentcore:ListGatewayTargets
+              - bedrock-agentcore:InvokeGateway
+              - bedrock-agentcore:InvokeAgentRuntime
+              - bedrock-agentcore:InvokeAgentRuntimeForUser
+              - bedrock-agentcore:StopRuntimeSession
+            Resource: "*"
+          - Sid: IdentityVaultSecrets
+            # The secrets AgentCore Identity keeps for THIS environment's credential
+            # providers, by the three names the back end gives them
+            # (backend/app/services/identity_scope.py): its model credentials
+            # (launchpad-*-<env>) and its Connections (lpconn-<env>-*, an API key or an
+            # OAuth client). Not the vault: the host writes the policy of every role under
+            # this boundary, so what is allowed HERE is what a holder of the host reads —
+            # and the vault holds every environment's keys. Any region: a workspace in the
+            # other region keeps its providers there.
+            Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource:
+              - !Sub "arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:bedrock-agentcore-identity!default/apikey/launchpad-*-${EnvName}-*"
+              - !Sub "arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:bedrock-agentcore-identity!default/apikey/lpconn-${EnvName}-*"
+              - !Sub "arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:bedrock-agentcore-identity!default/oauth2/lpconn-${EnvName}-*"
+          - Sid: Artifacts
+            # This environment's artifacts buckets (the hub's and each workspace
+            # region's): skill bundles, build sources, memory snapshots, evaluation
+            # artefacts, the gateway policy bundle. Objects, and reading the bucket: no
+            # bucket setting is changed from under this boundary. The wildcards are the
+            # ones the CDK's bucket grants write (grant_read / grant_read_write).
+            Effect: Allow
+            Action:
+              - s3:GetObject*
+              - s3:PutObject*
+              - s3:DeleteObject*
+              - s3:Abort*
+              - s3:GetBucket*
+              - s3:List*
+            Resource:
+              - !Sub "arn:${AWS::Partition}:s3:::launchpad-artifacts-${AWS::AccountId}-*-${EnvName}"
+              - !Sub "arn:${AWS::Partition}:s3:::launchpad-artifacts-${AWS::AccountId}-*-${EnvName}/*"
+          - Sid: ImagePull
+            # An Agent's image may be in any repository of the account (a member's own
+            # image); GetAuthorizationToken takes no resource.
+            Effect: Allow
+            Action:
+              - ecr:GetAuthorizationToken
+              - ecr:BatchGetImage
+              - ecr:GetDownloadUrlForLayer
+              - ecr:BatchCheckLayerAvailability
+            Resource: "*"
+          - Sid: ImagePush
+            # The build role pushes what it built, to this environment's repositories only.
+            Effect: Allow
+            Action:
+              - ecr:InitiateLayerUpload
+              - ecr:UploadLayerPart
+              - ecr:CompleteLayerUpload
+              - ecr:PutImage
+            Resource:
+              - !Sub "arn:${AWS::Partition}:ecr:*:${AWS::AccountId}:repository/launchpad-*-${EnvName}"
+          - Sid: Telemetry
+            # Writing logs, traces and metrics, and the log reads the shared execution
+            # role and the evaluation worker make. No log group is deleted or reconfigured
+            # from under this boundary.
+            Effect: Allow
+            Action:
+              - logs:CreateLogGroup
+              - logs:CreateLogStream
+              - logs:PutLogEvents
+              - logs:DescribeLogGroups
+              - logs:DescribeLogStreams
+              - logs:StartQuery
+              - logs:GetQueryResults
+              - logs:StopQuery
+              - logs:FilterLogEvents
+              - logs:GetLogEvents
+              - xray:PutTraceSegments
+              - xray:PutTelemetryRecords
+              - xray:GetSamplingRules
+              - xray:GetSamplingTargets
+              - cloudwatch:PutMetricData
+            Resource: "*"
+          - Sid: MemorySearch
+            # The self-hosted memory / knowledge substrate: this environment's
+            # OpenSearch domain over HTTP, and its extraction queue.
+            Effect: Allow
+            Action:
+              - es:ESHttpGet
+              - es:ESHttpHead
+              - es:ESHttpPost
+              - es:ESHttpPut
+            Resource:
+              - !Sub "arn:${AWS::Partition}:es:*:${AWS::AccountId}:domain/lp-memory-*-${EnvName}/*"
+          - Sid: MemoryExtractionQueue
+            Effect: Allow
+            Action: sqs:SendMessage
+            Resource:
+              - !Sub "arn:${AWS::Partition}:sqs:*:${AWS::AccountId}:launchpad-memory-extract-*-${EnvName}"
+          - Sid: InvokeLaunchpadFunctions
+            # The gateway role invokes the policy interceptor and a function target, the
+            # evaluation worker invokes the reviewed code evaluators. Invoke only: no
+            # function is created or changed from under this boundary. This environment's
+            # functions, by the name they END in (and the code evaluators, whose names
+            # carry no environment) — not every function that begins with launchpad-:
+            # a function of another environment, or one somebody named
+            # launchpad-<x>-<env>-<something else>, is not reachable from under it.
+            Effect: Allow
+            Action: lambda:InvokeFunction
+            Resource:
+              - !Sub "arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:launchpad-*-${EnvName}"
+              - !Sub "arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:launchpad-*-${EnvName}:*"
+              - !Sub "arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:launchpad-evalfn-*"
+          - Sid: MountedFileSystems
+            # A member's own file system mounted into an Agent, by access point; the
+            # role's policy names the access points (agent_iam.fs_policy_document).
+            Effect: Allow
+            Action:
+              - elasticfilesystem:ClientMount
+              - elasticfilesystem:ClientWrite
+              - s3files:ClientMount
+              - s3files:ClientWrite
+              - s3files:GetAccessPoint
+              - s3files:ListMountTargets
+            Resource: "*"
+          - Sid: InterceptorNetworkInterfaces
+            # The policy interceptor is a Lambda in the host's VPC: the Lambda service
+            # makes its network interfaces under the function's role, and these actions
+            # take no resource. The role's own policy denies them to the function's code.
+            Effect: Allow
+            Action:
+              - ec2:CreateNetworkInterface
+              - ec2:DescribeNetworkInterfaces
+              - ec2:DescribeSubnets
+              - ec2:DeleteNetworkInterface
+              - ec2:AssignPrivateIpAddresses
+              - ec2:UnassignPrivateIpAddresses
+            Resource: "*"
+
+Outputs:
+  EnvName:
+    Description: The environment this state belongs to.
+    Value: !Ref EnvName
+  DataVolumeId:
+    Description: The data volume (the host template's DataVolumeId parameter).
+    Value: !Ref DataVolume
+  DataVolumeAvailabilityZone:
+    Description: Where the data volume is; the host's subnet must be in the same zone.
+    Value: !Ref AvailabilityZone
+  RoleBoundaryArn:
+    Description: >
+      The permissions boundary of the roles the host makes. The host template and
+      the back end derive the same name from EnvName; this output is how
+      scripts/deploy_cn.py knows the stack has it.
+    Value: !Ref RoleBoundary

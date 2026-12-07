@@ -1,0 +1,340 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  AgentCore Launchpad CN console NLB (optional): a Network Load
+  Balancer on an EXISTING Elastic IP in front of ONE console host created by
+  launchpad-cn-ec2.yaml, so the console's public address survives the
+  replacement of the instance and of this stack. TCP passthrough on
+  ListenerPort (8443) only - the host's own TLS stays, no certificate is
+  imported. AccessMode=OpenToInternet (any source IP,
+  this one port) is the default; AllowedCidrs keeps a CIDR allowlist available.
+  The address is not this stack's: the addresses stack (platform/addresses)
+  allocates it first and it comes in as EipAllocationId + StaticIpAddress. The
+  stack owns the NLB, its security group and the one instance-SG rule that
+  admits the NLB, and is deletable without touching the host or the address.
+  One stack per host: it stands in the VPC and the public subnet the host
+  stack was given (a load balancer cannot target an instance in another VPC).
+
+Parameters:
+  EipAllocationId:
+    Type: String
+    AllowedPattern: "^eipalloc-[0-9a-f]{8,17}$"
+    ConstraintDescription: the allocation id of an existing Elastic IP (eipalloc-...)
+    Description: >
+      Allocation id of the console's Elastic IP: the ConsoleAllocationId output
+      of the addresses stack (platform/addresses). Required - this stack
+      allocates no address. The address must not be associated with anything
+      else.
+  StaticIpAddress:
+    Type: String
+    AllowedPattern: "^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$"
+    ConstraintDescription: an IPv4 address
+    Description: >
+      The address of that Elastic IP (the ConsoleIpAddress output of the
+      addresses stack). CloudFormation cannot read it from the allocation id; it
+      is only used to compose this stack's outputs, and scripts/deploy_cn.py
+      checks that the two belong together before creating the stack.
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: >
+      The VPC the console host is in: the VpcId the host stack
+      (launchpad-cn-ec2.yaml) was given. scripts/deploy_cn.py passes the
+      deployment config's value to both stacks.
+  PublicSubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Description: >
+      The host's public subnet: the PublicSubnetId the host stack was given.
+      An NLB needs one subnet only; the Elastic IP named by EipAllocationId is
+      mapped onto it.
+  InstanceId:
+    Type: AWS::EC2::Instance::Id
+    Description: The console host (`InstanceId` output of its stack); must be in VpcId.
+  InstanceSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: >
+      The host's security group (`ConsoleSecurityGroup` of its stack). This stack
+      ADDS one ingress rule to it (InstancePort from the NLB) and never touches
+      its existing AllowedCidr rule, so the direct Elastic-IP path keeps working.
+  InstancePort:
+    Type: Number
+    Default: 8443
+    MinValue: 1024
+    MaxValue: 65535
+    Description: The port nginx serves the console on (the host stack's ConsolePort).
+  ListenerPort:
+    Type: Number
+    Default: 8443
+    MinValue: 1024
+    MaxValue: 65535
+    Description: >
+      The ONLY port the NLB listens on. In the China partition
+      inbound 80/443 (and 8080) to a public endpoint is blocked unless the site
+      has an ICP filing; 8443 is known to work, so 80/443/8080 are refused by
+      the Rules block.
+  AccessMode:
+    Type: String
+    Default: OpenToInternet
+    AllowedValues:
+      - OpenToInternet
+      - AllowedCidrs
+    Description: >
+      OpenToInternet: the listener port is reachable
+      from any source IP - the console sign-in is the only gate, and the
+      account's security monitoring may flag the open port. AllowedCidrs: only
+      the AllowedCidrs blocks may connect.
+  AllowedCidrs:
+    Type: String
+    Default: ""
+    Description: >
+      One to four comma-separated CIDR blocks allowed on ListenerPort when
+      AccessMode=AllowedCidrs, e.g. "1.2.3.4/32,10.0.0.0/8". There is no default
+      allowlist: with AccessMode=AllowedCidrs it must be given (rule
+      AllowlistNeedsItsCidrs); with OpenToInternet it is ignored and stays empty.
+      A String (not a CommaDelimitedList) so AllowedPattern can refuse a fifth
+      entry - CloudFormation Rules cannot count list members - and any /0: use
+      AccessMode=OpenToInternet to open the port deliberately.
+    AllowedPattern: "^$|^([0-9]{1,3}\\.){3}[0-9]{1,3}/([1-9]|[12][0-9]|3[0-2])(,([0-9]{1,3}\\.){3}[0-9]{1,3}/([1-9]|[12][0-9]|3[0-2])){0,3}$"
+    ConstraintDescription: one to four comma-separated CIDR blocks, each with a /1-/32 prefix (no /0)
+  IdentityProviderCidr:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^([0-9]{1,3}\\.){3}[0-9]{1,3}/([1-9]|[12][0-9]|3[0-2])$"
+    ConstraintDescription: empty, or one CIDR block with a /1-/32 prefix (no /0)
+    Description: >
+      The address the identity provider's own calls come from (the NAT gateway of
+      its network, as a /32). It calls the console on ListenerPort to say that a
+      user's session ended (back-channel logout). With AccessMode=AllowedCidrs
+      this block is admitted in addition to AllowedCidrs, so an allowlisted
+      console still hears about it; with OpenToInternet every source is admitted
+      already and the value changes nothing. No default: the value comes from the
+      other deployment.
+
+Rules:
+  ListenerPortIsNotIcpGated:
+    Assertions:
+      - Assert: !Not
+          - !Or
+            - !Equals [!Ref ListenerPort, "80"]
+            - !Equals [!Ref ListenerPort, "443"]
+            - !Equals [!Ref ListenerPort, "8080"]
+        AssertDescription: >
+          80, 443 and 8080 are not used (ICP recordal); the console
+          entry is 8443.
+  AllowlistNeedsItsCidrs:
+    RuleCondition: !Equals [!Ref AccessMode, "AllowedCidrs"]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref AllowedCidrs, ""]]
+        AssertDescription: >
+          AccessMode=AllowedCidrs needs AllowedCidrs: name the one to four CIDR
+          blocks that may connect. There is no default allowlist.
+
+Conditions:
+  Open: !Equals [!Ref AccessMode, "OpenToInternet"]
+  Allowlist: !Not [!Condition Open]
+  # AllowedCidrs padded with three empties so !Select never runs off the end of a short list
+  # (AllowedPattern already caps it at four entries)
+  HasCidr2: !And
+    - !Condition Allowlist
+    - !Not [!Equals [!Select [1, !Split [",", !Join ["", [!Ref AllowedCidrs, ",,,"]]]], ""]]
+  HasCidr3: !And
+    - !Condition Allowlist
+    - !Not [!Equals [!Select [2, !Split [",", !Join ["", [!Ref AllowedCidrs, ",,,"]]]], ""]]
+  HasCidr4: !And
+    - !Condition Allowlist
+    - !Not [!Equals [!Select [3, !Split [",", !Join ["", [!Ref AllowedCidrs, ",,,"]]]], ""]]
+  AllowlistedIdentityProvider: !And
+    - !Condition Allowlist
+    - !Not [!Equals [!Ref IdentityProviderCidr, ""]]
+
+Resources:
+  # The fixed public address is not a resource of this stack: it belongs to the addresses
+  # stack and comes in as EipAllocationId / StaticIpAddress.
+
+  # ---- NLB security group: ListenerPort per AccessMode, egress to the host only ----
+  NlbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub "${AWS::StackName} - console NLB: ListenerPort per AccessMode, egress to the console host only."
+      VpcId: !Ref VpcId
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: !Ref InstancePort
+          ToPort: !Ref InstancePort
+          DestinationSecurityGroupId: !Ref InstanceSecurityGroupId
+          Description: console host on its console port (traffic + health checks)
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-nlb"
+
+  NlbIngressOpen:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: Open
+    Properties:
+      GroupId: !Ref NlbSecurityGroup
+      IpProtocol: tcp
+      FromPort: !Ref ListenerPort
+      ToPort: !Ref ListenerPort
+      CidrIp: 0.0.0.0/0
+      Description: console listener - open to any source (AccessMode=OpenToInternet)
+
+  NlbIngressCidr1:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: Allowlist
+    # W1035: cfn-lint resolves CidrIp with the parameter's empty default. This resource
+    # exists only under AccessMode=AllowedCidrs, where rule AllowlistNeedsItsCidrs has
+    # already refused an empty AllowedCidrs.
+    Metadata:
+      cfn-lint:
+        config:
+          ignore_checks: [W1035]
+    Properties:
+      GroupId: !Ref NlbSecurityGroup
+      IpProtocol: tcp
+      FromPort: !Ref ListenerPort
+      ToPort: !Ref ListenerPort
+      CidrIp: !Select [0, !Split [",", !Ref AllowedCidrs]]
+      Description: console listener (AllowedCidrs 1)
+  NlbIngressIdentityProvider:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: AllowlistedIdentityProvider
+    # W1035: cfn-lint resolves CidrIp with the parameter's empty default; this resource
+    # exists only when the parameter is set.
+    Metadata:
+      cfn-lint:
+        config:
+          ignore_checks: [W1035]
+    Properties:
+      GroupId: !Ref NlbSecurityGroup
+      IpProtocol: tcp
+      FromPort: !Ref ListenerPort
+      ToPort: !Ref ListenerPort
+      CidrIp: !Ref IdentityProviderCidr
+      Description: identity provider back-channel logout (its NAT egress address)
+  NlbIngressCidr2:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: HasCidr2
+    Properties:
+      GroupId: !Ref NlbSecurityGroup
+      IpProtocol: tcp
+      FromPort: !Ref ListenerPort
+      ToPort: !Ref ListenerPort
+      CidrIp: !Select [1, !Split [",", !Ref AllowedCidrs]]
+      Description: console listener (AllowedCidrs 2)
+  NlbIngressCidr3:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: HasCidr3
+    Properties:
+      GroupId: !Ref NlbSecurityGroup
+      IpProtocol: tcp
+      FromPort: !Ref ListenerPort
+      ToPort: !Ref ListenerPort
+      CidrIp: !Select [2, !Split [",", !Ref AllowedCidrs]]
+      Description: console listener (AllowedCidrs 3)
+  NlbIngressCidr4:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: HasCidr4
+    Properties:
+      GroupId: !Ref NlbSecurityGroup
+      IpProtocol: tcp
+      FromPort: !Ref ListenerPort
+      ToPort: !Ref ListenerPort
+      CidrIp: !Select [3, !Split [",", !Ref AllowedCidrs]]
+      Description: console listener (AllowedCidrs 4)
+
+  # ---- admit the NLB on the host's security group; the host's own AllowedCidr rule stays ----
+  InstanceIngressFromNlb:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref InstanceSecurityGroupId
+      IpProtocol: tcp
+      FromPort: !Ref InstancePort
+      ToPort: !Ref InstancePort
+      SourceSecurityGroupId: !Ref NlbSecurityGroup
+      Description: !Sub "console NLB (${AWS::StackName})"
+
+  # ---- the load balancer ----
+  LoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Type: network
+      Scheme: internet-facing
+      IpAddressType: ipv4
+      SecurityGroups:
+        - !Ref NlbSecurityGroup
+      SubnetMappings:
+        - SubnetId: !Ref PublicSubnetId
+          AllocationId: !Ref EipAllocationId
+      LoadBalancerAttributes:
+        - Key: deletion_protection.enabled
+          Value: "false"
+        - Key: load_balancing.cross_zone.enabled
+          Value: "false"
+        - Key: access_logs.s3.enabled
+          Value: "false"
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}"
+
+  TargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      TargetType: instance
+      Protocol: TCP
+      Port: !Ref InstancePort
+      VpcId: !Ref VpcId
+      Targets:
+        - Id: !Ref InstanceId
+          Port: !Ref InstancePort
+      HealthCheckEnabled: true
+      HealthCheckProtocol: HTTPS
+      HealthCheckPort: traffic-port
+      HealthCheckPath: /api/health
+      HealthCheckIntervalSeconds: 30
+      HealthCheckTimeoutSeconds: 10
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 2
+      Matcher:
+        HttpCode: "200"
+      TargetGroupAttributes:
+        # the host then sees the NLB's private address, not the client's, so its security
+        # group can trust the NLB alone (backend logs lose the client IP; the console
+        # records usernames)
+        - Key: preserve_client_ip.enabled
+          Value: "false"
+        - Key: deregistration_delay.timeout_seconds
+          Value: "30"
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-console"
+
+  Listener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Protocol: TCP
+      Port: !Ref ListenerPort
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref TargetGroup
+
+Outputs:
+  StaticIp:
+    Description: >
+      The fixed public IPv4 of the console, as handed in. It belongs to the
+      addresses stack and is untouched when this stack is deleted.
+    Value: !Ref StaticIpAddress
+  EipAllocationId:
+    Description: Allocation id of that address, as handed in.
+    Value: !Ref EipAllocationId
+  NlbDnsName:
+    Description: DNS name of the NLB (resolves to StaticIp).
+    Value: !GetAtt LoadBalancer.DNSName
+  ConsoleUrl:
+    Description: Console URL through the NLB.
+    Value: !Sub "https://${StaticIpAddress}:${ListenerPort}"
+  AccessMode:
+    Value: !Ref AccessMode
+  SecurityGroupId:
+    Description: The NLB's security group (the only source the host admits besides its own AllowedCidr).
+    Value: !Ref NlbSecurityGroup
+  TargetGroupArn:
+    Value: !Ref TargetGroup
