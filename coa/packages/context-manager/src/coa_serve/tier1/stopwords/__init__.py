@@ -1,5 +1,6 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
+# Modified from the upstream original. See NOTICE at the repository root.
 
 """Per-language stop-word lists for the Tier-1 residual gate.
 
@@ -42,8 +43,11 @@ Adding a new language
    hiragana fusions handled by the decomposition in
    ``metric_resolver._is_stop_scaffolding``; a language whose one-scalar
    particles also spell content words lists its grammatical pairs in
-   ``SAFE_PARTICLE_RUNS``. Chinese or Thai would need real
-   word segmentation first, which is a larger change.
+   ``SAFE_PARTICLE_RUNS``. Chinese works as Han runs: grammar and content
+   share one script, so a run such as ``是多少`` passes only when it splits
+   entirely into the Chinese entries (``HAN_SCAFFOLDING``); anything else in
+   the run keeps the whole run as residual. Thai would need real word
+   segmentation first, which is a larger change.
 2. **Curate the stop words** in a new module here (request verbs, question
    words, counters that restate the metric's own aggregate, connectives), and
    add it to the merge below.
@@ -66,12 +70,17 @@ from .en import GROUPS as _EN_GROUPS
 from .ja import GROUPS as _JA_GROUPS
 from .ja import SAFE_PARTICLE_RUNS as _JA_SAFE_PARTICLE_RUNS
 from .ko import GROUPS as _KO_GROUPS
+from .zh import GROUPS as _ZH_GROUPS
 
-RESIDUAL_STOP_WORD_GROUPS: tuple[str, ...] = (*_EN_GROUPS, *_KO_GROUPS, *_JA_GROUPS)
-"""All languages' scaffolding groups, in a stable order (en, ko, ja)."""
+RESIDUAL_STOP_WORD_GROUPS: tuple[str, ...] = (*_EN_GROUPS, *_KO_GROUPS, *_JA_GROUPS, *_ZH_GROUPS)
+"""All languages' scaffolding groups, in a stable order (en, ko, ja, zh)."""
 
 RESIDUAL_STOP_WORDS: frozenset[str] = frozenset(word for group in RESIDUAL_STOP_WORD_GROUPS for word in group.split())
 """The merged stop-word set the residual gate consumes."""
 
 SAFE_PARTICLE_RUNS: frozenset[str] = frozenset(_JA_SAFE_PARTICLE_RUNS)
 """All languages' reviewed one-scalar particle pairs (only ja has any)."""
+
+HAN_SCAFFOLDING: frozenset[str] = frozenset(word for group in _ZH_GROUPS for word in group.split())
+"""The pieces a Han run may split into. Only the Chinese entries: a Japanese kanji
+entry (総, 数) is reviewed as a whole token, not as a fragment of a longer run."""

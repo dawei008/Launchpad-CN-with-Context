@@ -8,4 +8,4 @@ Exposes 6 MCP tools (2 discovery + 4 execution) on AgentCore Runtime
 via Streamable HTTP transport.
 """
 
-__version__ = "1.0.8"
+__version__ = "1.0.9"

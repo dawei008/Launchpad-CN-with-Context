@@ -227,6 +227,20 @@ class EngineAdapter(ABC):
     #: when that path holds more than one schema (there the first relation of
     #: the name would be read, and a name that cannot be given a schema is refused).
     resolves_bare_names_by_search_path: ClassVar[bool]
+    #: Where this engine, handed a statement as the writer of :attr:`sqlglot_dialect`
+    #: writes it, looks for the CTE a bare table name stands for, beyond where every
+    #: engine looks (``tier2/table_qualifier.py``, ``may_read_a_cte``). The router
+    #: gives a bare name its registered schema only where the engine reads a stored
+    #: table: a name this engine may read as a CTE gets none
+    #: (``CompositeQueryExecutor.schema_named``). Each adapter states both in its own
+    #: class, from a run on the engine; an engine nobody ran states True, which
+    #: refuses more.
+    #:
+    #: Among the CTEs declared after the query that reads the name, under
+    #: ``WITH RECURSIVE``.
+    reads_a_cte_declared_later: ClassVar[bool]
+    #: Outside a branch of a set operation that has a ``WITH`` of its own.
+    reads_a_cte_from_outside_a_branch: ClassVar[bool]
 
     @abstractmethod
     async def open_connection(self, creds: DBCredentials) -> ConnHandle:

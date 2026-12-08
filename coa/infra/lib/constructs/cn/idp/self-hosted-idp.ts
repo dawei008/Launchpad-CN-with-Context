@@ -125,17 +125,6 @@ export interface SelfHostedIdpProps {
    */
   readonly trustedProxyCidr?: string;
   /**
-   * How many applications for an account may wait for an administrator at a
-   * time. At the limit the registration page closes by itself and opens again
-   * below it. Default: {@link DEFAULT_APPLICATION_LIMIT}.
-   */
-  readonly applicationLimit?: number;
-  /**
-   * After how many days an application nobody decided is deleted.
-   * Default: {@link DEFAULT_APPLICATION_TTL_DAYS}.
-   */
-  readonly applicationTtlDays?: number;
-  /**
    * The groups an approval may add the account to. Never the administrators'
    * group (the function refuses to start with it on the list).
    * Default: {@link DEFAULT_APPLICATION_GROUPS}.
@@ -143,10 +132,6 @@ export interface SelfHostedIdpProps {
   readonly applicationGroups?: string[];
 }
 
-/** See {@link SelfHostedIdpProps.applicationLimit}. */
-export const DEFAULT_APPLICATION_LIMIT = 100;
-/** See {@link SelfHostedIdpProps.applicationTtlDays}. */
-export const DEFAULT_APPLICATION_TTL_DAYS = 14;
 /** The group of the console's users: a data domain's owner grants it a role once for all of them. */
 export const DEFAULT_APPLICATION_GROUPS = ["launchpad-users"];
 /**
@@ -155,8 +140,11 @@ export const DEFAULT_APPLICATION_GROUPS = ["launchpad-users"];
  * who is in it.
  */
 export const CONSOLE_ADMIN_GROUP = "launchpad-admins";
-/** How often the applications function clears out old applications and re-applies the rule that opens the page. */
-export const APPLICATION_SWEEP_MINUTES = 15;
+/**
+ * How often the applications function checks that the realm still holds an
+ * unapproved account back, and closes the registration page when it does not.
+ */
+export const APPLICATION_CHECK_MINUTES = 15;
 
 /**
  * Identifier of the identity provider's database instance: `<prefix>-<env>-idp`.
@@ -229,8 +217,8 @@ export class SelfHostedIdp extends SCLConstruct {
   public readonly directoryFunction: lambda.Function;
   /**
    * The applications function, `{prefix}-{env}-idp-applications`: it lists,
-   * approves, rejects and clears out applications for an account
-   * (idp/init/applications.py) and refuses everything else. Each of the four
+   * approves and rejects applications for an account
+   * (idp/init/applications.py) and refuses everything else. Each of the three
    * acts only on an account that may not sign in yet, so a caller cannot make
    * it change an account that exists, create one, or set a password. It is the
    * second function the Launchpad console's host is allowed to invoke; the
@@ -558,24 +546,8 @@ export class SelfHostedIdp extends SCLConstruct {
 
     // ── Initializer ──────────────────────────────────────────────────────────
     const initDir = fromRoot("idp", "init");
-    const applicationLimit =
-      props.applicationLimit ?? DEFAULT_APPLICATION_LIMIT;
-    const applicationTtlDays =
-      props.applicationTtlDays ?? DEFAULT_APPLICATION_TTL_DAYS;
     const applicationGroups =
       props.applicationGroups ?? DEFAULT_APPLICATION_GROUPS;
-    if (
-      !Number.isInteger(applicationLimit) ||
-      applicationLimit < 1 ||
-      applicationLimit > 10000 ||
-      !Number.isInteger(applicationTtlDays) ||
-      applicationTtlDays < 1 ||
-      applicationTtlDays > 365
-    ) {
-      throw new Error(
-        "SelfHostedIdp: applicationLimit is a whole number from 1 to 10000 and applicationTtlDays from 1 to 365",
-      );
-    }
     if (
       applicationGroups.some(
         (group) =>
@@ -591,8 +563,6 @@ export class SelfHostedIdp extends SCLConstruct {
       );
     }
     const applicationSettings = {
-      IDP_APPLICATION_LIMIT: String(applicationLimit),
-      IDP_APPLICATION_TTL_DAYS: String(applicationTtlDays),
       IDP_APPLICATION_GROUPS: applicationGroups.join(","),
     };
     this.initializerFunction = new lambda.Function(this, "Initializer", {
@@ -781,7 +751,7 @@ export class SelfHostedIdp extends SCLConstruct {
 
     // ── Applications: the function that decides applications for an account ──
     // The same code behind a third entry point (handler.applications_handler):
-    // list-, approve-, reject- and sweep-applications, and nothing else. Like
+    // list-, approve-, reject- and check-applications, and nothing else. Like
     // the read-only function it has a role of its own that reads the bootstrap
     // credential and can write nothing in AWS: no secret, no table, no
     // parameter. What it changes, it changes at the provider — on an account
@@ -792,7 +762,7 @@ export class SelfHostedIdp extends SCLConstruct {
     this.applicationsFunction = new lambda.Function(this, "Applications", {
       functionName: this.prefixed("idp-applications"),
       description:
-        "Applications for an account: list, approve, reject, clear out (accounts that may not sign in yet only); refuses every other action",
+        "Applications for an account: list, approve, reject (accounts that may not sign in yet only); refuses every other action",
       runtime: lambda.Runtime.PYTHON_3_12,
       architecture: lambda.Architecture.ARM_64,
       handler: "handler.applications_handler",
@@ -829,20 +799,22 @@ export class SelfHostedIdp extends SCLConstruct {
     // each may invoke the data service's grants function, and nothing else of it.
     letTakeAccountGrantsBack(this, this.applicationsFunction);
     letTakeAccountGrantsBack(this, this.initializerFunction);
-    // Old applications are cleared out, and the registration page is opened or
-    // closed by the rule, without anybody asking: the function invokes itself
-    // on a schedule with the one action that takes no argument.
-    new events.Rule(this, "ApplicationsSweep", {
-      ruleName: this.prefixed("idp-applications-sweep"),
+    // The registration page is closed when the realm no longer holds an
+    // unapproved account back, without anybody asking: the function is invoked
+    // on a schedule with the one action that takes no argument. That run
+    // changes no account and deletes none; an application waits until an
+    // administrator decides it.
+    new events.Rule(this, "ApplicationsCheck", {
+      ruleName: this.prefixed("idp-applications-check"),
       description:
-        "Deletes applications for an account nobody decided in time, and opens or closes the registration page by the rule",
+        "Checks that the realm still holds an unapproved account back, and closes the registration page when it does not",
       schedule: events.Schedule.rate(
-        cdk.Duration.minutes(APPLICATION_SWEEP_MINUTES),
+        cdk.Duration.minutes(APPLICATION_CHECK_MINUTES),
       ),
       targets: [
         new targets.LambdaFunction(this.applicationsFunction, {
           event: events.RuleTargetInput.fromObject({
-            action: "sweep-applications",
+            action: "check-applications",
           }),
           retryAttempts: 0,
         }),

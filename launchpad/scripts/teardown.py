@@ -883,8 +883,8 @@ def collect_targets(region: str) -> list[tuple[str, str, str]]:
     if ec2_stack_name:
         if ec2_stack_name in FROZEN_STACK_NAMES:
             raise FrozenEnvironmentError(
-                f"{EC2_STACK_NAME_ENV} {ec2_stack_name!r} is a stack of the frozen default "
-                "environment"
+                f"{EC2_STACK_NAME_ENV} {ec2_stack_name!r} is a stack name without an "
+                "environment name; no named environment owns it"
             )
         cfn = bs._client("cloudformation", region)
         try:
@@ -1034,7 +1034,8 @@ def _require_own_lambda_resource(kind: str, identifier: str, tags: dict) -> None
 def delete_target(kind: str, identifier: str, region: str) -> None:
     if kind in STACK_KINDS and identifier in FROZEN_STACK_NAMES:
         raise FrozenEnvironmentError(
-            f"{identifier} is a stack of the frozen default environment; not deleted"
+            f"{identifier} is a stack name without an environment name; no named "
+            "environment owns it; not deleted"
         )
     control = bs._client("bedrock-agentcore-control", region)
     if kind == "gateway-target":
@@ -1201,7 +1202,7 @@ def main() -> int:
         "--env", required=True,
         help=(
             "the environment to tear down (required, no default; must equal "
-            "LAUNCHPAD_ENV_NAME). The frozen default environment is refused"
+            "LAUNCHPAD_ENV_NAME). An empty name is refused"
         ),
     )
     args = parser.parse_args()

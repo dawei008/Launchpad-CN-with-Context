@@ -13,7 +13,8 @@ A metric is where a number's definition lives, whichever mode asks. So a questio
 that Tier 1 matches to one defined metric is answered in deep reasoning the way
 standard mode answers it: by the metric's own statement when the question is the
 metric and nothing more, by Tier 2 writing from the definition when it carries a
-qualifier (the sentence of these tests does: the matcher reads "是多少" as one).
+qualifier (the sentence of these tests does: "具体" is not question scaffolding
+to the matcher).
 The same match, the same judgement of the statement for whoever asks, the same
 answer. Every other question goes to the loop.
 
@@ -48,7 +49,7 @@ METRIC = "含税已支付销售额"
 # runs its statement. ASKED is a sentence with words left over: Tier 1 matches the metric,
 # declines for the words left over and hands the definition to Tier 2.
 BARE = "含税已支付销售额"
-ASKED = "含税已支付销售额是多少？"
+ASKED = "含税已支付销售额具体是多少？"
 QUALIFIED = "上个月华东地区的含税已支付销售额是多少？"
 EACH_WAY = pytest.mark.parametrize("question", [BARE, ASKED, QUALIFIED], ids=["bare", "asked", "qualified"])
 # What a person wrote into the metric. The comment stands for anything in an
@@ -175,7 +176,10 @@ class TestADefinedMetricAnswers:
         assert _matched(bare)["status"] == "success"
         assert full.result.tier == 2
         assert _matched(full)["status"] == "residual_qualifier_bypass"
-        assert _matched(full)["unhandledQualifier"] == "是多少" and _matched(full)["governedDefinitionForwarded"]
+        assert _matched(full)["unhandledQualifier"] == "具体是多少" and _matched(full)["governedDefinitionForwarded"]
+        # 是多少 is question scaffolding: the plain Chinese question is the metric and nothing more.
+        plain = await asked.ask("含税已支付销售额是多少？", DEEP)
+        assert plain.result.tier == 1 and _matched(plain)["status"] == "success"
 
     @pytest.mark.asyncio
     @EACH_WAY

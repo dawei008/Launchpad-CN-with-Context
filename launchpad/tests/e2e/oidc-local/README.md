@@ -80,8 +80,8 @@ waits, the applicant has no console session, the console no account, and the pro
 code for `launchpad-web` or `coa-mcp-cli` → an administrator sees the application in Users and
 approves it → one sign-in and the applicant is in, a business user, the data pages theirs to
 open → a second application is rejected and the name applied for again → an operator's
-`add-user` does not take over a waiting application → the limit of waiting applications closes
-the provider's page and the console stops offering it → the entry answers 429 after nine
+`add-user` does not take over a waiting application → an operator closes the provider's page
+(no number of waiting applications does) and the console stops offering it → the entry answers 429 after nine
 submissions from one address → an operator puts the new account in `launchpad-admins` (an
 administrator at the next sign-in, Users says where the role comes from, the API refuses to
 demote it by hand) and takes it out again (a member within the next directory check, the

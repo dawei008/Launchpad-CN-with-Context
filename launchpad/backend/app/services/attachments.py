@@ -16,7 +16,7 @@ from PIL import Image, UnidentifiedImageError
 from app.core.build_env import ambient_env
 from app.core.errors import AppError
 from app.models.ledger import Agent
-from app.schemas.agent import supports_native_images
+from app.schemas.agent import supports_native_documents, supports_native_images
 from app.schemas.attachments import (
     MAX_FILE_BYTES,
     MAX_FILES,
@@ -39,9 +39,9 @@ TEXT_EXTENSIONS = frozenset({
     ".yml", ".toml", ".ini", ".sql", ".sh", ".go", ".rs", ".java", ".c", ".cpp",
 })
 _SIGNATURES = (b"%PDF-", b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"RIFF", b"PK\x03\x04")
-# Multimodal (image) support is per-model, not per-build: the catalog row's `vision`
-# capability says whether a model takes images natively. See
-# schemas.agent.model_capabilities().
+# Native input is per model, not per build, and per kind of input: the catalog row's
+# `vision` says whether a model takes images, `documents` whether it takes a PDF as a
+# document. A model that reads images may refuse documents, so each is marked on its own.
 
 
 def attachment_capability(agent: Agent) -> dict[str, Any]:
@@ -54,9 +54,12 @@ def attachment_capability(agent: Agent) -> dict[str, Any]:
     deployed = bool(
         agent.version and getattr(agent, "attachment_version", None) == agent.version
     )
-    model = supports_native_images(str(spec.get("model_id", "")))
+    model_id = str(spec.get("model_id", ""))
+    model = supports_native_images(model_id)
     active = agent.status == "active" and bool(agent.arn)
-    native = active and not harness and model and (deployed or generated_a2a)
+    runtime = active and not harness and (deployed or generated_a2a)
+    native = runtime and model
+    native_pdf = runtime and supports_native_documents(model_id)
     reason = None
     if not active:
         reason = "not_active"
@@ -71,7 +74,7 @@ def attachment_capability(agent: Agent) -> dict[str, Any]:
         )
     return {
         "images": native, "text": active,
-        "pdf": ("native" if native else "text") if active else "unsupported",
+        "pdf": ("native" if native_pdf else "text") if active else "unsupported",
         "reason_code": reason,
         "accept": sorted(TEXT_EXTENSIONS | {".pdf"} | (set(IMAGE_TYPES) if native else set())),
         "max_files": MAX_FILES, "max_file_bytes": MAX_FILE_BYTES,

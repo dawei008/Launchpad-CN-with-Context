@@ -51,6 +51,12 @@ class Applications:
         self.approval_extra: dict[str, Any] = {}  # more keys of an approval's answer
         self.groups = ["launchpad-users"]
         self.open = True
+        # how many the provider counts apart, when it counts more than it names
+        self.unclassified_total: int | None = None
+        # applications a rejection keeps (it signed in before, …)
+        self.kept: set[str] = set()
+        # a function older than the console: one whole list, no batch
+        self.older = False
 
     def apply(self, user_id: str, username: str, contact: str = "", *, problem: str | None = None,
               source: str | None = "203.0.113.9") -> None:
@@ -81,12 +87,18 @@ class Applications:
 
     def _act(self, event: dict[str, Any]) -> dict[str, Any]:
         action = event["action"]
-        registration = {"open": self.open, "reason": None, "pending": len(self.waiting),
-                        "limit": 100}
+        registration = {"open": self.open, "reason": None}
+        if self.older:
+            self._as_an_older_function(event)
+        if action == "list-applications" and "id" in event:
+            assert set(event) == {"action", "id"}
+            found = self.waiting.get(event["id"])
+            return {"applications": [found] if found else [], "groups": self.groups,
+                    "registration": registration}
         if action == "list-applications":
-            assert set(event) == {"action"}
-            return {"applications": list(self.waiting.values()), "groups": self.groups,
-                    "unclassified": self.unclassified, "registration": registration}
+            return {**self._page(event), "registration": registration}
+        if action == "reject-applications":
+            return {**self._reject_several(event), "registration": registration}
         waiting = self.waiting.get(event["id"])
         if waiting is None:
             if event["id"] in self.approved:
@@ -111,6 +123,49 @@ class Applications:
         del self.waiting[event["id"]]
         return {"id": event["id"], "username": waiting["username"], "found": True,
                 "rejected": True, "by": event.get("by"), "registration": registration}
+
+    def _as_an_older_function(self, event: dict[str, Any]) -> None:
+        """Refuse a page and a batch the way a function that reads the whole list does."""
+        asked = sorted(set(event) - {"action"})
+        if event["action"] == "list-applications" and asked:
+            raise ValueError(f"list-applications does not take {', '.join(asked)}")
+        if event["action"] == "reject-applications":
+            raise ValueError(
+                "this function answers list-, approve-, reject- and check-applications and "
+                "delete-approved-account only; every other action is the administration "
+                "function's"
+            )
+
+    def _page(self, event: dict[str, Any]) -> dict[str, Any]:
+        assert set(event) <= {"action", "first", "max", "search"}
+        search = event.get("search", "")
+        kept = sorted(
+            (a for a in self.waiting.values() if search in a["username"]),
+            key=lambda a: a["username"],
+        )
+        first, size = event.get("first", 0), event.get("max", 50)
+        counted = self.unclassified_total
+        return {
+            "applications": kept[first:first + size],
+            "total": len(kept),
+            "groups": self.groups,
+            "unclassified": self.unclassified,
+            "unclassifiedTotal": len(self.unclassified) if counted is None else counted,
+        }
+
+    def _reject_several(self, event: dict[str, Any]) -> dict[str, Any]:
+        assert set(event) == {"action", "applications", "by"}
+        answer: dict[str, Any] = {"rejected": [], "notFound": [], "refused": [], "by": event["by"]}
+        for named in event["applications"]:
+            if named["id"] in self.kept:
+                why = "this account is not deleted here: it has signed in before"
+                answer["refused"].append({**named, "why": why})
+            elif named["id"] not in self.waiting:
+                answer["notFound"].append(named)
+            else:
+                del self.waiting[named["id"]]
+                answer["rejected"].append(named)
+        return answer
 
     def actions(self) -> list[str]:
         return [event["action"] for event in self.asked]
@@ -293,7 +348,7 @@ def test_a_directory_function_of_another_shape_names_no_applications_function(
 
 def test_the_offer_follows_what_the_provider_last_said_and_asks_nobody(browser, provider, function):
     """The bundled provider lists `prompt=create` only while its registration page is open
-    (closed by an operator, or at the limit of waiting applications)."""
+    (an operator closes it, and so does a realm whose gate is not intact)."""
     calls = len(provider.calls)
     # nothing heard from the provider yet: the offer stands, and status asked nobody
     assert browser.get("/api/auth/status").json()["apply_url"] == "/api/auth/oidc/apply"
@@ -350,12 +405,14 @@ def test_accounts_the_provider_reports_apart_are_named_and_are_not_applications(
         {"username": 7},
         "nonsense",
     ] + [{"id": f"n{i}", "username": f"extra{i}"} for i in range(30)]
+    # the provider counts some it cannot name (it would have to read every account)
+    function.unclassified_total = 40
 
     body = admin.get("/api/users/applications").json()
 
     assert [item["username"] for item in body["items"]] == ["zhangsan"]
     assert body["unclassified"][:2] == ["lisi", "badname"]
-    assert len(body["unclassified"]) == 20 and body["unclassified_total"] == 32
+    assert len(body["unclassified"]) == 20 and body["unclassified_total"] == 40
     assert "elsewhere.example" not in json.dumps(body)  # the reason stays with the operator
     for action in ("approve", "reject"):
         assert admin.post(f"/api/users/applications/{LI}/{action}", json={}).status_code == 404
@@ -368,7 +425,9 @@ def test_the_list_shows_who_applied_with_what_they_typed_when_and_from_where(adm
     body = admin.get("/api/users/applications").json()
 
     assert body["total"] == 2
-    assert body["items"][0] == {
+    # by login name, the order the provider pages them in
+    assert [item["username"] for item in body["items"]] == ["lisi", "zhangsan"]
+    assert body["items"][1] == {
         "id": ZHANG,
         "username": "zhangsan",
         "contact_email": "zhang.san@corp.example",
@@ -377,9 +436,9 @@ def test_the_list_shows_who_applied_with_what_they_typed_when_and_from_where(adm
         "approvable": True,
         "problem": None,
     }
-    assert body["items"][1]["source"] is None
+    assert body["items"][0]["source"] is None
     assert body["groups"] == ["launchpad-users"]
-    assert body["registration"] == {"open": True, "reason": None, "limit": 100}
+    assert body["registration"] == {"open": True, "reason": None}
     assert (body["unclassified"], body["unclassified_total"]) == ([], 0)
     assert function.function_names == [FUNCTION]
 
@@ -616,6 +675,116 @@ def test_an_approved_account_cannot_be_rejected_through_here(admin, function):
     assert admin.post(f"/api/users/applications/{ZHANG}/reject").status_code == 404
     assert _user(ZHANG).status == "active"
     assert "reject-application" not in function.actions()
+
+
+# ─── many at once: a page, a count, several rejected in one call ─────────────────
+
+
+def _many(function, count: int) -> list[str]:
+    ids = [f"5f0c0f6e-1111-4222-8333-{i:012d}" for i in range(100, 100 + count)]
+    for number, application_id in enumerate(ids):
+        function.apply(application_id, f"applicant{number:04d}")
+    return ids
+
+
+def test_the_list_is_one_page_with_how_many_wait_in_all(admin, function):
+    """However many wait, one request asks the provider for one page: what the Users page
+    reads, and how long it takes, does not grow with them."""
+    _many(function, 130)
+
+    first = admin.get("/api/users/applications").json()
+    last = admin.get("/api/users/applications", params={"offset": 100, "limit": 50}).json()
+
+    assert (len(first["items"]), first["total"]) == (50, 130)
+    assert (first["offset"], first["limit"]) == (0, 50)
+    assert [item["username"] for item in last["items"]][0] == "applicant0100"
+    assert len(last["items"]) == 30 and last["total"] == 130
+    assert function.asked[-2:] == [
+        {"action": "list-applications", "first": 0, "max": 50},
+        {"action": "list-applications", "first": 100, "max": 50},
+    ]
+
+
+def test_a_search_is_passed_on_as_a_part_of_a_login_name(admin, function):
+    function.apply(ZHANG, "zhangsan")
+    function.apply(LI, "lisi")
+    body = admin.get("/api/users/applications", params={"q": " Zhang "}).json()
+    assert [item["username"] for item in body["items"]] == ["zhangsan"] and body["total"] == 1
+    assert function.asked[-1]["search"] == "zhang"
+
+
+@pytest.mark.parametrize("params", [
+    {"limit": 0}, {"limit": 101}, {"offset": -1}, {"q": "zhang san"}, {"q": "%"}, {"q": "a" * 33},
+])
+def test_a_page_the_provider_does_not_answer_asks_nobody(admin, function, params):
+    assert admin.get("/api/users/applications", params=params).status_code == 422
+    assert function.asked == []
+
+
+def test_deciding_one_reads_that_one_and_not_the_list(admin, function):
+    _many(function, 120)
+    function.apply(ZHANG, "zhangsan")
+
+    assert admin.post(f"/api/users/applications/{ZHANG}/reject").status_code == 200
+    function.apply(LI, "lisi")
+    assert admin.post(f"/api/users/applications/{LI}/approve", json={}).status_code == 200
+
+    assert [event for event in function.asked if event["action"] == "list-applications"] == [
+        {"action": "list-applications", "id": ZHANG},
+        {"action": "list-applications", "id": LI},
+    ]
+
+
+def test_several_are_rejected_in_one_call(admin, function):
+    ids = _many(function, 3)
+    function.kept.add(ids[1])
+    named = [{"id": i, "username": function.waiting[i]["username"]} for i in ids]
+
+    response = admin.post("/api/users/applications/reject",
+                          json={"applications": named + [{"id": ZHANG, "username": "zhangsan"}]})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["rejected"] == [named[0], named[2]]
+    assert body["not_found"] == [{"id": ZHANG, "username": "zhangsan"}]
+    assert [(entry["id"], "signed in before" in entry["why"]) for entry in body["refused"]] == [
+        (ids[1], True)
+    ]
+    assert function.asked[-1]["action"] == "reject-applications"
+    assert function.asked[-1]["by"] == ADMIN["username"]
+    assert set(function.waiting) == {ids[1]}
+
+
+@pytest.mark.parametrize("body", [
+    {"applications": []},
+    {"applications": [{"id": ZHANG}]},
+    {"applications": [{"id": "../x", "username": "zhangsan"}]},
+    {"applications": [{"id": ZHANG, "username": "zhangsan", "groups": []}]},
+    {"applications": [{"id": ZHANG, "username": "zhangsan"}] * 2},
+    {"applications": [{"id": f"a{i}", "username": "x1y"} for i in range(101)]},
+    {"ids": [ZHANG]},
+])
+def test_a_malformed_batch_asks_nobody(admin, function, body):
+    assert admin.post("/api/users/applications/reject", json=body).status_code == 422
+    assert function.asked == []
+
+
+def test_an_identity_function_older_than_the_console_is_said_to_be(admin, function):
+    """During an upgrade the console may be newer than the identity stack for a while: a
+    function that reads every application at once refuses a page and knows no batch. The
+    administrator is told to update the identity stack; nothing is changed."""
+    function.apply(ZHANG, "zhangsan")
+    function.older = True
+    for response in (
+        admin.get("/api/users/applications"),
+        admin.post(f"/api/users/applications/{ZHANG}/reject"),
+        admin.post("/api/users/applications/reject",
+                   json={"applications": [{"id": ZHANG, "username": "zhangsan"}]}),
+    ):
+        assert response.status_code == 409
+        assert response.json()["code"] == "applications.function_outdated"
+        assert "identity stack" in response.json()["message"]
+    assert ZHANG in function.waiting
 
 
 # ─── the offer keeps up with the provider ────────────────────────────────────────

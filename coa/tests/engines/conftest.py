@@ -134,13 +134,12 @@ def postgres() -> Iterator[Engine]:
         _docker("rm", "-f", "-v", name)
 
 
-@pytest.fixture(scope="session")
-def mysql() -> Iterator[Engine]:
-    """MySQL in a container; a "schema" is a database, so ``database`` may be ``None``."""
+def _mysql(*command: str) -> Iterator[Engine]:
+    """MySQL in a container, started with ``command`` as the server's options."""
     pymysql = pytest.importorskip("pymysql")
     password = secrets.token_hex(16)
     image = os.environ.get("COA_ENGINE_TESTS_MYSQL_IMAGE", "mysql:8.4")
-    name, port = _start(image, {"MYSQL_ROOT_PASSWORD": password}, 3306)
+    name, port = _start(image, {"MYSQL_ROOT_PASSWORD": password}, 3306, *command)
 
     def connect(user: str, password: str, database: str | None) -> Any:
         return pymysql.connect(host="127.0.0.1", port=port, user=user, password=password, database=database)
@@ -151,6 +150,25 @@ def mysql() -> Iterator[Engine]:
         yield engine
     finally:
         _docker("rm", "-f", "-v", name)
+
+
+@pytest.fixture(scope="session")
+def mysql() -> Iterator[Engine]:
+    """MySQL in a container; a "schema" is a database, so ``database`` may be ``None``.
+
+    The server's own default on Linux: ``lower_case_table_names=0``, table names
+    and table aliases compared by case.
+    """
+    yield from _mysql()
+
+
+@pytest.fixture(scope="session")
+def mysql_names_without_case() -> Iterator[Engine]:
+    """MySQL initialized with ``lower_case_table_names=1``: table names and table aliases compared without case.
+
+    The setting is fixed when the data directory is initialized, so it is another server, not a session option.
+    """
+    yield from _mysql("--lower-case-table-names=1")
 
 
 @pytest.fixture(scope="session")

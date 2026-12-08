@@ -504,7 +504,9 @@ def _command_upgrade(
     unknown = sorted(set(args.retry_lost) - {step.id for step in steps})
     if unknown:
         return out.refuse(["--retry-lost 给的不是步骤名：" + "、".join(unknown)])
+    # 和 init、up 一样只有属主能进：里面的快照和日志带账户里的资源名和公网地址
     args.work.mkdir(parents=True, exist_ok=True)
+    args.work.chmod(0o700)
     state = state_module.State.open(_state_path(args.work, args.tag), identity)
     state.save()
     options.clients = clients_for(profile=args.profile, region=location.region)

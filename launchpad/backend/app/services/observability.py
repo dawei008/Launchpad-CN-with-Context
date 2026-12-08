@@ -72,9 +72,6 @@ SESSION_LIMIT = 500
 # tool calls per (tool, trace) for the dashboard — Logs Insights returns 10,000 rows at most
 TOOL_ROWS_LIMIT = 10_000
 SPANS_PER_TRACE = 500
-# the most span records `q_session_spans` returns for one session: a bounded
-# Logs Insights fetch keeps one query's scan and result size predictable.
-SESSION_SPANS_LIMIT = 2000
 CACHE_TTL_SECONDS = 60.0
 QUERY_DEADLINE_SECONDS = 55
 NANOS_PER_MS = 1_000_000
@@ -503,21 +500,6 @@ def q_trace_spans(trace_id: str) -> str:
 | filter traceId = "{trace_id}" and ispresent(startTimeUnixNano)
 | fields @message
 | limit {SPANS_PER_TRACE}
-"""
-
-
-def q_session_spans(session_id: str) -> str:
-    """Raw span records of one session, oldest first, over both telemetry
-    layouts, at most ``SESSION_SPANS_LIMIT``. Records without ``scope.name`` are
-    correlated logs, not spans, and the filter leaves them out."""
-    _require(SESSION_ID_RE, session_id, "session id")
-    return f"""
-{_spans_source()}
-| filter ispresent(scope.name) and ispresent(attributes.session.id)
-    and attributes.session.id = "{session_id}"
-| fields @message
-| sort @timestamp asc
-| limit {SESSION_SPANS_LIMIT}
 """
 
 

@@ -6,7 +6,7 @@
  * COA MCP Proxy
  *
  * Stdio bridge to AgentCore MCP Runtime with OIDC PKCE auth.
- * Auto-discovers config from SSM. Caches tokens for 30 days.
+ * Reads its settings from the environment. Caches the refresh token for the length of the sign-in.
  */
 
 import { spawn, type ChildProcess } from "node:child_process";

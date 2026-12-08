@@ -50,11 +50,10 @@ FIRST_ADMIN = "admin"
 FIRST_ADMIN_EMAIL = f"admin@{REALM}.invalid"
 CHOSEN_PASSWORD = "Chosen-by-the-run-0001"  # noqa: S105 - 假的
 INIT_FUNCTION = "coa3-v3-idp-init"
-APPLICATIONS_FUNCTION = "coa3-v3-idp-applications"  # 控制台主机能调的窄函数：申请的列出、通过、拒绝、清理
+APPLICATIONS_FUNCTION = "coa3-v3-idp-applications"  # 控制台主机能调的窄函数：申请的列出、通过、拒绝，和定时的那次检查
 #: 申请提交之后、和没被批准的账号输对密码之后，身份源说的话（真的 Keycloak 对接受 JSON 的客户端答 401 的 JSON）
 APPLIED = "申请已提交。管理员批准之后，请回到控制台，用刚才的登录名和密码登录；在此之前这个账户不能登录。"
 WAITING = "这个账户还在等待管理员批准。"
-APPLICATION_TTL_DAYS = 14
 SECRET_PREFIX = "coa3-v3-idp/"
 PROVIDER = "litellm"
 MODEL = "glm-test"
@@ -159,8 +158,10 @@ class Idp:
         self.password_grant_clients: set[str] = set()  # 这些客户端收直接递来的密码
         self.reject_deletes = True
         self.approve_lets_in = True
-        self.sweep_takes = ""  # "every application"：没到期的申请也删；"accounts nobody signed in to"：凭"没登录过"认申请
-        self.sweep_skips = False  # 清理说自己什么都没做（登录流程不是装好的那个）
+        # 定时的那次检查不该删任何账号。产品缺陷：它删了——"applications past fourteen days"：等了十四天以上的申请
+        # （从前的做法）；"every application"：所有申请；"accounts nobody signed in to"：凭"没登录过"认申请
+        self.check_deletes = ""
+        self.check_finds_the_gate_changed = False  # 检查说登录流程不是装好的那个，把申请页关了
         self.form_asks_for_a_contact = True  # False：申请表上没有联系邮箱那一栏（realm 的用户资料里没有这个属性）
         self.notice_repeats_the_password = False  # 提交之后的那句话里带着申请人刚填的密码（结果里不许出现）
         self.admin_console_served = False
@@ -201,7 +202,7 @@ class Idp:
         return [user for user in self.users.values() if not user["approved"]]
 
     def switch(self) -> dict[str, Any]:
-        return {"open": self.registration_open, "reason": None if self.registration_open else "closed by an operator", "limit": 100}
+        return {"open": self.registration_open, "reason": None if self.registration_open else "closed by an operator"}
 
     def decide(self, user_id: str, approve: bool) -> dict[str, Any] | None:
         """窄函数的通过和拒绝：只认申请。返回被决定的账号；不是申请（或没有这个编号）是 ``None``。"""
@@ -217,17 +218,18 @@ class Idp:
             del self.users[user["key"]]
         return user
 
-    def sweep(self) -> dict[str, Any]:
-        """定时的清理：删掉超过期限没人处理的申请。"""
-        if self.sweep_skips:
-            return {"expired": 0, "skipped": "the realm's sign-in flow is not the gate's", "registration": self.switch()}
-        deadline = self.env.clock.now().timestamp() - APPLICATION_TTL_DAYS * 86400
-        due = [user for user in self.applications() if user["created"] < deadline]
-        taken = {"": due, "every application": self.applications(),
-                 "accounts nobody signed in to": [*due, *(user for user in self.users.values() if user["approved"] and user["temporary"])]}[self.sweep_takes]
+    def check(self) -> dict[str, Any]:
+        """定时的那次检查：按规矩开合申请页，不动任何账号——等了多久的申请都还在。"""
+        if self.check_finds_the_gate_changed:
+            return {"unclassified": 0, "registration": {"open": False, "reason": "gate changed",
+                                                        "problem": "the realm's sign-in flow is 'browser', not the one that refuses an unapproved account"}}
+        long_ago = self.env.clock.now().timestamp() - 14 * 86400
+        taken = {"": [], "applications past fourteen days": [user for user in self.applications() if user["created"] < long_ago],
+                 "every application": self.applications(),
+                 "accounts nobody signed in to": [user for user in self.users.values() if user["approved"] and user["temporary"]]}[self.check_deletes]
         for user in taken:
             del self.users[user["key"]]
-        return {"expired": len(taken), "due": len(due), "limit": 20, "unclassified": 0, "kept": 0, "remaining": 0, "registration": self.switch()}
+        return {"unclassified": 0, "registration": self.switch()}
 
     def action(self, event: dict[str, Any]) -> dict[str, Any]:
         action = event["action"]
@@ -904,8 +906,8 @@ class Console:
             return _redirect(tx["next"], [gone, self._session(row["id"], row["epoch"])])
         return _json(404, {"code": "not_found"})
 
-    def _applications(self, method: str, path: str, body: Any) -> tuple[int, list[tuple[str, str]], str]:
-        """管理员：等待批准的申请，通过、拒绝（经"申请"那个函数）。"""
+    def _applications(self, method: str, path: str, query: dict[str, str], body: Any) -> tuple[int, list[tuple[str, str]], str]:
+        """管理员：等待批准的申请（一页一页，按登录名），通过、拒绝（经"申请"那个函数）。"""
         idp = self.env.idp
         if not self.applications_function:
             return _json(404, {"code": "applications.not_supported"})
@@ -913,8 +915,12 @@ class Console:
             return _json(503, {"code": "applications.unavailable"})
         parts = path.split("/")[4:]
         if not parts and method == "GET":
-            rows = [] if not self.lists_applications else [{"id": user["sub"], "username": user["login"], "contact_email": user["contact"], "applied_at": user["created"]} for user in idp.applications()]
-            return _json(200, {"items": rows, "total": len(rows), "unclassified": [], "groups": [], "registration": idp.switch()})
+            rows = [] if not self.lists_applications else sorted(
+                ({"id": user["sub"], "username": user["login"], "contact_email": user["contact"], "applied_at": user["created"]} for user in idp.applications()
+                 if query.get("q", "") in user["login"]), key=lambda row: row["username"])
+            offset, limit = int(query.get("offset", 0)), int(query.get("limit", 50))
+            return _json(200, {"items": rows[offset:offset + limit], "total": len(rows), "offset": offset, "limit": limit, "unclassified": [],
+                               "groups": [], "registration": idp.switch()})
         if len(parts) != 2 or parts[1] not in ("approve", "reject") or method != "POST":
             return _json(404, {"code": "not_found"})
         user = idp.decide(parts[0], parts[1] == "approve")
@@ -931,7 +937,7 @@ class Console:
 
     def _users(self, method: str, path: str, query: dict[str, str], body: Any) -> tuple[int, list[tuple[str, str]], str]:
         if path == "/api/users/applications" or path.startswith("/api/users/applications/"):
-            return self._applications(method, path, body)
+            return self._applications(method, path, query, body)
         if path == "/api/users":
             q = query.get("q", "").lower()
             rows = [self._out(r) for r in self.users.values() if q in r["email"].lower() or q in r["username"]]
@@ -1299,12 +1305,12 @@ class Lambda:
     def invoke(self, FunctionName: str, Payload: bytes) -> dict[str, Any]:  # noqa: N803
         event = json.loads(Payload)
         self.env.aws.append(("lambda:Invoke", f"{FunctionName} {event.get('action')}"))
-        if FunctionName == APPLICATIONS_FUNCTION:  # 窄函数：这里只让它做定时的那次清理
-            if event != {"action": "sweep-applications"}:
-                error = {"errorMessage": "this function answers list-, approve-, reject- and sweep-applications only", "errorType": "ValueError"}
+        if FunctionName == APPLICATIONS_FUNCTION:  # 窄函数：这里只让它做定时的那次检查
+            if event != {"action": "check-applications"}:
+                error = {"errorMessage": "this function answers list-, approve-, reject- and check-applications and delete-approved-account only",
+                         "errorType": "ValueError"}
                 return {"FunctionError": "Unhandled", "Payload": io.BytesIO(json.dumps(error).encode())}
-            self.env.changes.append(("sweep-applications", ""))
-            return {"Payload": io.BytesIO(json.dumps(self.env.idp.sweep()).encode())}
+            return {"Payload": io.BytesIO(json.dumps(self.env.idp.check()).encode())}
         assert FunctionName == INIT_FUNCTION, FunctionName
         if not event["action"].endswith("-user"):
             return self.service.invoke(FunctionName=FunctionName, Payload=Payload)

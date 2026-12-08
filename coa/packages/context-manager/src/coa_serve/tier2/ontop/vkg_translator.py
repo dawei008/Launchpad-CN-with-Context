@@ -243,7 +243,7 @@ class VKGTranslator:
             # left without a schema is given the one it is registered in. Before the
             # firewall: the statement it authorizes is the one that goes on.
             statement = await named_in_registered_schema(
-                self._executor, namespace, vkg_result.sql, data_source_id=runs_on
+                self._executor, namespace, vkg_result.sql, profile=profile, data_source_id=runs_on
             )
             relations = await registered_relations_for(
                 self._executor,

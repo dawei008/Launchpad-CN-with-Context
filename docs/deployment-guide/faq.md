@@ -119,7 +119,7 @@ aws ec2 create-vpc-endpoint --profile lpcoa-admin --region cn-northwest-1 --vpc-
 |---|---|
 | `CDKToolkit` 那一条报找不到栈 | 这个账户没做过 CDK 引导，敲表下面的两条。它们改的是整个账户共用的资源，敲的时候不要有别的 CDK 部署在跑 |
 | Lambda 的未预留并发不到 20 | 在 Service Quotas 里提 Lambda 的并发配额，配额码 `L-B99A9384`，批下来再部署 |
-| 部署命令在建第一个栈之前停下，说弹性 IP 或 VPC 的配额不够；或者 `network` 一步的 VPC 栈建不出来、回滚，栈的事件里说 NAT 网关超过了这个可用区的上限 | 新建 VPC 的环境要 4 个弹性 IP 和 1 个 VPC，装进已有的 VPC 时要 3 个弹性 IP、不占 VPC 的配额。新账户这两项的默认配额都是 5。到 Service Quotas 提弹性 IP（配额码 `L-0263D0A3`）或 VPC（`L-F678F1CE`）的配额，批下来再重敲部署命令。NAT 网关的那一种：新建 VPC 时它建在区域返回的第一个可用区，这个位置不能选，每个可用区的默认配额是 5 个，部署命令不核对这一项。在 VPC 控制台的 NAT 网关页看那个可用区已有几个，满了就提配额（`L-FE5A380F`），或者改成装进已有的 VPC |
+| 部署命令在建第一个栈之前停下，说弹性 IP、VPC 或某个可用区的 NAT 网关配额不够 | 新建 VPC 的环境要 4 个弹性 IP、1 个 VPC，和区域列出的第一个可用区里 1 个 NAT 网关；装进已有的 VPC 时要 3 个弹性 IP，不占 VPC 和 NAT 网关的配额。新账户这三项的默认配额都是 5，NAT 网关按每个可用区算。NAT 网关的位置不能选，命令说的就是它要落的那个可用区。到 Service Quotas 提弹性 IP（配额码 `L-0263D0A3`）、VPC（`L-F678F1CE`）或每个可用区的 NAT 网关（`L-FE5A380F`）的配额，批下来再重敲部署命令；NAT 网关的那一项也可以改成装进已有的 VPC |
 | 它说 CloudWatch Logs 的资源策略满了 | 这一项上限是 10，不能提。用 `aws logs describe-resource-policies --profile lpcoa --region cn-northwest-1` 列出来，策略的名字里带着建它的环境或服务。请它的所有者确认不再用，用 `aws logs delete-resource-policy --profile lpcoa --region cn-northwest-1 --policy-name <策略名>` 删掉一条 |
 | 它说 `LPCOA_VPC_CIDR` 与账户里已有的 VPC 的网段重叠 | 新建的 VPC 默认用 `10.1.0.0/16`，账户里已经有 VPC 占着这一段。在 `~/lpcoa/v3/up.env` 里去掉 `LPCOA_VPC_CIDR` 那一行行首的 `#`，换一个不和它列出的网段重叠的私有地址段，/16 到 /22，再部署 |
 
@@ -220,7 +220,7 @@ nohup setsid integration/deploy/lpcoa-deploy up --coa-prefix coa3 --env v3 --pro
 
 部署在 `snapshot-phase-1` 和 `snapshot-after` 两步、升级在 `snapshot-after` 一步，拿账户现在的样子和命令开始前拍的快照比。别的环境的栈、网关、运行时、工作负载身份、弹性 IP，账户共用的数据湖管理员名单和日志资源策略在这期间有变化，它就停，要你确认不是这次部署改的。账户里有别的环境在活动时，从零部署在这两步各停一次。停下时它说“与部署前的快照比，有要人看的差异”，下面一行一项，写成 `原有的变了：gateways 的 <别的环境的网关>（updated_at …）`、`原有的没了：runtimes 的 <别的环境的一个运行时>` 或 `多出来、归不到这套环境名下：stacks 的 <另一套环境的栈>` 这样。同一个账户里两套同时装时，停下的每一行都是最后一种。
 
-在 CloudTrail 里按事件名查清每一项是谁改的。网关变了查 `UpdateGateway`，网关没了查 `DeleteGateway`，运行时变了查 `UpdateAgentRuntime`，运行时没了查 `DeleteAgentRuntime`，工作负载身份没了查 `DeleteWorkloadIdentity`，栈变了查 `UpdateStack`，弹性 IP 变了或没了查 `AssociateAddress`、`DisassociateAddress`、`ReleaseAddress`，数据湖管理员的名单变了查 `PutDataLakeSettings`，日志的资源策略变了查 `PutResourcePolicy`、`DeleteResourcePolicy`。多出来的：栈查 `CreateStack` 和 CDK 用的 `CreateChangeSet`，弹性 IP 查 `AllocateAddress`，VPC 查 `CreateVpc`，网关查 `CreateGateway`。一次查一个事件名，时间对得上的那一条就是这一项。`--start-time` 填你敲部署命令的时刻，用 UTC，写成下面这个样子：
+在 CloudTrail 里按事件名查清每一项是谁改的。网关变了查 `UpdateGateway`，网关没了查 `DeleteGateway`，运行时变了查 `UpdateAgentRuntime`，运行时没了查 `DeleteAgentRuntime`，工作负载身份没了查 `DeleteWorkloadIdentity`，栈变了查 `UpdateStack`，栈没了查 `DeleteStack`，弹性 IP 变了或没了查 `AssociateAddress`、`DisassociateAddress`、`ReleaseAddress`，数据湖管理员的名单变了查 `PutDataLakeSettings`，日志的资源策略变了查 `PutResourcePolicy`、`DeleteResourcePolicy`。多出来的：栈查 `CreateStack` 和 CDK 用的 `CreateChangeSet`，弹性 IP 查 `AllocateAddress`，VPC 查 `CreateVpc`，网关查 `CreateGateway`。一次查一个事件名，时间对得上的那一条就是这一项。`--start-time` 填你敲部署命令的时刻，用 UTC，写成下面这个样子：
 
 ```sh
 aws cloudtrail lookup-events --profile lpcoa --region cn-northwest-1 --lookup-attributes AttributeKey=EventName,AttributeValue=UpdateGateway --start-time 2026-12-03T08:00:00Z --query 'Events[].[EventTime,Username]' --output text
@@ -314,7 +314,7 @@ integration/deploy/lpcoa-deploy inputs show --coa-prefix coa3 --env v3 --profile
 
 ### 谁能申请账户，怎么把申请关掉
 
-控制台和数据入口两个地址默认对全网开放，登录页上的“申请账户”默认开着。打得开登录页的人都能提交申请：填登录名、密码和邮箱，申请页没有验证码，也不验证邮箱。申请的人在管理员批准之前登录不了，不在任何用户组里，什么权限都没有；批准和拒绝都在“配置中心”的“用户”里做。等待批准的申请满 100 条时申请页自己关上，少于 100 条之后再打开；没有人处理的申请 14 天后删除。所以陌生人做得到的是占满这 100 条，让别人在这段时间里申请不了；登录和已有的账户不受影响。不要陌生人申请，就用下面这一条把申请关掉：
+控制台和数据入口两个地址默认对全网开放，登录页上的“申请账户”默认开着。打得开登录页的人都能提交申请：填登录名、密码和邮箱，申请页没有验证码，也不验证邮箱。申请的人在管理员批准之前登录不了，不在任何用户组里，什么权限都没有；批准和拒绝都在“配置中心”的“用户”里做。等待批准的申请不限条数，没有人处理的申请也不会被删，一直等到管理员批准或拒绝。入口对申请限次：同一来源每小时 10 次，所有来源合计每小时 60 次。所以陌生人做得到的是一直提交，让“用户”里等着的申请越堆越多，一天最多 1,440 条；这些账户登录不了，登录和已有的账户不受影响。“用户”里的申请一页 50 条，写着一共多少条，可以按登录名查找；勾上一页再点“拒绝所选”，这一页一次拒绝。管理员要定期处理申请。不要陌生人申请，或者正在被人刷申请，就用下面这一条把申请关掉：
 
 ```sh
 aws lambda invoke --profile lpcoa --region cn-northwest-1 --function-name coa3-v3-idp-init \
@@ -404,7 +404,7 @@ cd ../..
 - 变更集里实例只有首启脚本变了。CloudFormation 把它标成“有条件的替换”，实际是停机、换上新的首启脚本、再开机，实例和数据卷不变，控制台中断，实测 33 到 52 秒。加 `--allow-instance-change` 表示你知道会停机。
 - 模板要建的一条内联策略，主机角色上已经有同名的。CloudFormation 不接管它，照做会整次回滚。脚本比出两条策略逐字相同时，在输出里给出要加的 `--replace-role-policy <逻辑名>`，加上再敲，由它先删后建。
 
-栈上一次更新失败并回滚过时，脚本照常接受。
+栈上一次更新失败并回滚过时，脚本照常接受。版本说明要你用 `--owned-network` 把自己建过网络的主机栈换到按 ID 接收网络的模板时，主机地址是栈自己持有的弹性 IP 的那种主机栈，执行的时候栈事件里还有一条 `ElasticIp` 的原地更新，`plan` 的两种读法都不列它：它只少了一个指向已经离开栈的网关挂接的依赖，地址、分配号和关联都不变。
 
 ### 停在权限核对，说有文件其他用户读不了怎么办
 
@@ -429,6 +429,24 @@ COA 部署之前有一道核对，要发布的镜像和代码包里不能有权�
 ### 怎么把一套环境卸干净
 
 照[卸载](uninstall.md)那一篇从头做到尾，它把控制台、构建主机、COA、部署新建的 VPC、三个公网地址和数据全部删掉，最后用清点和快照比对确认账户里没有留下这套环境的东西。环境装在你给的 VPC 里时，那个 VPC 原样留着。卸载不可恢复，动手之前取得环境所有者的同意。
+
+### 每个组件各有一个 VPC 的环境怎么卸
+
+更早的版本装出来的环境里，数据服务、构建主机、控制台主机各有一个 VPC，在栈 `coa3-v3-network`、`lpcoa-v3-buildhost`、`launchpad-cn-ec2-v3` 里，没有栈 `lpcoa-v3-vpc`。卸载第 1 步那条只读命令的栈名换成 `coa3-v3-network`，打印一个 `vpc-` 开头的 ID，就是这种环境。先照[升级](upgrade.md)把它升到这份检出的版本，再照卸载一篇做，差三处：第 6 步不敲第五行；跳过第 7 步；三个 VPC 随各自的栈删掉。
+
+升级时照版本说明转换过主机栈的，控制台主机原来的 VPC 和另外 12 个网络资源离开了主机栈，不属于任何栈。卸载第 4 步删掉主机栈之后它们还在，没有脚本删它们，由你删。它们的 ID 记在工作目录的 `launchpad-deployment.json` 里，第一条打印出来。能带标签的七个，各用第二条读一遍，打印的是 `launchpad-cn-ec2-v3` 才删。然后按下面的先后删：端点，三个子网（子网和路由表的关联随子网删掉），公有路由表上的默认路由，两个路由表，网关先分离再删，最后删 VPC。删 VPC 报错时，VPC 里还有网卡，[带着报错去问](#提问时带上什么)。
+
+```sh
+jq .network_left_behind ~/lpcoa/v3/launchpad-deployment.json
+aws ec2 describe-tags --profile lpcoa --region cn-northwest-1 --filters "Name=resource-id,Values=<ID>" "Name=key,Values=aws:cloudformation:stack-name" --query "Tags[].Value" --output text
+aws ec2 delete-vpc-endpoints --profile lpcoa --region cn-northwest-1 --vpc-endpoint-ids <PolicyS3GatewayEndpoint 的 ID>
+aws ec2 delete-subnet --profile lpcoa --region cn-northwest-1 --subnet-id <三个子网的 ID，逐个>
+aws ec2 delete-route --profile lpcoa --region cn-northwest-1 --route-table-id <PublicRouteTable 的 ID> --destination-cidr-block 0.0.0.0/0
+aws ec2 delete-route-table --profile lpcoa --region cn-northwest-1 --route-table-id <两个路由表的 ID，逐个>
+aws ec2 detach-internet-gateway --profile lpcoa --region cn-northwest-1 --internet-gateway-id <InternetGateway 的 ID> --vpc-id <Vpc 的 ID>
+aws ec2 delete-internet-gateway --profile lpcoa --region cn-northwest-1 --internet-gateway-id <InternetGateway 的 ID>
+aws ec2 delete-vpc --profile lpcoa --region cn-northwest-1 --vpc-id <Vpc 的 ID>
+```
 
 ### teardown.py 以退出码 1 结束，说拦截器的网卡还在
 
@@ -516,7 +534,7 @@ aws iam get-role --profile lpcoa-admin --region cn-northwest-1 --role-name <角�
 
 `~/lpcoa/v3` 记着这套环境的部署做到了哪、每一步的输出、控制台主机栈的配置和状态文件、入口的 CA 证书。里面没有密钥的值，有账户号和公网地址。部署做完就把整个目录打一个包，存到你们放运维资料的地方，以后每次升级完再存一次。换操作机时把整个目录搬过去，不要两台机器同时用同一份。
 
-目录丢了，升级还能做。用 `mkdir -m 700` 新建一个空的工作目录，再敲升级命令，它从参数库读部署输入和上一次升级的记录。找不回来的是 `deploy-cn.json` 和 `launchpad-deployment.json` 这一对主机栈的文件，和部署前的账户快照。没有它们，改主机栈做不了。卸载照常能做，最后一步的快照比对做不了，用清点命令确认栈都删了。
+目录丢了，升级还能做。`--work` 给一个还不存在的目录，升级命令自己建它，只有你能进，它从参数库读部署输入和上一次升级的记录。找不回来的是 `deploy-cn.json` 和 `launchpad-deployment.json` 这一对主机栈的文件，和部署前的账户快照。没有它们，改主机栈做不了。卸载照常能做，最后一步的快照比对做不了，用清点命令确认栈都删了。
 
 部署输入的正本在参数库的 `/coa3/v3/deploy/inputs/` 下，每一项一个明文参数。看现在的值，敲 `integration/deploy/lpcoa-deploy inputs show --coa-prefix coa3 --env v3 --profile lpcoa --values`。
 
@@ -542,7 +560,7 @@ openssl s_client -connect <控制台地址>:8443 -CAfile ~/lpcoa/v3/entry-ca.pem
 
 续期不换 CA：新证书由原来的 CA 签发，导入过 CA 的浏览器不用重新导入。照这一条续期的实测：全程 16 分钟，到读差异的关口 4 分钟，确认之后 12 分钟；统一登录和入口没有探到中断，入口的任务轮换着换上新证书，半分钟里新旧两张交替，每一次握手都用原来的 CA 验得过；控制台在主机更新末尾重启后端，6 秒不可用；续期之前登录着的会话接着用。续期之后原来那份 CA 文件用 curl、Python 和程序调用的示例客户端都验得过，没有另开一个导入过 CA 的浏览器看。通知用户时说控制台有几秒不可用。做法是把部署输入里的证书代数 `SCL_ENTRY_CERTIFICATE_GENERATION` 换成一个没用过的值，再把当前这个版本重新部署一遍。代数第一次续期填 `2`，以后每次加 1。
 
-在当前部署的那个标签的检出里敲下面三条。第一条只打印它要改什么，第二条写入，第三条和一次升级一样，停在读差异那一关。第三条和后面带确认的那一条，工作目录用一个新的空目录，两条用同一个，下面写的是 `~/lpcoa/v3-cert-2`：用升级到当前版本时的那个工作目录，命令会停在第 2 步，说部署输入在开始关口之后变了。新目录先用 `mkdir -m 700 ~/lpcoa/v3-cert-2` 建好，里面不用放任何文件：升级命令自己建的目录，同一台机器上别的用户读得到里面的账户快照。续期之后 `~/lpcoa/v3` 照旧留着，主机栈的那一对文件和部署前的账户快照只在那里。
+在当前部署的那个标签的检出里敲下面三条。第一条只打印它要改什么，第二条写入，第三条和一次升级一样，停在读差异那一关。第三条和后面带确认的那一条，工作目录用一个新的空目录，两条用同一个，下面写的是 `~/lpcoa/v3-cert-2`：用升级到当前版本时的那个工作目录，命令会停在第 2 步，说部署输入在开始关口之后变了。这个目录由升级命令自己建，只有你能进，里面不用放任何文件。续期之后 `~/lpcoa/v3` 照旧留着，主机栈的那一对文件和部署前的账户快照只在那里。
 
 ```sh
 integration/deploy/lpcoa-deploy inputs set --coa-prefix coa3 --env v3 --profile lpcoa SCL_ENTRY_CERTIFICATE_GENERATION=2
@@ -655,6 +673,7 @@ Agent 用提问人自己的身份去查，这个人在数据域里没有授权�
 | 控制台的后端有一天自己重启了，正在流式输出的对话断了 | 控制台主机上系统的自动更新 `apt-daily-upgrade.timer` 每天跑一次。装了更新的那一天，主机上的 needrestart 重启用到被更新的库的服务，后端在其中。没有可装的更新的日子后端不重启。装了内核这类要重启系统的更新时，主机在 20:00 UTC（北京时间 04:00）没有人登录着的时候自己重启，后端随开机起来。重试就好。下一次什么时候跑，[登录控制台主机](#怎么登录构建主机和控制台主机)敲 `systemctl list-timers apt-daily-upgrade.timer` 看。这个时间每次开机重新抽，主机停开之后要重新看。升级和更新主机栈避开它前后各一小时 |
 | 第一次提问很慢，或者断了，再问一次就好 | 数据问答的服务一段时间没人用之后要冷启动。再问一次 |
 | 从 Git 导入技能超时 | 控制台主机最多用 60 秒把仓库克隆下来；连不上那台 Git 主机（5 秒内没有应答），或它连着 8 秒传得不到每秒 100 kB，几秒后就放弃，不等满 60 秒。页面提示改用“上传 ZIP”，在自己电脑上把仓库下成压缩包传上去 |
+| Amazon Quick 的云端连接器这类在云上运行的 MCP 客户端连不上 | 暂时连不上。入口的证书由本环境自己的 CA 签发，只信任公开 CA 的客户端在握手时就失败；入口在 MCP 地址上也只接受经代理程序登录得到的 ID 令牌，按 OAuth 拿到的访问令牌会被拒绝（401）。在自己电脑上运行的客户端（Kiro、Claude Code、Cursor 等）照控制台“MCP 接入”页经代理程序接入 |
 | Agent 或演练场说没有权限，管理员问同一句却能答 | 这是对的。Agent 用提问人自己的身份查数据，问到这个人授权之外的表、列或指标就被拒。“数据语义中心”的“查询历史”里这一问的记录状态是“被拒绝”，不带原因和步骤明细；原因怎么查见[给一个人限了表或列之后，他问数被拒怎么办](#给一个人限了表或列之后他问数被拒怎么办)。要让他看，由数据域的所有者在“权限”页上调授权 |
 
 ### 怎么登录构建主机和控制台主机

@@ -63,7 +63,7 @@ def test_the_mirror_has_no_default_prefix(mirror):
 
 
 @pytest.mark.parametrize("prefix,reason", [
-    ("base", "frozen default environment's base images"),
+    ("base", "is reserved: ECR repositories are account-wide"),
     ("Base/x y", "is not an ECR repository prefix"),
     ("-base", "is not an ECR repository prefix"),
 ])

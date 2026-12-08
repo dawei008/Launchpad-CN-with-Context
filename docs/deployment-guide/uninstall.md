@@ -16,7 +16,7 @@
 make setup
 ```
 
-回到检出根目录，把这套环境的拆除方案打出来。它不连云，不删任何东西，列出每个栈、要先解除的保护和会丢的数据。`--input` 给的是安装时填的那份输入文件，方案从它知道环境是不是装在你给的 VPC 里。每一步敲什么以这一篇为准。
+回到检出根目录，把这套环境的拆除方案打出来。它不连云，不删任何东西，列出每个栈、要先解除的保护和会丢的数据。`--input` 给的是安装时填的那份输入文件，方案从它知道环境是不是装在你给的 VPC 里。命令拒绝这份文件、说其中某一行“不用给”时，文件是更早的版本写的：去掉 `--input` 再敲，方案按默认的栈名写，VPC 是哪一种由下面那条只读命令定。每一步敲什么以这一篇为准。
 
 ```sh
 integration/deploy/lpcoa-deploy down --coa-prefix coa3 --env v3 --profile lpcoa \
@@ -30,7 +30,7 @@ aws cloudformation list-stack-resources --profile lpcoa --region cn-northwest-1 
   --query "StackResourceSummaries[?ResourceType=='AWS::EC2::VPC'].PhysicalResourceId" --output text
 ```
 
-它打印一个 `vpc-` 开头的 ID，VPC 就是部署新建的，在栈 `lpcoa-v3-vpc` 里。它报这个栈不存在，环境就装在你给的 VPC 里，那个 VPC 的 ID 是输入文件里的 `LPCOA_GIVEN_VPC_ID`，记下来。
+它打印一个 `vpc-` 开头的 ID，VPC 就是部署新建的，在栈 `lpcoa-v3-vpc` 里。它报这个栈不存在、输入文件里有 `LPCOA_GIVEN_VPC_ID`，环境就装在你给的 VPC 里，那个 VPC 的 ID 就是这一项的值，记下来。栈不存在、输入文件里也没有这一项，是每个组件各有一个 VPC 的环境，照 FAQ 的[每个组件各有一个 VPC 的环境怎么卸](faq.md#每个组件各有一个-vpc-的环境怎么卸)做。
 
 再清点这套环境现有的栈，存成文件。最后一步拿它核对。
 
@@ -49,7 +49,7 @@ aws bedrock-agentcore-control list-agent-runtimes --profile lpcoa --region cn-no
 
 这套环境剩下 `coa3_v3_` 开头的三个，用过评估功能的环境还有一个 `launchpad_eval_` 开头的，它们由后面的脚本删。账户里别的环境的运行时也会列出来，不要动。
 
-数据源不用先在控制台里删。登记过 MySQL、PostgreSQL、SQL Server、Redshift 这类数据库数据源的环境，每个数据源在账户里有一个联邦目录、一条 Lake Formation 登记和一个 Glue 连接，第 6 步的脚本让数据服务把它们删掉。方案第 1 步里“停用工具目录里的登记”不用做：登记存在控制台主机的数据卷里，随主机删掉。
+数据源不用先在控制台里删。登记过 MySQL、PostgreSQL、SQL Server、Redshift 这类数据库数据源的环境，每个数据源在账户里有一个联邦目录、一条 Lake Formation 登记和一个 Glue 连接，第 6 步的脚本让数据服务把它们删掉。工具目录里的登记也不用先停用：它存在控制台主机的数据卷里，随第 4 步删掉。
 
 ## 2. 切断数据通路
 
@@ -174,7 +174,14 @@ aws ec2 delete-volume --profile lpcoa --region cn-northwest-1 --volume-id <数�
 aws iam delete-policy --profile lpcoa --region cn-northwest-1 --policy-arn <权限边界策略的 ARN>
 ```
 
-最后安排签名密钥 30 天后删除，删掉安装第 5 步存进参数库的两个参数：内置管理员的密码，和控制台调模型用的那一份模型网关密钥。后一个 `teardown.py` 不删，它只删控制台自己写的参数，输出里有一行 `note: keeping SSM parameter launchpad-litellm-v3-api-key`。安装第 4 步填了 `LPCOA_MODEL_KEY_PARAMETER` 的，控制台读的是你原来就有的参数：它不属于这套环境，脚本不列它，下面最后一条也不敲。
+最后安排签名密钥 30 天后删除，删掉安装第 5 步存进参数库的两个参数：内置管理员的密码，和控制台调模型用的那一份模型网关密钥。后一个 `teardown.py` 不删，它只删控制台自己写的参数，输出里有一行 `note: keeping SSM parameter launchpad-litellm-v3-api-key`。安装第 4 步填了 `LPCOA_MODEL_KEY_PARAMETER` 的，控制台读的是你原来就有的参数：它不属于这套环境，脚本不列它，下面最后一条也不敲。别的环境也能把 `launchpad-litellm-v3-api-key` 填进它们的 `LPCOA_MODEL_KEY_PARAMETER`。删它之前，账户管理员敲下面两条：第一条列出账户里每个环境记着这一项的参数，第二条把列出的名字都放进 `--names` 读出它们的值。有一个值是 `launchpad-litellm-v3-api-key`，那个环境还在读它，最后一条不敲。
+
+```sh
+aws ssm describe-parameters --profile lpcoa-admin --region cn-northwest-1 \
+  --parameter-filters "Key=Name,Option=Contains,Values=/deploy/inputs/LPCOA_MODEL_KEY_PARAMETER" --query "Parameters[].Name" --output text
+aws ssm get-parameters --profile lpcoa-admin --region cn-northwest-1 --names <上一条列出的名字> \
+  --query "Parameters[].[Name,Value]" --output text
+```
 
 ```sh
 aws kms schedule-key-deletion --profile lpcoa --region cn-northwest-1 \

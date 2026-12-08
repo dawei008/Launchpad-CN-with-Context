@@ -109,8 +109,9 @@ def test_a_given_vpc_is_only_checked_and_nothing_is_built_for_it(up: Any, fresh:
     stored = fresh.inputs()
     assert "SCL_VPC_PRIVATE_ROUTE_TABLE_IDS" not in stored and "LPCOA_VPC_CIDR" not in stored and "SCL_VPC_CIDR" not in stored
     assert stored["SCL_VPC_ID"] == GIVEN["LPCOA_GIVEN_VPC_ID"]
-    # 建 VPC 才要查的两样（网段重叠、VPC 的配额）没有查
+    # 建 VPC 才要查的三样（网段重叠、VPC 的配额、NAT 网关那个可用区的配额）没有查
     assert "service-quotas:GetServiceQuota L-F678F1CE" not in fresh.calls
+    assert "service-quotas:GetServiceQuota L-FE5A380F" not in fresh.calls and "ec2:DescribeNatGateways" not in fresh.calls
 
 
 def test_the_egress_address_of_a_given_vpc_is_passed_on_when_given(up: Any, fresh: Any, release: Any, write_input: Any) -> None:
@@ -224,14 +225,14 @@ def test_plan_names_the_vpc_stack_or_says_that_there_is_none(fresh: Any, release
     code, out, err = _offline(release, fresh, "up", *LOCATION, "--tag", release.tag, "--work", work, "--profile", "operator", "--plan")
     assert code == 0, err
     assert "新建一个 VPC（lpcoa-v3-vpc）" in out and "network.py deploy --stack-name lpcoa-v3-vpc" in out and "会建 25 个栈" in out
-    assert "要空出的配额：1 个 VPC；4 个弹性 IP" in out
+    assert "要空出的配额：1 个 VPC；区域列出的第一个可用区里 1 个 NAT 网关；4 个弹性 IP" in out
     assert "9 个值写进参数库" in out and "私有子网的路由表、出网地址" in out
     assert "network：" in out[out.index("从哪一步起开始计费") : out.index("要人的地方")]
     write_input(**GIVEN)
     code, out, err = _offline(release, fresh, "up", *LOCATION, "--tag", release.tag, "--work", work, "--profile", "operator", "--plan")
     assert code == 0, err
     assert "装进你给的 VPC" in out and "lpcoa-v3-vpc" not in out and "network.py given" in out and "会建 24 个栈" in out
-    assert "要空出的配额：3 个弹性 IP" in out and "1 个 VPC；" not in out
+    assert "要空出的配额：3 个弹性 IP" in out and "1 个 VPC；" not in out and "NAT 网关；" not in out
     # 你给的 VPC 的路由表不记：方案说的个数就是这一步真写下的个数
     assert "8 个值写进参数库" in out and "路由表" not in out[out.index("8 个值写进参数库") :].splitlines()[0]
     assert fresh.calls == [] and fresh.journal() == []

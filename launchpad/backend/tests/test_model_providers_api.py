@@ -30,7 +30,8 @@ PROVIDER_KEYS = {"id", "name", "kind", "label", "base_url",
 WORKSPACE_FLAGS_OUT_KEYS = {"id", "name", "disabled_models", "workspace_id"}
 PROVIDER_PROBE_KEYS = {"state", "checked_at", "latency_ms", "models_seen", "error"}
 MODEL_KEYS = {"id", "provider_id", "provider", "model_id", "api_model_name", "label", "kind",
-              "enabled", "is_default", "tools", "streaming", "vision", "inference_params",
+              "enabled", "is_default", "tools", "streaming", "vision", "documents",
+              "inference_params",
               "default_max_tokens", "max_output_tokens", "default_judge_max_tokens",
               "embedding_dimension", "embedding_max_chars", "source", "capability_sources",
               "probe", "sort_order", "created_by", "created_at", "updated_by", "updated_at"}
@@ -103,6 +104,7 @@ def test_the_pydantic_contract_pins_every_response_key_set():
         "api_model_name", "kind", "label", "probe", "overrides", "enabled"}
     assert set(contract.ModelUpdate.model_fields) == {
         "label", "enabled", "is_default", "sort_order", "tools", "streaming", "vision",
+        "documents",
         "inference_params", "default_max_tokens", "max_output_tokens",
         "default_judge_max_tokens", "embedding_dimension", "embedding_max_chars"}
     assert set(contract.WorkspaceFlagsIn.model_fields) == {"disabled_models"}

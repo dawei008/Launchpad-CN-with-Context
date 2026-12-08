@@ -68,18 +68,28 @@ Two callers, one function:
                                 after and kept in the control item
 
   Applications for an account (somebody registered on the realm's own page and waits for an
-  administrator; ``applications.py``). The first five are also everything the applications
+  administrator; ``applications.py``). The first six are also everything the applications
   function does (``applications_handler``), which is the one the Launchpad console may invoke:
 
-  ``list-applications``     the accounts that wait, oldest first, and whether the form is open
+  ``list-applications``     ``{"first": 0, "max": 50, "search": ...}`` — one page of the accounts that
+                            wait, by login name (``max`` at most 100, ``search`` a part of a login
+                            name), how many wait in all (``total``), the accounts apart, and
+                            whether the form is open. ``{"id": ...}`` instead: that application
+                            alone, or none
   ``approve-application``   ``{"id": ..., "username": ..., "groups": [...], "by": ...}`` — the account
                             may sign in from now on; ``groups`` only from the deployment's list. What
                             the data service still has granted to the address the account gets - left
                             by an earlier account of the login name - is taken back first
                             (``grantsRevoked``)
   ``reject-application``    ``{"id": ..., "username": ..., "by": ...}`` — the account is deleted
-  ``sweep-applications``    deletes the applications nobody decided in time, and opens or closes
-                            the form by the rule (also run on a schedule)
+  ``reject-applications``   ``{"applications": [{"id": ..., "username": ...}, ...], "by": ...}`` — up to
+                            100 at once, each checked as one rejection checks it; the answer names
+                            those ``rejected``, those gone already (``notFound``) and those left
+                            with why (``refused``)
+  ``check-applications``    opens or closes the form by the rule - closed when the realm no longer
+                            holds an unapproved account back - and counts the accounts that are
+                            neither. It changes no account and deletes none, however long an
+                            application has waited (what the schedule runs)
   ``delete-approved-account``  ``{"id": ..., "username": ..., "by": ...}`` — the reverse of an approval:
                             deletes an account that came in through the page and was approved, as the
                             approval left it. Never an account an operator opened or has changed since
@@ -132,8 +142,6 @@ Environment:
   IDP_GRANTS_FUNCTION       the data service's account-grants function, asked to take an account's grants
                             back before the account is deleted or an address changes hands
                             (``grants.py``). Unset: nothing is asked
-  IDP_APPLICATION_LIMIT     how many applications for an account may wait at a time (100)
-  IDP_APPLICATION_TTL_DAYS  after how many days an undecided application is deleted (14)
   IDP_APPLICATION_GROUPS    groups an approval may add the account to, comma separated
                             (``launchpad-users``); never the administrators' group
   IDP_CLIENT_ID, IDP_ADMIN_GROUP, IDP_EXTRA_REDIRECT_URIS  optional
@@ -193,7 +201,6 @@ def _config() -> idp_init.IdpConfig:
                     "IDP_EXTRA_REDIRECT_URIS",
                     "IDP_LAUNCHPAD_CLIENT_ID",
                     "IDP_LAUNCHPAD_ORIGIN",
-                    "IDP_APPLICATION_LIMIT",
                 )
                 if k in env
             },
@@ -1023,10 +1030,11 @@ def _delete_login_client(event: dict[str, Any]) -> dict[str, Any]:
 # ── applications for an account ──────────────────────────────────────────────
 
 APPLICATION_ACTION_KEYS = {
-    "list-applications": frozenset({"action"}),
+    "list-applications": frozenset({"action", "first", "max", "search", "id"}),
     "approve-application": frozenset({"action", "id", "username", "groups", "by", "grants"}),
     "reject-application": frozenset({"action", "id", "username", "by"}),
-    "sweep-applications": frozenset({"action", "limit"}),
+    "reject-applications": frozenset({"action", "applications", "by"}),
+    "check-applications": frozenset({"action"}),
     "delete-approved-account": frozenset({"action", "id", "username", "by", "grants"}),
 }
 # What a caller that knows about it says on the two actions that take the data service's grants
@@ -1047,12 +1055,8 @@ _APPLICATION_LOG_KEYS = (
     "soleOwnerOf",
     "groups",
     "by",
-    "expired",
-    "due",
-    "limit",
-    "kept",
-    "remaining",
-    "skipped",
+    "notFound",
+    "refused",
     "registration",
 )
 
@@ -1077,8 +1081,18 @@ def _application_action(event: dict[str, Any]) -> dict[str, Any]:
     settings = _application_settings()
     config = _config()
     admin = idp_init.KeycloakAdmin(config)
+    if action == "list-applications" and "id" in event:
+        if set(event) & {"first", "max", "search"}:
+            raise ValueError("list-applications takes an id, or first, max and search; not both")
+        return applications.find_application(admin, settings, user_id=event.get("id"))
     if action == "list-applications":
-        return applications.list_applications(admin, settings)
+        return applications.list_applications(
+            admin,
+            settings,
+            first=event.get("first", 0),
+            size=event.get("max", applications.PAGE),
+            search=event.get("search"),
+        )
     if action == "approve-application":
         return applications.approve_application(
             admin,
@@ -1093,17 +1107,23 @@ def _application_action(event: dict[str, Any]) -> dict[str, Any]:
         return applications.reject_application(
             admin, settings, user_id=event.get("id"), username=event.get("username"), by=event.get("by")
         )
+    if action == "reject-applications":
+        return applications.reject_applications(
+            admin, settings, applications=event.get("applications"), by=event.get("by")
+        )
     if action == "delete-approved-account":
         return applications.delete_approved_account(
             admin, config, settings, user_id=event.get("id"), username=event.get("username"), by=event.get("by")
         )
-    return applications.sweep_applications(admin, settings, limit=event.get("limit"))
+    return applications.check_applications(admin)
 
 
 def _application_log(action: str, result: dict[str, Any]) -> str:
     kept = {key: result[key] for key in _APPLICATION_LOG_KEYS if key in result}
     if "applications" in result:
         kept["count"] = len(result["applications"])
+    if "total" in result:
+        kept["total"] = result["total"]
     if "unclassified" in result:
         # How many, and for a list their login names: never an address.
         listed = result["unclassified"]
@@ -1111,7 +1131,7 @@ def _application_log(action: str, result: dict[str, Any]) -> str:
     return json.dumps({"event": f"idp_{action}", **kept})
 
 
-def _application_alarm(action: str, result: dict[str, Any]) -> str | None:
+def _application_alarm(result: dict[str, Any]) -> str | None:
     """What in *result* a person has to look at, or ``None``: a gate that is not intact, accounts that are neither."""
     registration_state = result.get("registration") or {}
     if registration_state.get("reason") == "gate changed":
@@ -1120,11 +1140,10 @@ def _application_alarm(action: str, result: dict[str, Any]) -> str | None:
             "the registration page was closed. Unless the initializer is in the middle of its first run right "
             "now, run it again, and find out who changed the realm"
         )
-    if result.get("skipped") == "nobody holds the approved role":
-        return "nobody in the realm holds the approved role: nothing was deleted. Run the initializer again"
     if result.get("unclassified"):
         return (
-            "accounts that cannot sign in and are not applications (list-applications names them): "
+            "accounts that cannot sign in and are not applications (list-applications names them). When it is "
+            "every account, the approved role was lost: run the initializer again. Otherwise "
             "add-user gives one its role back, delete-user removes it"
         )
     return None
@@ -1134,37 +1153,37 @@ def _set_applications(event: dict[str, Any]) -> dict[str, Any]:
     unknown = sorted(set(event) - {"action", "open"})
     if unknown:
         raise ValueError(f"set-applications does not take {', '.join(unknown)}; it takes open")
-    settings = _application_settings()
-    config = _config()
-    return applications.set_applications_open(idp_init.KeycloakAdmin(config), settings, is_open=event.get("open"))
+    return applications.set_applications_open(idp_init.KeycloakAdmin(_config()), is_open=event.get("open"))
 
 
 def applications_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # noqa: ARG001
-    """The applications function (``<prefix>-<env>-idp-applications``): the five application actions, nothing else.
+    """The applications function (``<prefix>-<env>-idp-applications``): the six application actions, nothing else.
 
     The Launchpad console's host is allowed to invoke this function and the read-only one,
     not the administration function. What a caller can make it do is bounded by what the
-    five actions do (``applications.py``): list the accounts that wait for approval, let one
-    of them sign in, delete one of them, delete the ones nobody decided in time - and delete
-    an account an approval let in, as long as it is still what the approval left. It cannot
+    six actions do (``applications.py``): list the accounts that wait for approval, let one
+    of them sign in, delete one or several of them, have the registration page opened or closed by the
+    rule - and delete an account an approval let in, as long as it is still what the
+    approval left. It cannot
     be made to touch an account an operator opened or has changed since, an administrator,
     to create an account, to set a password or to add a group the deployment did not list.
     The two actions that end an account or give out an address have the data service take
     back the grants made to that account or address first (``grants.py``): nothing a caller
     names beyond the account decides whose grants those are.
     Every other action, and a CloudFormation event, is refused before anything is read or
-    contacted. A schedule invokes it with ``sweep-applications``.
+    contacted. A schedule invokes it with ``check-applications``.
     """
     action = event.get("action") if isinstance(event, dict) else None
     if action not in APPLICATION_ACTION_KEYS or "RequestType" in event:
         raise ValueError(
-            "this function answers list-, approve-, reject- and sweep-applications and "
-            "delete-approved-account only; every other action is the administration function's"
+            "this function answers list-applications, approve-application, reject-application, "
+            "reject-applications, check-applications and delete-approved-account only; every other action "
+            "is the administration function's"
         )
     result = _application_action(event)
     logger.info(_application_log(str(action), result))
     # Reported where nobody asked: a person who lists reads the answer itself.
-    alarm = _application_alarm(str(action), result) if action == "sweep-applications" else None
+    alarm = _application_alarm(result) if action == "check-applications" else None
     if alarm:
         logger.error(json.dumps({"event": "idp_applications_attention", "action": action, "detail": alarm}))
     return result
@@ -1304,7 +1323,8 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # noqa: ARG
             "remove-from-group, "
             "add-/rotate-/disable-/enable-/delete-service-identity, set-service-identity-limits, "
             "set-service-identity-namespaces, "
-            "ensure-/rotate-/delete-login-client, list-/approve-/reject-/sweep-/set-applications, "
+            "ensure-/rotate-/delete-login-client, list-/check-/set-applications, approve-/reject-application, "
+            "reject-applications, delete-approved-account, "
             "or list-ownerless-grants"
         )
     logger.info(json.dumps({"event": f"idp_{action}", **result}))

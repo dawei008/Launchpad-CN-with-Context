@@ -39,7 +39,7 @@ UV_LOCK = (
 GENERATED = '\n[[package]]\nname = "generated-server"\nversion = "0.0.1"\nsource = { editable = "smithy-generated/server" }\n'
 
 
-# 首页的写法：一枚版本徽章，旁边是别的徽章和正文里的别的版本号（都不是副本）。
+# 首页：一枚写着版本号的旧式徽章，旁边是别的徽章和正文里的别的版本号（都不是副本，sync 不碰）。
 README = (
     "# 产品\n\n"
     "[![版本](https://img.shields.io/badge/版本-{version}-2563eb)](https://example.invalid/releases)\n"

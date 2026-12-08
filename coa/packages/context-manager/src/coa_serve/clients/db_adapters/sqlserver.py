@@ -372,6 +372,11 @@ class SqlServerAdapter(EngineAdapter):
     # Every name by the database's collation.
     identifier_comparison: ClassVar[IdentifierComparison] = IdentifierComparison.BY_COLLATION
     resolves_bare_names_by_search_path: ClassVar[bool] = False
+    # T-SQL has no RECURSIVE: written without it, a query before the declaration reads the stored table.
+    reads_a_cte_declared_later: ClassVar[bool] = False
+    # T-SQL has no WITH inside a query either: its writer moves a branch's WITH to the top of the
+    # statement, and there the CTEs of the statement are in the branch's sight.
+    reads_a_cte_from_outside_a_branch: ClassVar[bool] = True
     default_port: ClassVar[int] = 1433
 
     async def open_connection(self, creds: DBCredentials) -> ConnHandle:

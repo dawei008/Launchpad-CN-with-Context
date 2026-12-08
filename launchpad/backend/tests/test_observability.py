@@ -242,8 +242,6 @@ def test_query_builders_reject_unvalidated_ids():
         obs.q_trace_aggregates(session_id='x" or traceId like "')
     with pytest.raises(AppError):
         obs.q_trace_aggregates(session_id="short")
-    with pytest.raises(AppError):
-        obs.q_session_spans('01ARZ3NDEKTSV4RRFFQ69G5FAV#feishu#x" | fields @message')
 
 
 def test_query_builders_accept_composite_external_session_ids():
@@ -253,7 +251,6 @@ def test_query_builders_accept_composite_external_session_ids():
     # there reads as "session not found" in the console.
     sid = "01ARZ3NDEKTSV4RRFFQ69G5FAV#feishu#oc_0123456789abcdef0123456789abcdef"
     assert f'attributes.session.id = "{sid}"' in obs.q_trace_aggregates(session_id=sid)
-    assert f'attributes.session.id = "{sid}"' in obs.q_session_spans(sid)
 
 
 def test_llm_aggregation_excludes_framework_wrapper_spans():
@@ -1422,23 +1419,6 @@ def test_session_previews_endpoint_reads_one_page(client, mocked_aws, monkeypatc
     assert client.post(url, json={"sessions": too_many}).status_code == 422
     assert client.post(url, json={"sessions": [{"session_id": a}],
                                   "agent_id": "bad$id"}).status_code == 422
-
-
-# ── session spans query (shared shape with the trace/session views) ────────
-
-
-SCORE_SESSION = "s" * 64
-
-
-def test_session_spans_query_is_the_on_demand_guide_shape():
-    q = obs.q_session_spans(SCORE_SESSION)
-    assert obs.SPANS_SOURCE in q  # both telemetry layouts
-    assert "ispresent(scope.name)" in q and "ispresent(attributes.session.id)" in q
-    assert f'attributes.session.id = "{SCORE_SESSION}"' in q
-    assert "fields @message" in q and "sort @timestamp asc" in q
-    assert f"limit {obs.SESSION_SPANS_LIMIT}" in q
-    with pytest.raises(AppError):
-        obs.q_session_spans('bad"id')
 
 
 # ── a long conversation's transcript is its NEWEST rows ─────────

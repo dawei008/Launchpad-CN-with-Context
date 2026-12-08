@@ -55,7 +55,7 @@ const waiting = (n: number): AccountApplicationList => ({
     id: `app-${i}`, username: `applicant${i}`, contact_email: "", applied_at: null,
     source: null, approvable: true, problem: null,
   })),
-  total: n, groups: [], registration: { open: true, reason: null, limit: 100 },
+  total: n, offset: 0, limit: 50, groups: [], registration: { open: true, reason: null },
 });
 
 function mount(url = "/v2/users") {

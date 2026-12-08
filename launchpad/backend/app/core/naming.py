@@ -71,8 +71,8 @@ def validate_env_name(value: object) -> str:
     text = "" if value is None else str(value)
     if not text:
         raise ValueError(
-            f"env_name is required: set {ENV_NAME_ENV_VAR}. An empty name is the frozen "
-            "default environment; there is no default"
+            f"env_name is required: set {ENV_NAME_ENV_VAR}. Every resource name ends in "
+            "-<env_name>, so an empty name is refused; there is no default"
         )
     if text in FROZEN_ENV_NAMES:
         raise ValueError(f"env_name {text!r} is a frozen environment")
@@ -84,7 +84,8 @@ def validate_env_name(value: object) -> str:
     if text in RESERVED_ENV_NAMES:
         raise ValueError(
             f"env_name {text!r} is reserved: its index prefix `launchpad-{text}-` would "
-            "overlap the frozen default environment's `launchpad-kb-*` indices"
+            "also be the shape of a knowledge-base index named without an environment "
+            "(`launchpad-kb-<id>`)"
         )
     return text
 

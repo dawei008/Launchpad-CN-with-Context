@@ -14,7 +14,20 @@ import { hasFeature, useFeatures } from "../../../lib/capabilities";
 import { useWorkspace } from "../../../workspace/workspace-context";
 import { fmtTime } from "../../format";
 import { useV2Toast } from "../../hooks";
-import { Alert, Button, Card, type Column, Confirm, Field, LinkButton, Modal, Table, Tag } from "../../ui";
+import {
+  Alert,
+  Button,
+  Card,
+  type Column,
+  Confirm,
+  Field,
+  LinkButton,
+  Modal,
+  Pager,
+  SearchInput,
+  Table,
+  Tag,
+} from "../../ui";
 import { approvalPermissionChips, clampDays, DEFAULT_GRANT, DEFAULT_VALID_DAYS, MAX_EXTEND_DAYS } from "./common";
 import { grantOnApproval, useDataCreator } from "./dataCreator";
 import { DataCreatorApprovalField } from "./DataRole";
@@ -22,6 +35,11 @@ import { GrantChip } from "./tags";
 
 /** The backend's answer when this identity provider has no applications to decide. */
 const NOT_SUPPORTED = "applications.not_supported";
+/** One page of applications; the provider pages and counts them, so a page costs the same
+ *  however many wait. Also the most "reject selected" sends in one call. */
+const PAGE_SIZE = 50;
+/** how long typing in the search box rests before the list is asked again */
+const SEARCH_REST_MS = 300;
 
 type Loaded =
   | { state: "loading" }
@@ -37,6 +55,11 @@ type Loaded =
  * pending account (environments, validity, permissions) plus the provider's groups to
  * join, and creates the console account in the same step; rejecting deletes the
  * application. Renders nothing where accounts are not applied for through the console.
+ *
+ * The list is one page at a time, by login name, with how many wait in all: nothing limits
+ * how many people apply, and a page reads the same however many do. The applications on a
+ * page can be selected and rejected in one step, which is how an administrator clears a
+ * flood of them; each is still checked by the provider as one rejection is.
  *
  * The login name and the contact address are what a stranger typed: shown as text, and
  * the address is labelled as unverified.
@@ -57,6 +80,12 @@ export function AccountApplications({
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
   const [nonce, setNonce] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [page, setPage] = useState(1);
+  const [typed, setTyped] = useState("");
+  const [query, setQuery] = useState("");
+  // ids selected on the page shown; another page or another search starts with none
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [rejectingSelected, setRejectingSelected] = useState(false);
   const [rejecting, setRejecting] = useState<AccountApplication | null>(null);
   const [approving, setApproving] = useState<AccountApplication | null>(null);
   const [grants, setGrants] = useState<string[]>([]);
@@ -69,10 +98,27 @@ export function AccountApplications({
   const dataRole = useDataCreator(null, approving !== null).value;
 
   useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setQuery(typed.trim().toLowerCase());
+      setPage(1);
+    }, SEARCH_REST_MS);
+    return () => window.clearTimeout(timer);
+  }, [typed]);
+
+  useEffect(() => {
     let live = true;
+    setSelected(new Set());
     api
-      .listAccountApplications()
-      .then((list) => live && setLoaded({ state: "ready", list }))
+      .listAccountApplications({ offset: (page - 1) * PAGE_SIZE, limit: PAGE_SIZE, q: query || undefined })
+      .then((list) => {
+        if (!live) return;
+        // the last page emptied by a decision: show the one before it
+        if (list.items.length === 0 && list.total > 0 && page > 1) {
+          setPage(Math.max(1, Math.ceil(list.total / PAGE_SIZE)));
+          return;
+        }
+        setLoaded({ state: "ready", list });
+      })
       .catch((err: unknown) => {
         if (!live) return;
         if (err instanceof ApiError && err.code === NOT_SUPPORTED) setLoaded({ state: "absent" });
@@ -81,16 +127,30 @@ export function AccountApplications({
     return () => {
       live = false;
     };
-  }, [nonce]);
+  }, [nonce, page, query]);
   const reload = useCallback(() => setNonce((n) => n + 1), []);
-  const waiting =
-    loaded.state === "ready" ? loaded.list.total : loaded.state === "absent" ? "absent" : null;
+  // how many wait in all, not how many a search kept
+  const [waitingInAll, setWaitingInAll] = useState<number | null>(null);
+  useEffect(() => {
+    if (loaded.state === "ready" && !query) setWaitingInAll(loaded.list.total);
+  }, [loaded, query]);
+  const waiting = loaded.state === "absent" ? "absent" : waitingInAll;
   useEffect(() => onCount?.(waiting), [onCount, waiting]);
 
   if (loaded.state === "loading" || loaded.state === "absent") return null;
 
   const list = loaded.state === "ready" ? loaded.list : null;
   const offeredGroups = list?.groups ?? [];
+  const shown = list?.items ?? [];
+  const pages = Math.max(1, Math.ceil((list?.total ?? 0) / PAGE_SIZE));
+  const allSelected = shown.length > 0 && shown.every((a) => selected.has(a.id));
+  const toggle = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   const openApprove = (application: AccountApplication) => {
     setGrants([DEFAULT_GRANT]);
@@ -128,7 +188,57 @@ export function AccountApplications({
     }
   };
 
+  const rejectSelected = async () => {
+    const named = shown.filter((a) => selected.has(a.id)).map((a) => ({ id: a.id, username: a.username }));
+    if (named.length === 0) return;
+    setBusy(true);
+    try {
+      const result = await api.rejectAccountApplications(named);
+      if (result.rejected.length > 0) toast("success", t("usersPage.applications.rejectedMany", { count: result.rejected.length }));
+      if (result.refused.length > 0) {
+        toast(
+          "error",
+          t("usersPage.applications.keptMany", {
+            count: result.refused.length,
+            names: result.refused.map((a) => a.username).join("、"),
+            why: result.refused[0].why,
+          }),
+        );
+      }
+      if (result.rejected.length > 0) onDecided();
+    } catch (err) {
+      toast("error", t("usersPage.actionFailed", { msg: errorMessage(err) }));
+    } finally {
+      setBusy(false);
+      reload();
+    }
+  };
+
   const columns: Column<AccountApplication>[] = [
+    {
+      key: "select",
+      width: 32,
+      title: (
+        <input
+          type="checkbox"
+          checked={allSelected}
+          disabled={busy || shown.length === 0}
+          onChange={() => setSelected(allSelected ? new Set() : new Set(shown.map((a) => a.id)))}
+          aria-label={t("usersPage.applications.selectPage")}
+          data-testid="v2-applications-select-page"
+        />
+      ),
+      render: (a) => (
+        <input
+          type="checkbox"
+          checked={selected.has(a.id)}
+          disabled={busy}
+          onChange={() => toggle(a.id)}
+          aria-label={t("usersPage.applications.selectOne", { username: a.username })}
+          data-testid={`v2-applications-select-${a.id}`}
+        />
+      ),
+    },
     {
       key: "user",
       title: t("usersPage.applications.col.username"),
@@ -191,15 +301,31 @@ export function AccountApplications({
   return (
     <>
       <Card
-        title={t("usersPage.applications.title", { count: list?.total ?? 0 })}
+        title={t("usersPage.applications.title", { count: waitingInAll ?? list?.total ?? 0 })}
         sub={t("usersPage.applications.sub")}
         testId="v2-applications"
       >
         <div className="v2-toolbar">
+          <SearchInput
+            value={typed}
+            onChange={setTyped}
+            placeholder={t("usersPage.applications.search")}
+            testId="v2-applications-search"
+          />
           <Button onClick={reload} testId="v2-applications-refresh">
             <Icon name="refresh" size={14} />
             {t("v2.common.refresh")}
           </Button>
+          {selected.size > 0 && (
+            <Button
+              kind="danger"
+              disabled={busy}
+              onClick={() => setRejectingSelected(true)}
+              testId="v2-applications-reject-selected"
+            >
+              {t("usersPage.applications.rejectSelected", { count: selected.size })}
+            </Button>
+          )}
         </div>
         {loaded.state === "failed" && (
           <Alert tone="warn" testId="v2-applications-failed">
@@ -208,9 +334,7 @@ export function AccountApplications({
         )}
         {list && !list.registration.open && (
           <Alert tone="info" testId="v2-applications-closed">
-            {list.registration.reason === "limit reached"
-              ? t("usersPage.applications.closedAtLimit", { limit: list.registration.limit ?? 0 })
-              : t("usersPage.applications.closed")}
+            {t("usersPage.applications.closed")}
           </Alert>
         )}
         {list && (list.unclassified_total ?? 0) > 0 && (
@@ -226,11 +350,28 @@ export function AccountApplications({
             columns={columns}
             rows={list.items}
             rowKey={(a) => a.id}
-            empty={t("usersPage.applications.empty")}
+            empty={t(query ? "usersPage.applications.noMatch" : "usersPage.applications.empty")}
             testId="v2-applications-table"
           />
         )}
+        {list && list.total > PAGE_SIZE && (
+          <Pager page={Math.min(page, pages)} pages={pages} total={list.total} onPage={setPage} testId="v2-applications-pager" />
+        )}
       </Card>
+
+      <Confirm
+        open={rejectingSelected}
+        title={t("usersPage.applications.rejectManyTitle")}
+        body={t("usersPage.applications.rejectManyBody", { count: selected.size })}
+        confirmLabel={t("v2.users.action.reject")}
+        danger
+        busy={busy}
+        onConfirm={() => {
+          setRejectingSelected(false);
+          void rejectSelected();
+        }}
+        onClose={() => setRejectingSelected(false)}
+      />
 
       <Confirm
         open={rejecting !== null}

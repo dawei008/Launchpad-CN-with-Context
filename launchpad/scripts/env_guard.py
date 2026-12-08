@@ -78,7 +78,8 @@ def require_stack_name(value: object, env_name: str, *, source: str) -> str:
         raise FrozenEnvironmentError(f"{source} is empty: name the stack explicitly")
     if text in FROZEN_STACK_NAMES:
         raise FrozenEnvironmentError(
-            f"{source} {text!r} is a stack of the frozen default environment"
+            f"{source} {text!r} is a stack name without an environment name; no named "
+            "environment owns it"
         )
     if not text.endswith(f"-{env_name}"):
         raise FrozenEnvironmentError(

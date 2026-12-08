@@ -560,6 +560,7 @@ ROUTE_POLICY: dict[tuple[str, str], str] = {
     ("GET", "/api/users/applications"): ADMIN,
     ("POST", "/api/users/applications/{application_id}/approve"): ADMIN,
     ("POST", "/api/users/applications/{application_id}/reject"): ADMIN,
+    ("POST", "/api/users/applications/reject"): ADMIN,
     # ---- workspace administration (hub-global, see WORKSPACE_EXEMPT) ----
     ("GET", "/api/workspaces"): MEMBER,  # returns only the caller's workspaces
     ("POST", "/api/workspaces"): ADMIN,
@@ -688,6 +689,7 @@ WORKSPACE_EXEMPT: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/api/users/applications"),
         ("POST", "/api/users/applications/{application_id}/approve"),
         ("POST", "/api/users/applications/{application_id}/reject"),
+        ("POST", "/api/users/applications/reject"),
         ("GET", "/api/workspaces"),
         ("POST", "/api/workspaces"),
         ("GET", "/api/workspaces/hub-identity"),

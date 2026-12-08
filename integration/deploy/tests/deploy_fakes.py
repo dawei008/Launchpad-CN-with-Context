@@ -330,6 +330,9 @@ class Account:
         #: 自己拥有 VPC 的栈：在网络栈自己拥有 VPC 的已有环境里，数据服务的网络栈、构建主机栈是这样
         self.own_vpc: set[str] = set()
         self.vpc_quota = 5
+        #: 每个可用区的 NAT 网关配额；账户里已有的 NAT 网关所在的可用区（新建的 VPC 的那一个落在 a）
+        self.nat_quota = 5
+        self.nat_zones: list[str] = [f"{fakes.REGION}b", f"{fakes.REGION}a"]
         self.retention: dict[str, int] = {}
         #: describe_parameters 先回一页空的再回结果（真的接口带过滤条件时会这样）。
         self.empty_first_page = True
@@ -580,9 +583,28 @@ class _Client:
         return {"Vpcs": [{"CidrBlock": block} for block in self._account.vpcs]}
 
     def get_service_quota(self, *, ServiceCode: str, QuotaCode: str) -> dict[str, Any]:  # noqa: N803
-        assert (ServiceCode, QuotaCode) == ("vpc", "L-F678F1CE")
+        assert ServiceCode == "vpc" and QuotaCode in ("L-F678F1CE", "L-FE5A380F"), (ServiceCode, QuotaCode)
         self._account.calls.append(f"service-quotas:GetServiceQuota {QuotaCode}")
-        return {"Quota": {"Value": float(self._account.vpc_quota)}}
+        return {"Quota": {"Value": float(self._account.vpc_quota if QuotaCode == "L-F678F1CE" else self._account.nat_quota)}}
+
+    def describe_availability_zones(self) -> dict[str, Any]:
+        self._account.calls.append("ec2:DescribeAvailabilityZones")
+        return {"AvailabilityZones": [{"ZoneName": f"{fakes.REGION}{letter}", "State": "available", "ZoneType": "availability-zone"} for letter in "cab"]}
+
+    def describe_nat_gateways(self, *, Filter: list[dict[str, Any]], NextToken: str | None = None) -> dict[str, Any]:  # noqa: N803
+        # 这个操作的过滤参数叫 Filter（不是 Filters）；只数占配额的三种状态
+        assert Filter == [{"Name": "state", "Values": ["pending", "available", "deleting"]}], Filter
+        self._account.calls.append("ec2:DescribeNatGateways")
+        return {"NatGateways": [{"NatGatewayId": f"nat-{index:017x}", "SubnetId": f"subnet-{index:017x}", "State": "available"} for index, _ in enumerate(self._account.nat_zones)]}
+
+    def describe_subnets(self, *, Filters: list[dict[str, Any]] | None = None, SubnetIds: list[str] | None = None, NextToken: str | None = None) -> dict[str, Any]:  # noqa: N803
+        if Filters is not None:
+            assert Filters == [{"Name": "default-for-az", "Values": ["true"]}] and SubnetIds is None, Filters
+            self._account.calls.append("ec2:DescribeSubnets default-for-az")
+            return {"Subnets": []}
+        self._account.calls.append("ec2:DescribeSubnets")
+        zones = dict(enumerate(self._account.nat_zones))
+        return {"Subnets": [{"SubnetId": subnet, "AvailabilityZone": zones[int(subnet.removeprefix("subnet-"), 16)]} for subnet in SubnetIds or []]}
 
     # logs
     def put_retention_policy(self, *, logGroupName: str, retentionInDays: int) -> dict[str, Any]:  # noqa: N803

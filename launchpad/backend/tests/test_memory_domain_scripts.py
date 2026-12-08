@@ -477,7 +477,7 @@ def test_teardown_requires_the_env_flag(env_t1, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("stack,reason", [
-    ("launchpad-cn-ec2", "frozen default environment"),
+    ("launchpad-cn-ec2", "no named environment owns it"),
     ("launchpad-cn-ec2-t2", "must end in '-t1'"),
 ])
 def test_teardown_refuses_a_host_stack_of_another_environment(
@@ -502,7 +502,7 @@ def test_delete_target_never_deletes_an_unsuffixed_stack(
     """Last line of defence, whatever the configured environment is."""
     teardown = _load_script("teardown")
     _no_aws(teardown, monkeypatch)
-    with pytest.raises(ValueError, match="frozen default environment"):
+    with pytest.raises(ValueError, match="no named environment owns it"):
         teardown.delete_target(kind, stack, "cn-northwest-1")
 
 
@@ -511,7 +511,7 @@ def test_collect_targets_refuses_an_unsuffixed_host_stack_name(env_t1, monkeypat
     cfn = StubCloudFormation()
     _wire(monkeypatch, teardown, cfn, existing=set())
     monkeypatch.setenv(teardown.EC2_STACK_NAME_ENV, "launchpad-cn-ec2")
-    with pytest.raises(ValueError, match="frozen default environment"):
+    with pytest.raises(ValueError, match="no named environment owns it"):
         teardown.collect_targets("cn-northwest-1")
     assert cfn.ops("describe_stacks") == []
 

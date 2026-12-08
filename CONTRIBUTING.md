@@ -86,7 +86,7 @@ make <段>            # 单独一段，名字见下表；make coa、make launchp
 
 两个产品共用一个版本号，在根目录的 [`VERSION`](VERSION) 里。改版本号：改 `VERSION`，跑 `make version-sync`，提交。
 
-清单和锁文件里的版本号是它的副本（包管理器要求清单里写死），README 页首的版本徽章也是一份副本；它们由 `tools/release/version.py` 写入和核对。
+清单和锁文件里的版本号是它的副本（包管理器要求清单里写死），由 `tools/release/version.py` 写入和核对。README 页首的版本徽章不是副本：它读公开仓库最新的发布，公开之前显示上一版。
 运行时显示的版本直接读 `VERSION`：COA 的 `runtime-config.json`，Launchpad 的 `/api/health`、接口文档和控制台侧栏。
 COA 上下文服务的镜像标签默认是 `v<VERSION>-<短提交号>`。
 仓库里出现第二个 `VERSION`、某个副本不一致、或者新加的清单没有归类，`make version-check` 都会失败。

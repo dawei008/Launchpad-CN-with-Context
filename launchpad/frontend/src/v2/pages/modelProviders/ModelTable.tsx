@@ -10,7 +10,7 @@ import { Switch } from "./Switch";
 
 type Actions = ReturnType<typeof useModelProviderActions>;
 
-/** Capability chips (`tools ✓/✗`, `stream`, `vision`, `temp`, `top_p`, `max 16384`, `judge 4096`,
+/** Capability chips (`tools ✓/✗`, `stream`, `vision`, `documents`, `temp`, `top_p`, `max 16384`, `judge 4096`,
  *  `dim 1024`); each chip's tooltip names where the value came from (`capability_sources`). */
 export function CapabilityChips({ model }: { model: ModelRowOut }) {
   const { t } = useTranslation();

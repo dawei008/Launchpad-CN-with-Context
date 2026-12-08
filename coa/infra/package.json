@@ -1,6 +1,6 @@
 {
   "name": "coa-infra",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "description": "SemanticContext CDK Infrastructure (TypeScript)",
   "private": true,
   "scripts": {

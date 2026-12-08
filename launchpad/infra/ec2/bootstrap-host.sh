@@ -139,7 +139,7 @@ refuse_boot() {
   exit 1
 }
 if [ -z "$LAUNCHPAD_BOOT_ENV_NAME" ]; then
-  refuse_boot "EnvName is empty: that is the frozen default environment. Create the stack with an explicit EnvName; there is no default"
+  refuse_boot "EnvName is empty: every resource name ends in -<EnvName>, so an empty name is refused. Create the stack with an explicit EnvName; there is no default"
 fi
 for word in $FROZEN_ENV_NAMES; do
   [ "$LAUNCHPAD_BOOT_ENV_NAME" != "$word" ] || refuse_boot "EnvName '$LAUNCHPAD_BOOT_ENV_NAME' is a frozen environment"

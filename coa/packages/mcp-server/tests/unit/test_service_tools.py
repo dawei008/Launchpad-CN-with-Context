@@ -1510,6 +1510,26 @@ class TestServerStartUp:
         # The schema the deployed server publishes (server.py's own registration), not the harness's.
         _assert_numeric_options_are_plain({name: tool["inputSchema"] for name, tool in tools.items()})
 
+    @pytest.mark.parametrize("env", [{}, SERVICE_ENV], ids=["stock", "service"])
+    def test_every_tool_is_marked_read_only_in_the_answer_to_tools_list(self, env: dict[str, str]) -> None:
+        """A client that finds no ``readOnlyHint`` treats the tool as one that writes and asks a person before
+        every call. Read off the JSON the server sends for ``tools/list`` (the low-level handler's result,
+        serialised as the session serialises it), in both modes. ``destructiveHint`` / ``idempotentHint``
+        mean something only for a tool that writes, so they are absent."""
+        done = _import_server(
+            env,
+            "from mcp import types\n"
+            "handler = server.mcp._mcp_server.request_handlers[types.ListToolsRequest]\n"
+            "answer = asyncio.run(handler(types.ListToolsRequest(method='tools/list')))\n"
+            "wire = answer.model_dump(by_alias=True, mode='json', exclude_none=True)\n"
+            "print(json.dumps({t['name']: t.get('annotations') for t in wire['tools']}))\n",
+        )
+        assert done.returncode == 0, done.stderr
+        annotations = json.loads(done.stdout)
+        assert sorted(annotations) == sorted(SERVICE_TOOL_NAMES if env else TOOL_NAMES)
+        for name, given in annotations.items():
+            assert given == {"readOnlyHint": True, "openWorldHint": False}, name
+
     def test_the_deployed_server_publishes_the_tool_list_of_before_unless_the_default_is_configured(self) -> None:
         """server.py's own registration, in a fresh interpreter. Without ``MCP_SERVICE_DEFAULT_INCLUDE_PROPERTIES``
         (an unchanged deployment) and with ``true``: exactly the stored tool list. With ``false``: the one

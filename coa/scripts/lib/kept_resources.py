@@ -176,8 +176,8 @@ def report(args: argparse.Namespace) -> int:
     data = data_rows(kept)
     if not data:
         return 0
-    print(f"Kept: {len(data)} resource(s) that hold data, on purpose (data_retention=retain). They are in no")
-    print("  stack now and keep their names:")
+    print(f"Kept: {len(data)} resource(s) that hold data, on purpose (a retain policy in their stack). They are in")
+    print("  no stack now and keep their names:")
     print_resources(data, sys.stdout)
     if len(kept) > len(data):
         print(f"  Also kept, by their own retain policy: {len(kept) - len(data)} other resource(s) (see the record).")

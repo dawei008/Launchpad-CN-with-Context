@@ -57,7 +57,7 @@ ROW_SOURCES: tuple[str, ...] = (SOURCE_PROBED, SOURCE_MANUAL)
 FIELD_SOURCES: tuple[str, ...] = (*ROW_SOURCES, SOURCE_UNKNOWN)
 # The capability fields a probe may settle; everything else is `manual`.
 CAPABILITY_FIELDS: tuple[str, ...] = (
-    "tools", "streaming", "vision", "temperature", "top_p", "default_max_tokens",
+    "tools", "streaming", "vision", "documents", "temperature", "top_p", "default_max_tokens",
     "max_output_tokens", "default_judge_max_tokens", "embedding_dimension",
     "embedding_max_chars",
 )
@@ -74,8 +74,9 @@ PROBED_CAPABILITY_FIELDS: tuple[str, ...] = (
 DEFAULT_EMBEDDING_MAX_CHARS = 8000
 
 # Model-spec grammar (admin tooling and tests): comma-separated `api_model_name[:trait[+trait…]]`;
-# traits `tools` (default), `notools`, `vision`, `nostream`, `notemp`, `max=<n>`, `judge=<n>`.
-_MODEL_TRAITS = frozenset({"tools", "notools", "vision", "nostream", "notemp"})
+# traits `tools` (default), `notools`, `vision`, `documents`, `nostream`, `notemp`, `max=<n>`,
+# `judge=<n>`.
+_MODEL_TRAITS = frozenset({"tools", "notools", "vision", "documents", "nostream", "notemp"})
 _MODEL_TRAIT_VALUES = frozenset({"max", "judge"})
 
 # The keys of a catalog row in its dict shape (``schemas.agent.model_catalog_table()``) —
@@ -105,8 +106,8 @@ def parse_provider_models(spec: str) -> list[tuple[str, dict[str, Any]]]:
         name = name.strip()
         if not name or any(ch.isspace() for ch in name):
             raise ValueError(f"model catalog override: bad model name in {item!r}")
-        traits: dict[str, Any] = {"tools": True, "vision": False, "streaming": True,
-                                  "temperature": True}
+        traits: dict[str, Any] = {"tools": True, "vision": False, "documents": False,
+                                  "streaming": True, "temperature": True}
         for trait in filter(None, (t.strip() for t in trait_text.split("+"))):
             key, has_value, value = trait.partition("=")
             if has_value and key in _MODEL_TRAIT_VALUES:
@@ -279,6 +280,9 @@ class ModelRow:
     source: str
     id: str | None = None
     sort_order: int = 0
+    # Takes a PDF as a document content block. Not part of the dict shapes below: only the
+    # attachment rule reads it (``schemas.agent.supports_native_documents``).
+    documents: bool = False
 
     def legacy(self) -> dict[str, Any]:
         """This model in its dict shape (``schemas.agent.model_catalog_table()``)."""

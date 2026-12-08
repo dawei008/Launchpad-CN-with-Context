@@ -44,10 +44,59 @@ def test_before_a_vpc_is_built_one_vpc_and_one_address_must_fit(check, world) ->
     assert check("pre", "1n", **NOT_YET)[1] == ["quota.elastic_ip"]
 
 
+def _nat_check(result) -> dict:
+    (found,) = [item for item in result["checks"] if item["id"] == "quota.nat_gateways_per_zone"]
+    return found
+
+
+def test_before_a_vpc_is_built_the_first_zone_must_have_room_for_its_nat_gateway(check, world) -> None:
+    # 区域列出 a、b、c（应答里的顺序是乱的），账户里没有默认子网：NAT 网关落在 a，a 里已有 1 个
+    _drop_new_environment(world, "lpcoa-v3-addresses")
+    world.quotas["L-FE5A380F"] = 2.0
+    code, failed, result = check("pre", "1n", **NOT_YET)
+    assert (code, failed) == (EXIT_OK, [])
+    assert _nat_check(result)["actual"] == {"limit": 2, "used": 1, "left": 1}
+    assert "可用区 cn-northwest-1a 的 NAT 网关" in _nat_check(result)["expected"]
+    world.quotas["L-FE5A380F"] = 1.0  # 满了：VPC 栈会建到 NAT 网关就回滚
+    code, failed, result = check("pre", "1n", **NOT_YET)
+    assert (code, failed) == (EXIT_FAILED, ["quota.nat_gateways_per_zone"])
+    assert "L-FE5A380F" in _nat_check(result)["expected"] and "装进已有的 VPC" in _nat_check(result)["expected"]
+
+
+def test_deleting_and_pending_nat_gateways_count_and_deleted_ones_do_not(check, world) -> None:
+    _drop_new_environment(world, "lpcoa-v3-addresses")
+    world.quotas["L-FE5A380F"] = 3.0
+    zone_a = "subnet-0aaa1111bbbb2222c"
+    world.nat_gateways += [
+        {"NatGatewayId": "nat-0f0f0f0f0f0f0f0f1", "SubnetId": zone_a, "State": "deleting"},
+        {"NatGatewayId": "nat-0f0f0f0f0f0f0f0f2", "SubnetId": zone_a, "State": "deleted"},
+        {"NatGatewayId": "nat-0f0f0f0f0f0f0f0f3", "SubnetId": zone_a, "State": "failed"},
+    ]
+    code, failed, result = check("pre", "1n", **NOT_YET)
+    assert (code, failed) == (EXIT_OK, [])
+    assert _nat_check(result)["actual"]["used"] == 2
+    world.nat_gateways.append({"NatGatewayId": "nat-0f0f0f0f0f0f0f0f4", "SubnetId": zone_a, "State": "pending"})
+    assert check("pre", "1n", **NOT_YET)[1] == ["quota.nat_gateways_per_zone"]
+
+
+def test_with_default_subnets_the_nat_gateway_goes_to_the_first_zone_that_has_one(check, world) -> None:
+    # Fn::GetAZs 只列有默认子网的可用区：只有 b、c 有，NAT 网关落在 b
+    _drop_new_environment(world, "lpcoa-v3-addresses")
+    world.default_subnets = [{"SubnetId": "subnet-0c0c0c0c0c0c0c0c1", "AvailabilityZone": "cn-northwest-1c"},
+                             {"SubnetId": "subnet-0b0b0b0b0b0b0b0b1", "AvailabilityZone": "cn-northwest-1b"}]
+    world.nat_gateways.append({"NatGatewayId": "nat-0b0b0b0b0b0b0b0b2", "SubnetId": "subnet-0ddd3333eeee4444f", "State": "available"})
+    world.quotas["L-FE5A380F"] = 2.0  # a 里 1 个（放得下），b 里 2 个（满了）
+    code, failed, result = check("pre", "1n", **NOT_YET)
+    assert failed == ["quota.nat_gateways_per_zone"]
+    assert "可用区 cn-northwest-1b 的 NAT 网关" in _nat_check(result)["expected"]
+
+
 def test_a_vpc_stack_that_exists_is_not_counted_again(check, world) -> None:
     world.quotas["L-F678F1CE"] = float(len(world.vpcs))
     world.quotas["L-0263D0A3"] = float(len(world.addresses))
+    world.quotas["L-FE5A380F"] = 1.0  # 它自己的 NAT 网关已经在那个可用区里
     assert check("pre", "1n")[0] == EXIT_OK
+    assert not [call for call in world.calls if call[:2] == ("ec2", "describe_nat_gateways")]
 
 
 def test_a_given_vpc_needs_no_room_for_a_vpc(check, world) -> None:
@@ -55,7 +104,7 @@ def test_a_given_vpc_needs_no_room_for_a_vpc(check, world) -> None:
     world.quotas["L-F678F1CE"] = 0.0
     code, failed, result = check("pre", "1n", **NOT_YET, **GIVEN)
     assert code == EXIT_OK and failed == []
-    assert not [call for call in world.calls if call[:2] == ("service-quotas", "get_service_quota")]
+    assert not [call for call in world.calls if call[:2] in (("service-quotas", "get_service_quota"), ("ec2", "describe_nat_gateways"))]
     assert "network.py given" in str(result)
 
 

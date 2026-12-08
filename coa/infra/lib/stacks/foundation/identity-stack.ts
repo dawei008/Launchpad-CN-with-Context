@@ -456,7 +456,7 @@ export class IdentityStack extends SCLStack {
     output(
       "ApplicationsFunctionName",
       idp.applicationsFunction.functionName,
-      "Lambda that lists, approves, rejects and clears out applications for an account, and nothing else; the Launchpad console may invoke it",
+      "Lambda that lists, approves and rejects applications for an account, and nothing else; the Launchpad console may invoke it",
     );
     output(
       "AdminPasswordSecretName",

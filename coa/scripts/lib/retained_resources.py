@@ -18,6 +18,12 @@ the deploy path: deploy.sh uses only the record these leave behind
               existing resource under each fixed name a kept resource would get,
               and says which exist and what can be done.
 
+`prune`       destroy.sh, at its end, before kept_resources.py reports: looks for each
+              recorded resource of a stack that is gone and drops from the record the
+              ones that are not there any more (the operator deleted them with the
+              printed commands), so that a run after that lists only what still exists.
+              A lookup that fails keeps the row.
+
 `leftovers`   an operator, after a stack's FIRST creation failed and before the
               retry. Reads the failed stack's template (it is still there until the
               stack is deleted) and looks for what exists under the fixed names of
@@ -25,7 +31,7 @@ the deploy path: deploy.sh uses only the record these leave behind
               has to be deleted by hand before the stack is deleted and created
               again, or the retry fails on the name. Refuses a stack that is live.
 
-Exit status. record: 0 (a failed lookup is a warning; the teardown goes on).
+Exit status. record, prune: 0 (a failed lookup is a warning; the teardown goes on).
 collisions, leftovers: 0 none found, 1 at least one, 3 none found but some lookup
 failed, 2 usage (leftovers: also a stack that did not fail its creation).
 """
@@ -45,6 +51,7 @@ from kept_resources import (  # noqa: E402
     KINDS,
     OTHER_KIND,
     add_deployment,
+    data_rows,
     kind_of,
     ledger_path,
     print_what_to_do,
@@ -146,6 +153,29 @@ def record(args: argparse.Namespace) -> int:
         print("  To remove the deployment WITH its data instead: deploy it once more with")
         print("  SCL_DATA_RETENTION=ephemeral (that turns the retain policies and deletion protection off")
         print("  in place), then run this script again.")
+    return 0
+
+
+# ── prune ────────────────────────────────────────────────────────────────────
+
+
+def prune(args: argparse.Namespace) -> int:
+    path = ledger_path(args.prefix, args.env, args.region)
+    gone = {spec.partition("@")[0] for spec in args.gone}
+    rows = read_ledger(path)
+    absent: list[dict[str, str]] = []
+    for row in data_rows([row for row in rows if row["stack"] in gone]):
+        found, note = exists(row["type"], row["physical_id"], args.region)
+        if found is None:
+            warn(f"Could not look for {kind_of(row['type'])} {row['physical_id']}, so it stays listed: {note}")
+        elif not found:
+            absent.append(row)
+    if not absent:
+        return 0
+    write_ledger(path, [row for row in rows if row not in absent])
+    print(f"Not there any more, so no longer recorded as kept ({path}):")
+    for row in absent:
+        print(f"    {kind_of(row['type']):<40} {row['physical_id']}   (was in {row['stack']})")
     return 0
 
 
@@ -422,6 +452,11 @@ def main(argv: list[str] | None = None) -> int:
     add_deployment(sub)
     sub.add_argument("--stack", action="append", default=[], metavar="NAME[@REGION]")
     sub.set_defaults(run=record)
+
+    sub = commands.add_parser("prune", help="drop from the record what the deleted stacks kept and is gone since")
+    add_deployment(sub)
+    sub.add_argument("--gone", action="append", default=[], metavar="NAME[@REGION]")
+    sub.set_defaults(run=prune)
 
     sub = commands.add_parser("collisions", help="look for existing resources under the names of stacks to create")
     add_deployment(sub)

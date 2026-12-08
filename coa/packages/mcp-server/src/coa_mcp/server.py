@@ -41,7 +41,7 @@ from .clients.lambda_client import LambdaClient
 from .config import MCPConfig
 from .end_user import EndUser, current_call_identity, no_user_refusal
 from .service_mode import load_service_config, serve_session_scope
-from .tools import discovery, execution
+from .tools import READ_ONLY, discovery, execution
 
 logger = structlog.get_logger(__name__)
 
@@ -350,7 +350,7 @@ def _metric_schema_flags(profile: dict) -> dict[str, str]:
     return flags
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 async def list_metrics(
     ctx: Context,
     namespaceId: str,
@@ -422,7 +422,7 @@ async def list_metrics(
         raise
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 async def describe_schema(
     ctx: Context,
     namespaceId: str,
@@ -504,7 +504,7 @@ QueryStrategyLiteral = Literal[
 _INCLUDE_DEBUG_INFO_DEFAULT = True
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 async def query(
     ctx: Context,
     query: str,
@@ -615,7 +615,7 @@ async def query(
         raise
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 async def translate_sparql(
     ctx: Context,
     query: str,
@@ -671,7 +671,7 @@ async def translate_sparql(
         raise
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 async def rag_retrieval(
     ctx: Context,
     query: str,
@@ -741,7 +741,7 @@ async def rag_retrieval(
         raise
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 async def graph_traversal(
     ctx: Context,
     startUri: str,

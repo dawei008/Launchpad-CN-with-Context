@@ -22,7 +22,7 @@ if [ -z "$PREFIX" ]; then
 fi
 for frozen in $FROZEN_MIRROR_PREFIXES; do
   if [ "$PREFIX" = "$frozen" ]; then
-    echo "mirror_base_images: prefix '$PREFIX' holds the frozen default environment's base images; refused" >&2
+    echo "mirror_base_images: prefix '$PREFIX' is reserved: ECR repositories are account-wide, so the prefix names this environment (e.g. base-<env>); refused" >&2
     exit 2
   fi
 done

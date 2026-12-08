@@ -52,7 +52,7 @@ from sqlglot import ErrorLevel, exp
 from sqlglot.tokens import TokenType
 
 from .judged_statement import RECOGNIZED_UNITS as _UNITS_OF_TIME
-from .table_qualifier import bound_cte
+from .table_qualifier import bound_cte, read_two_ways
 from .written_meaning import asked_of, ensure_meaning_is_kept
 from .written_statement import ensure_constants_stay_constants
 
@@ -123,8 +123,9 @@ def with_cte_names_of_their_own(tree: exp.Expression) -> exp.Expression:
 
     Raises:
         sqlglot.errors.UnsupportedError: A reference is a CTE on one engine and
-            a stored table on another. With the CTE renamed the engines that
-            bound it to the CTE would read the stored table instead, which is
+            a stored table on another, or one CTE on one engine and another CTE
+            on another. Renamed by the strict rule, the engines that bound it
+            otherwise would read the stored table, or the other CTE, which is
             another statement than was asked.
     """
     ctes = [
@@ -136,13 +137,14 @@ def with_cte_names_of_their_own(tree: exp.Expression) -> exp.Expression:
         return tree
     references: list[tuple[exp.Table, exp.CTE]] = []
     for table in tree.find_all(exp.Table):
+        if read_two_ways(table) is not None:
+            raise sqlglot.errors.UnsupportedError(
+                "a table name of the statement is a common table expression on one engine and a stored table, "
+                "or another common table expression, on another"
+            )
         cte = bound_cte(table)
         if cte is not None:
             references.append((table, cte))
-        elif bound_cte(table, on_any_engine=True) is not None:
-            raise sqlglot.errors.UnsupportedError(
-                "a table name of the statement is a common table expression on one engine and a stored table on another"
-            )
     taken = {str(node.this).lower() for node in tree.find_all(exp.Identifier)}
     # Of the statement (its parts, names and constants in order): the same statement gets the same names every time.
     parts = (

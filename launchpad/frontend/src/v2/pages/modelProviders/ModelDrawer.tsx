@@ -26,6 +26,7 @@ interface FormState {
   tools: boolean;
   streaming: boolean;
   vision: boolean;
+  documents: boolean;
   temperature: boolean;
   top_p: boolean;
   default_max_tokens: string;
@@ -45,6 +46,7 @@ function fromModel(m: ModelRowOut | null, kind: ModelRowKind): FormState {
     tools: m?.tools ?? true,
     streaming: m?.streaming ?? true,
     vision: m?.vision ?? false,
+    documents: m?.documents ?? false,
     temperature: m?.inference_params?.temperature ?? true,
     top_p: m?.inference_params?.top_p ?? true,
     default_max_tokens: m?.default_max_tokens != null ? String(m.default_max_tokens) : "",
@@ -67,6 +69,7 @@ function capabilities(form: FormState): Partial<ModelCapabilityFields> {
     tools: form.tools,
     streaming: form.streaming,
     vision: form.vision,
+    documents: form.documents,
     inference_params: { temperature: form.temperature, top_p: form.top_p },
     max_output_tokens: intOrNull(form.max_output_tokens),
     default_judge_max_tokens: intOrNull(form.default_judge_max_tokens),
@@ -83,6 +86,7 @@ function changedCapabilities(form: FormState, m: ModelRowOut): Partial<ModelCapa
   if (next.tools !== undefined && next.tools !== m.tools) out.tools = next.tools;
   if (next.streaming !== undefined && next.streaming !== m.streaming) out.streaming = next.streaming;
   if (next.vision !== undefined && next.vision !== m.vision) out.vision = next.vision;
+  if (next.documents !== undefined && next.documents !== m.documents) out.documents = next.documents;
   if (
     next.inference_params &&
     (next.inference_params.temperature !== (m.inference_params?.temperature ?? true) ||
@@ -177,7 +181,7 @@ export function ModelDrawer({
         // without a probe the admin's values are the row (`source: manual`); with one they
         // are overrides applied after the probed values
         const overrides = capabilities(form);
-        if (!probe || form.kind === "embedding" || form.vision || overrides.max_output_tokens || overrides.default_judge_max_tokens || overrides.default_max_tokens) {
+        if (!probe || form.kind === "embedding" || form.vision || form.documents || overrides.max_output_tokens || overrides.default_judge_max_tokens || overrides.default_max_tokens) {
           body.overrides = probe ? pickOverrides(overrides, form) : overrides;
         }
         saved = await api.modelProviders.addModel(provider.id, body);
@@ -267,7 +271,7 @@ export function ModelDrawer({
         {chat ? (
           <>
             <div className="v2-checks">
-              {(["tools", "streaming", "vision", "temperature", "top_p"] as const).map((key) => (
+              {(["tools", "streaming", "vision", "documents", "temperature", "top_p"] as const).map((key) => (
                 <label className="v2-check" key={key}>
                   <input type="checkbox" checked={form[key]} onChange={(e) => set(key, e.target.checked)} data-testid={`v2-mp-model-${key}`} />
                   {t(`modelProviders.cap.${key}`)}
@@ -316,7 +320,7 @@ export function ModelDrawer({
   );
 }
 
-/** With a probe on, only the fields a probe cannot settle (vision, budgets) are
+/** With a probe on, only the fields a probe cannot settle (vision, documents, budgets) are
  *  sent as overrides — the probed booleans would otherwise all turn `manual`. */
 function pickOverrides(all: Partial<ModelCapabilityFields>, form: FormState): Partial<ModelCapabilityFields> {
   const out: Partial<ModelCapabilityFields> = {};
@@ -325,6 +329,7 @@ function pickOverrides(all: Partial<ModelCapabilityFields>, form: FormState): Pa
     return out;
   }
   if (form.vision) out.vision = true;
+  if (form.documents) out.documents = true;
   if (all.default_max_tokens != null) out.default_max_tokens = all.default_max_tokens;
   if (all.max_output_tokens != null) out.max_output_tokens = all.max_output_tokens;
   if (all.default_judge_max_tokens != null) out.default_judge_max_tokens = all.default_judge_max_tokens;

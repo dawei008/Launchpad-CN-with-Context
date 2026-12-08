@@ -55,7 +55,7 @@ const bobShared: ModelProviderOut = {
 const glm: ModelRowOut = {
   id: "md_glm", provider_id: "mp_modelgw", model_id: "litellm.glm-5.3", api_model_name: "litellm.glm-5.3",
   label: "GLM 5.3 (Z.AI · global)", kind: "chat", enabled: true, is_default: true, tools: true, streaming: true, vision: false,
-  inference_params: { temperature: true, top_p: true }, default_max_tokens: 16384, max_output_tokens: 16384,
+  documents: false, inference_params: { temperature: true, top_p: true }, default_max_tokens: 16384, max_output_tokens: 16384,
   default_judge_max_tokens: 4096, embedding_dimension: null, embedding_max_chars: null, source: "manual",
   capability_sources: {}, probe: null, sort_order: 0,
 };
@@ -431,6 +431,21 @@ describe("writes go through the typed client", () => {
       }),
     );
     await waitFor(() => expect(screen.queryByTestId("v2-mp-model-drawer")).toBeNull());
+  });
+
+  it("edit drawer: images and documents are two capabilities, ticked one by one", async () => {
+    renderAt(true);
+    await screen.findByTestId("v2-mp-models");
+    expect(screen.getByTestId("v2-mp-cap-litellm.kimi-k3-vision").textContent).toContain("✓");
+    expect(screen.getByTestId("v2-mp-cap-litellm.kimi-k3-documents").textContent).toContain("✗");
+    fireEvent.click(screen.getByTestId("v2-mp-model-edit-litellm.kimi-k3"));
+    const drawer = await screen.findByTestId("v2-mp-model-drawer");
+    const documents = within(drawer).getByTestId("v2-mp-model-documents") as HTMLInputElement;
+    expect(documents.checked).toBe(false);
+    expect((within(drawer).getByTestId("v2-mp-model-vision") as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(documents);
+    fireEvent.click(within(drawer).getByTestId("v2-mp-model-save"));
+    await waitFor(() => expect(mp.updateModel).toHaveBeenCalledWith("mp_modelgw", "md_kimi", { documents: true }));
   });
 
   it("add model drawer: probe on add is the default and the overrides stay minimal", async () => {

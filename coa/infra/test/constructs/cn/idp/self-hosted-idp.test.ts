@@ -827,8 +827,6 @@ describe("SelfHostedIdp", () => {
         "IDP_ADMIN_GROUP",
         "IDP_ADMIN_USERNAME",
         "IDP_APPLICATION_GROUPS",
-        "IDP_APPLICATION_LIMIT",
-        "IDP_APPLICATION_TTL_DAYS",
         "IDP_BOOTSTRAP_CLIENT_ID",
         "IDP_BOOTSTRAP_SECRET_ARN",
         "IDP_ENTRY_ORIGIN",
@@ -841,15 +839,22 @@ describe("SelfHostedIdp", () => {
           initializer[1].Properties.Environment.Variables.IDP_ADMIN_USERNAME ??
           initializer[1].Properties.Environment.Variables.IDP_ADMIN_EMAIL,
         IDP_APPLICATION_GROUPS: "launchpad-users",
-        IDP_APPLICATION_LIMIT: "100",
-        IDP_APPLICATION_TTL_DAYS: "14",
       });
-      // The initializer opens the page by the same rule, so it is given the same numbers.
       expect(initializer[1].Properties.Environment.Variables).toMatchObject({
         IDP_APPLICATION_GROUPS: "launchpad-users",
-        IDP_APPLICATION_LIMIT: "100",
-        IDP_APPLICATION_TTL_DAYS: "14",
       });
+    });
+
+    it("is given no number of applications that may wait and no age at which one is deleted", () => {
+      // That an administrator approves is the only rule: nothing in the stack
+      // names a limit, and neither function is told one.
+      const { ofType } = built();
+      for (const [, fn] of ofType("AWS::Lambda::Function")) {
+        const names = Object.keys(fn.Properties.Environment?.Variables ?? {});
+        expect(
+          names.filter((name) => /APPLICATION_(LIMIT|TTL|SWEEP)/.test(name)),
+        ).toEqual([]);
+      }
     });
 
     it("runs as a role of its own that reads the bootstrap credential, may ask the data service's grants function, and can write nothing in AWS", () => {
@@ -921,20 +926,22 @@ describe("SelfHostedIdp", () => {
       ).toEqual([]);
     });
 
-    it("is invoked by a schedule with the one action that takes no argument, and by nothing else in the stack", () => {
+    it("is invoked by a schedule with the one action that takes no argument and deletes nothing, and by nothing else in the stack", () => {
       const { ofType, applications } = built();
       const rules = ofType("AWS::Events::Rule");
       expect(rules).toHaveLength(1);
       expect(rules[0][1].Properties).toMatchObject({
-        Name: `${NAME}-applications-sweep`,
+        Name: `${NAME}-applications-check`,
         ScheduleExpression: "rate(15 minutes)",
         State: "ENABLED",
       });
       const [target] = rules[0][1].Properties.Targets;
       expect(target.Arn).toEqual({ "Fn::GetAtt": [applications[0], "Arn"] });
       expect(JSON.parse(target.Input)).toEqual({
-        action: "sweep-applications",
+        action: "check-applications",
       });
+      // Nothing in the stack clears applications out: no rule is named for it.
+      expect(JSON.stringify(rules)).not.toMatch(/sweep|[Dd]eletes/);
       expect(target.RetryPolicy).toEqual({ MaximumRetryAttempts: 0 });
       const permissions = ofType("AWS::Lambda::Permission");
       expect(permissions).toHaveLength(1);
@@ -956,17 +963,13 @@ describe("SelfHostedIdp", () => {
       );
     });
 
-    it("takes the deployment's own numbers and groups", () => {
+    it("takes the deployment's own groups", () => {
       const { applications } = built({
-        applicationLimit: 20,
-        applicationTtlDays: 3,
         applicationGroups: ["launchpad-users", "trial"],
       });
       const variables = applications[1].Properties.Environment.Variables;
       expect(variables).toMatchObject({
         IDP_APPLICATION_GROUPS: "launchpad-users,trial",
-        IDP_APPLICATION_LIMIT: "20",
-        IDP_APPLICATION_TTL_DAYS: "3",
       });
     });
 
@@ -975,12 +978,8 @@ describe("SelfHostedIdp", () => {
       [{ applicationGroups: ["launchpad-users", "Admin"] }],
       [{ applicationGroups: ["launchpad-admins"] }],
       [{ applicationGroups: ["two words"] }],
-      [{ applicationLimit: 0 }],
-      [{ applicationLimit: 1.5 }],
-      [{ applicationTtlDays: 0 }],
-      [{ applicationTtlDays: 366 }],
     ])("refuses %j at synth", (props) => {
-      expect(() => mk(props)).toThrow(/applicationGroups|applicationLimit/);
+      expect(() => mk(props)).toThrow(/applicationGroups/);
     });
   });
 

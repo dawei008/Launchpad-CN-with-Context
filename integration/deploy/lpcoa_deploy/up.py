@@ -285,6 +285,41 @@ def _check_secrets(options: Options, values: dict[str, str]) -> tuple[list[str],
 
 #: 每个区域的 VPC 配额（Service Quotas 里的代码）。一套环境一个 VPC；装进已有的 VPC 时一个都不建。
 VPC_QUOTA = ("vpc", "L-F678F1CE")
+#: 每个可用区的 NAT 网关配额。新建的 VPC 建一个，在区域列出的第一个可用区；装进已有的 VPC 时一个都不建。
+NAT_QUOTA = ("vpc", preflight_steps.NAT_QUOTA)
+
+
+def _every(method: Callable[..., dict[str, Any]], key: str, **arguments: Any) -> list[dict[str, Any]]:
+    """一个分页的 EC2 列表接口的全部行。"""
+    rows: list[dict[str, Any]] = []
+    while True:
+        page = method(**arguments)
+        rows += page.get(key) or []
+        if not page.get("NextToken"):
+            return rows
+        arguments["NextToken"] = page["NextToken"]
+
+
+def _nat_zone_problems(options: Options) -> list[str]:
+    """NAT 网关要落的那个可用区放不放得下它（数法和预检的 quota.nat_gateways_per_zone 是同一处）。"""
+    ec2 = _client(options, "ec2")
+    zone = preflight_steps.nat_zone(
+        ec2.describe_availability_zones().get("AvailabilityZones") or [],
+        _every(ec2.describe_subnets, "Subnets", Filters=[{"Name": "default-for-az", "Values": ["true"]}]),
+    )
+    if zone is None:
+        return ["读不出这个区域的可用区，算不出新建的 VPC 的 NAT 网关落在哪里：看部署身份能不能调 ec2:DescribeAvailabilityZones"]
+    gateways = _every(ec2.describe_nat_gateways, "NatGateways", Filter=[{"Name": "state", "Values": list(preflight_steps.NAT_COUNTED_STATES)}])
+    ids = sorted({row["SubnetId"] for row in gateways if row.get("SubnetId")})
+    used = preflight_steps.nat_gateways_in(zone, gateways, _every(ec2.describe_subnets, "Subnets", SubnetIds=ids) if ids else [])
+    service, code = NAT_QUOTA
+    quota = int(_client(options, "service-quotas").get_service_quota(ServiceCode=service, QuotaCode=code)["Quota"]["Value"])
+    if used + 1 <= quota:
+        return []
+    return [
+        f"新建的 VPC 把 NAT 网关放在可用区 {zone}（区域列出的第一个可用区，不能选）。这个可用区的 NAT 网关配额是 {quota}，"
+        f"已经有 {used} 个；这次部署还要建 1 个。先提额（Service Quotas，代码 {code}），或者装进一个已有的 VPC（输入文件里“网络”那一组）"
+    ]
 
 
 def _local_python_problems() -> list[str]:
@@ -302,7 +337,7 @@ def _local_python_problems() -> list[str]:
 
 
 def _network_problems(run: Run, options: Options, values: dict[str, str], stored: dict[str, str]) -> list[str]:
-    """新建 VPC 之前能查的两样：网段和账号里已有的 VPC 重叠、VPC 的配额。装进已有的 VPC 时两样都不查
+    """新建 VPC 之前能查的三样：网段和账号里已有的 VPC 重叠、VPC 的配额、NAT 网关那个可用区的配额。装进已有的 VPC 时都不查
     （那个 VPC 合不合要求由网络这一步只读核对）；VPC 已经建过也不查。"""
     if run.state.claimed("network") or _settings(options).gives_a_vpc:
         return []
@@ -332,7 +367,7 @@ def _network_problems(run: Run, options: Options, values: dict[str, str], stored
             f"这个区域的 VPC 配额是 {quota}，已经有 {len(vpcs)} 个；这次部署还要建 1 个。"
             f"先提额（Service Quotas，代码 {code}），或者装进一个已有的 VPC（输入文件里“网络”那一组）"
         )
-    return problems
+    return problems + _nat_zone_problems(options)
 
 
 def _owns_a_vpc(options: Options, stack: str) -> bool:
@@ -2202,7 +2237,7 @@ def overview(run: Run, options: Options) -> list[str]:
         f"  Launchpad 6 个：{'、'.join(names[-6:])}",
         "另外：一个私有发布桶；参数库里这个环境自己的部署输入；主机自己建的网关。",
         # 数字和预检查余量时用的是同一处
-        "要空出的配额：" + ("" if given else "1 个 VPC；")
+        "要空出的配额：" + ("" if given else "1 个 VPC；区域列出的第一个可用区里 1 个 NAT 网关；")
         + f"{preflight_steps.ELASTIC_IPS_NEEDED - (1 if given else 0)} 个弹性 IP"
         + ("（地址栈的三个；NAT 网关是你那个 VPC 的）。" if given else "（地址栈三个，NAT 网关一个）。") + "预检在建之前查余量，不够就停。",
         "大致要多久：不出错约 2 小时到 2 小时 15 分。阶段二（约 75 分）在构建主机上后台跑，同时部署 Launchpad（约 45 分）；",

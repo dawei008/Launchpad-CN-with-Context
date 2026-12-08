@@ -70,7 +70,7 @@ def test_a_stack_of_the_named_environment_is_accepted(stack):
 
 @pytest.mark.parametrize("stack", sorted(env_guard.FROZEN_STACK_NAMES))
 def test_the_default_environments_stacks_are_refused(stack):
-    with pytest.raises(env_guard.FrozenEnvironmentError, match="frozen default environment"):
+    with pytest.raises(env_guard.FrozenEnvironmentError, match="no named environment owns it"):
         env_guard.require_stack_name(stack, "v3", source="--stack-name")
 
 
@@ -86,7 +86,7 @@ def test_a_stack_that_is_not_the_environments_is_refused(stack):
 def test_an_environment_named_like_a_frozen_stacks_ending_cannot_claim_it(env_name, stack):
     """The suffix rule alone would accept these two: the list is what refuses them."""
     assert stack.endswith(f"-{env_name}")
-    with pytest.raises(env_guard.FrozenEnvironmentError, match="frozen default environment"):
+    with pytest.raises(env_guard.FrozenEnvironmentError, match="no named environment owns it"):
         env_guard.require_stack_name(stack, env_name, source="--stack-name")
 
 

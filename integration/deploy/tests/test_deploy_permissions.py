@@ -96,6 +96,52 @@ def test_there_are_policy_files_and_few_enough_to_attach_to_one_identity() -> No
     assert len(files["deploy"]) + len(files["uninstall"]) <= 10  # 一个身份默认最多挂 10 份托管策略
 
 
+FAQ = REPO / "docs/deployment-guide/faq.md"
+IAM_README = IAM / "README.md"
+#: 手册里挂策略的那一条：管理员照它挂部署和卸载两组，验收那一组的挂法在验收工具的说明里
+ATTACH_SECTION = "### 账户不允许发放 AdministratorAccess 怎么办"
+
+
+def _section(text: str, heading: str) -> str:
+    start = text.index(heading)
+    end = text.find("\n### ", start + len(heading))
+    return text[start : end if end > 0 else len(text)]
+
+
+def guide_policy_problems(section: str, readme: str, generated: dict[str, list[str]]) -> list[str]:
+    """手册挂策略的命令和说明的文件表，是不是正好照着生成出来的策略文件：生成工具拆出第二份时这里红。"""
+    problems = []
+    named = set(re.findall(r"lpcoa-(?:deploy|uninstall|acceptance)-\d+\.json", section))
+    every = {name for names in generated.values() for name in names}
+    problems += [f"手册点了没有生成的 {name}" for name in sorted(named - every)]
+    for group in ("deploy", "uninstall"):
+        for name in generated[group]:
+            stem = name.removesuffix(".json")
+            for wanted in (
+                f"integration/deploy/iam/{name} > ~/lpcoa/v3/iam/{name}",
+                f"--policy-name lpcoa-v3-{stem.removeprefix('lpcoa-')} --policy-document file://~/lpcoa/v3/iam/{name}",
+                f"--policy-arn arn:aws-cn:iam::<账户号>:policy/lpcoa-v3-{stem.removeprefix('lpcoa-')}",
+            ):
+                if wanted not in section:
+                    problems.append(f"手册里没有 {name} 的这一条：{wanted}")
+    problems += [f"iam/README.md 的文件表里没有 {name}" for name in sorted(every) if f"`{name}`" not in readme]
+    return problems
+
+
+def test_the_guide_attaches_every_policy_file_the_tool_generates() -> None:
+    generated = {group: [path.name for path in paths] for group, paths in cli.policy_files().items()}
+    section = _section(FAQ.read_text(encoding="utf-8"), ATTACH_SECTION)
+    readme = IAM_README.read_text(encoding="utf-8")
+    assert guide_policy_problems(section, readme, generated) == []
+    # 下一次卸载那一组拆成两份时：手册和文件表都要跟着加
+    split = {**generated, "uninstall": [*generated["uninstall"], "lpcoa-uninstall-2.json"]}
+    found = guide_policy_problems(section, readme, split)
+    assert len([line for line in found if "lpcoa-uninstall-2.json" in line]) == 4, found
+    # 合回一份时：手册里多出来的那一份也算错
+    merged = {**generated, "deploy": generated["deploy"][:1]}
+    assert f"手册点了没有生成的 {generated['deploy'][1]}" in guide_policy_problems(section, readme, merged)
+
+
 def test_writes_on_any_resource_are_only_those_with_a_stated_reason(required: dict) -> None:
     """写操作放在 ``*`` 上的：要么动作不支持资源级权限，要么服务在 GENERATED 里写着原因。"""
     for action in required["actions"]:

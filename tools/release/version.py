@@ -11,12 +11,13 @@
 `version`，读不了外部文件；锁文件里又记着本地包的版本。所以清单和锁文件里的版本号留着，但它们只是
 VERSION 的副本：sync 写，check 守。运行时显示的版本不读这些副本，直接读 VERSION
 （COA 的 infra/lib/stacks/foundation/entry-files-stack.ts，Launchpad 的 backend/app/core/version.py）。
-根目录 README 页首的版本徽章是给人看的一份副本，同样由 sync 写、check 守。
+根目录 README 页首的版本徽章不是副本：它读公开仓库最新的发布（shields.io 的 github/v/release），
+公开之前显示上一版，公开之后自己变成新版；这里不写它，也不核对它。
 
 check 核对四件事：
   1. VERSION 是 X.Y.Z（不带 v，不带后缀，主版本号至少是 1）。
   2. 仓库里没有第二个叫 VERSION 的文件。
-  3. 每个副本（产品清单、锁文件里本地包的条目、根目录 README 的版本徽章）都等于 VERSION。
+  3. 每个副本（产品清单、锁文件里本地包的条目）都等于 VERSION。
   4. 仓库里每一个声明了版本号的清单（pyproject.toml、package.json、Cargo.toml），要么是副本，
      要么列在 NOT_THE_PRODUCT_VERSION 里并写明它的版本号是什么的版本。新加的清单必须归到其中一边。
 
@@ -52,8 +53,6 @@ PRODUCT_MANIFEST_GLOBS = (
     "launchpad/backend/pyproject.toml",
     "launchpad/infra/pyproject.toml",
     "launchpad/frontend/package.json",
-    # 不是清单：仓库首页的版本徽章。只认根目录的这一份。
-    "README.md",
 )
 
 # 生成的、第三方的、构建出来的目录：从不改写。
@@ -80,8 +79,6 @@ _PYPROJECT = re.compile(r"(^\[project\](?:[^\[]*?)^version\s*=\s*[\"'])([^\"']+)
 # 两个空格缩进的顶层键；嵌在别的对象里的 "version" 缩进更深，不会匹配。
 _PACKAGE_JSON = re.compile(r"(^  \"version\"\s*:\s*\")([^\"]+)(\")", re.MULTILINE)
 _DUNDER = re.compile(r"(^__version__(?:\s*:\s*str)?\s*=\s*[\"'])([^\"']+)([\"'])", re.MULTILINE)
-# README 页首的静态徽章 `…/badge/版本-X.Y.Z-<颜色>`：版本号夹在两个连字符之间。
-_README_BADGE = re.compile(r"(img\.shields\.io/badge/版本-)([^-\s)]+)(-)")
 _CARGO = re.compile(r"(^\[package\](?:[^\[]*?)^version\s*=\s*\")([^\"]+)(\")", re.MULTILINE | re.DOTALL)
 # 第 4 组是本地包的目录：生成出来的包（smithy-generated 下的）版本号是生成器写的，不是副本。
 _UV_LOCAL = re.compile(
@@ -115,7 +112,6 @@ def pattern_for(path: Path) -> re.Pattern[str] | None:
         "package.json": _PACKAGE_JSON,
         "__init__.py": _DUNDER,
         "Cargo.toml": _CARGO,
-        "README.md": _README_BADGE,
     }.get(path.name)
 
 
@@ -150,7 +146,7 @@ def product_manifests(root: Path = ROOT) -> list[Path]:
 def missing_kinds(manifests: list[Path]) -> list[str]:
     """一个都没匹配到的清单种类：说明模式坏了或目录变了，副本会无声地变少。"""
     names = {path.name for path in manifests}
-    return [kind for kind in ("pyproject.toml", "package.json", "__init__.py", "README.md") if kind not in names]
+    return [kind for kind in ("pyproject.toml", "package.json", "__init__.py") if kind not in names]
 
 
 def _lock_patterns(rel: str) -> tuple[re.Pattern[str], ...]:
@@ -196,10 +192,7 @@ def problems(root: Path = ROOT) -> list[str]:
 
     manifests = product_manifests(root)
     for kind in missing_kinds(manifests):
-        if kind == "README.md":
-            found.append("根目录的 README.md 里没有找到版本徽章（img.shields.io/badge/版本-X.Y.Z-…）：它是 VERSION 的副本，改了写法要跟着改 _README_BADGE")
-        else:
-            found.append(f"没有找到任何 {kind} 形式的产品清单：对照目录核对 PRODUCT_MANIFEST_GLOBS")
+        found.append(f"没有找到任何 {kind} 形式的产品清单：对照目录核对 PRODUCT_MANIFEST_GLOBS")
     for path in manifests:
         declared = declared_version(path)
         if declared != version:

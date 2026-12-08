@@ -95,7 +95,7 @@ fixture; a new injection point is a stub subclass that pops `self.faults` per ca
 ### 2.1 Shape
 
 One table — `EXPECTED` (status per role) and `LISTED` (whether the seeded row appears in a
-list) — covers **22 kinds × their operations × 5 roles × 2 visibility modes = 770 cells**
+list) — covers **23 kinds × their operations × 5 roles × 2 visibility modes = 780 cells**
 — every one asserted against the running app. A guard
 (`test_every_route_that_administers_accounts_is_a_cell_of_the_table`) fails when a live
 route under `/api/users` is neither a cell nor listed, with its reason, as outside the

@@ -88,6 +88,14 @@ _NO_GRANTS_KEY = "does not take grants"
 _NAMESPACES_SHOWN = 50
 
 _TEXT_LIMIT = 254
+# A page of applications in the console, and the most one request asks for (the
+# provider's function answers at most 100 at once, and rejects at most 100 in one call).
+PAGE_SIZE = 50
+PAGE_MOST = 100
+BATCH_MOST = 100
+# how a function that answers only the whole list refuses a page (`handler._application_action`)
+_NO_PAGING_KEY = "list-applications does not take"
+_BATCH_ACTION = "reject-applications"
 # How many login names of accounts the provider reports apart are passed on.
 _UNCLASSIFIED_SHOWN = 20
 _ID_LIMIT = 64
@@ -151,10 +159,10 @@ class OfferWatch:
     """Keeps the sign-in page's "apply for an account" in step with the provider, on a
     daemon thread of the hub process.
 
-    The provider opens and closes its registration page on its own (an operator, the limit
-    of waiting applications, the identity stack being finished after the console started),
-    and somebody who only wants to apply starts no sign-in — so the start of a sign-in
-    cannot be the only moment the provider is asked. The first pass runs at once: a
+    The provider opens and closes its registration page on its own (an operator, a provider
+    that no longer holds unapproved accounts back, the identity stack being finished after the
+    console started), and somebody who only wants to apply starts no sign-in — so the start
+    of a sign-in cannot be the only moment the provider is asked. The first pass runs at once: a
     restarted process knows nothing."""
 
     # the longest the sign-in page lags behind the provider while it answers
@@ -271,12 +279,41 @@ def _item(raw: Any) -> dict[str, Any] | None:
     }
 
 
-def list_pending(settings: Settings | None = None, *, client: Any = None) -> dict[str, Any]:
-    """The applications that wait, oldest first, the groups an approval may add, and
-    whether the provider's registration page is open."""
+def _list(payload: dict[str, Any], settings: Settings, client: Any) -> dict[str, Any]:
+    """`list-applications` with paging or an id. A function older than this console
+    answers only the whole list and refuses either key: 409, update the identity stack."""
+    try:
+        return _ask({"action": "list-applications", **payload}, settings, client)
+    except AppError as exc:
+        if exc.code == CODE_REFUSED and _NO_PAGING_KEY in exc.message:
+            raise AppError(
+                CODE_FUNCTION_OUTDATED,
+                "The identity provider's applications function is older than this console: it "
+                "reads every application at once and answers no page of them. Update the "
+                "identity stack, then reload. Nothing was changed",
+                status_code=409,
+            ) from None
+        raise
+
+
+def list_pending(
+    settings: Settings | None = None,
+    *,
+    offset: int = 0,
+    limit: int = PAGE_SIZE,
+    q: str | None = None,
+    client: Any = None,
+) -> dict[str, Any]:
+    """One page of the applications that wait, by login name (`offset`, `limit`; `q` keeps
+    the login names that contain it), how many wait in all, the groups an approval may
+    add, and whether the provider's registration page is open. The provider pages and
+    counts them itself, so a page costs the same however many wait."""
     current = settings or get_settings()
     _require_supported(current)
-    answer = _ask({"action": "list-applications"}, current, client)
+    payload: dict[str, Any] = {"first": offset, "max": limit}
+    if q:
+        payload["search"] = q
+    answer = _list(payload, current, client)
     raw_items = answer.get("applications")
     items = [item for item in map(_item, raw_items if isinstance(raw_items, list) else []) if item]
     groups = answer.get("groups")
@@ -294,25 +331,30 @@ def list_pending(settings: Settings | None = None, *, client: Any = None) -> dic
         )
         if name
     ]
+    total, unclassified_total = answer.get("total"), answer.get("unclassifiedTotal")
     return {
         "items": items,
-        "total": len(items),
+        "total": total if _count(total) else len(items),
+        "offset": offset,
+        "limit": limit,
         "unclassified": other[:_UNCLASSIFIED_SHOWN],
-        "unclassified_total": len(other),
+        "unclassified_total": unclassified_total if _count(unclassified_total) else len(other),
         "groups": [g for g in groups if isinstance(g, str)] if isinstance(groups, list) else [],
         "registration": {
             "open": registration.get("open") is True,
             "reason": _text(registration.get("reason")) or None,
-            "limit": (
-                registration.get("limit") if isinstance(registration.get("limit"), int) else None
-            ),
         },
     }
 
 
+def _count(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
 def _raw_application(application_id: str, settings: Settings, client: Any) -> dict[str, Any]:
-    """The application as the provider lists it now; 404 when it is not waiting any more."""
-    answer = _ask({"action": "list-applications"}, settings, client)
+    """The application as the provider describes it now, asked for by its id alone; 404
+    when it is not waiting any more."""
+    answer = _list({"id": application_id}, settings, client)
     raw_items = answer.get("applications")
     for raw in raw_items if isinstance(raw_items, list) else []:
         if isinstance(raw, dict) and raw.get("id") == application_id:
@@ -422,6 +464,66 @@ def reject(
     )
     logger.info("applications: rejected, id=%s by=%s", application_id, decided_by)
     return {"ok": True, "rejected": answer.get("rejected") is True}
+
+
+def reject_many(
+    applications: list[dict[str, str]],
+    *,
+    decided_by: str,
+    settings: Settings | None = None,
+    client: Any = None,
+) -> dict[str, Any]:
+    """Delete several applications at the provider in one call (`{id, username}` each, as
+    the page listed them). The provider checks each as it checks one rejection and leaves
+    the ones it may not delete: the answer names them with why, and those gone already."""
+    current = settings or get_settings()
+    _require_supported(current)
+    try:
+        answer = _ask(
+            {
+                "action": "reject-applications",
+                "applications": [{"id": a["id"], "username": a["username"]} for a in applications],
+                "by": decided_by[:64],
+            },
+            current,
+            client,
+        )
+    except AppError as exc:
+        if exc.code == CODE_REFUSED and exc.message.startswith(_OUTDATED_REFUSAL) and (
+            _BATCH_ACTION not in exc.message
+        ):
+            raise AppError(
+                CODE_FUNCTION_OUTDATED,
+                "The identity provider's applications function does not reject several "
+                "applications at once yet: update the identity stack, or reject them one by "
+                "one. Nothing was changed",
+                status_code=409,
+            ) from None
+        raise
+
+    def named(key: str) -> list[dict[str, Any]]:
+        raw = answer.get(key)
+        listed = raw if isinstance(raw, list) else []
+        entries = [entry for entry in listed if isinstance(entry, dict)]
+        return [
+            {
+                "id": _text(entry.get("id"))[:_ID_LIMIT],
+                "username": _text(entry.get("username")),
+                **({"why": _text(entry.get("why"))} if key == "refused" else {}),
+            }
+            for entry in entries
+        ]
+
+    result = {
+        "rejected": named("rejected"),
+        "not_found": named("notFound"),
+        "refused": named("refused"),
+    }
+    logger.info(
+        "applications: rejected %d at once, by=%s (not found %d, kept %d)",
+        len(result["rejected"]), decided_by, len(result["not_found"]), len(result["refused"]),
+    )
+    return result
 
 
 def _login_name(user: User, settings: Settings, client: Any) -> str:

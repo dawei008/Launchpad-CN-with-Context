@@ -166,12 +166,13 @@ class Console:
         """点登录页上的"申请账户"：控制台把浏览器送去哪（302 到身份源的申请页；不收申请时 404）。"""
         return self.agent.get(self.base + APPLY_PATH)
 
-    def applications(self) -> Response:
-        """管理员看等待批准的申请：``{"items", "registration": {"open"}, …}``。"""
-        return self.call("GET", APPLICATIONS_PATH)
+    def applications(self, *, offset: int = 0, q: str | None = None) -> Response:
+        """管理员看等待批准的申请，一页（按登录名，一页最多 100 条）：``{"items", "total", "registration": {"open"}, …}``。"""
+        query = urllib.parse.urlencode({"offset": offset, "limit": 100, **({"q": q} if q else {})})
+        return self.call("GET", f"{APPLICATIONS_PATH}?{query}")
 
     def application_of(self, login: str) -> dict[str, Any] | None:
-        document = self.applications().json()
+        document = self.applications(q=login).json()
         items = document.get("items") if isinstance(document, dict) else None
         return next((item for item in items or [] if item.get("username") == login), None)
 

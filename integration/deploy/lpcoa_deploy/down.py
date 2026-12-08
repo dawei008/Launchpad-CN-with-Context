@@ -32,7 +32,8 @@ def not_to_touch(values: dict[str, str]) -> list[str]:
         "  两样密钥是你存的：模型网关的密钥对象可能与别的环境共用，不要顺手删；",
         f"  {values.get('LPCOA_CONSOLE_PASSWORD_PARAMETER', '内置管理员的密码')} 这个参数确认不再用之后由你删。",
         "  控制台调模型用的那一份模型网关密钥也是你存进参数库的（名字带着提供方的名字和环境名，以 -api-key 结尾）：",
-        "  拆除脚本只删控制台自己写的参数，这一个它留着并打印出来，同样由你删。",
+        "  拆除脚本只删控制台自己写的参数，这一个它留着并打印出来，同样由你删。别的环境也能读它：",
+        "  删之前看账户里别的环境的部署输入 LPCOA_MODEL_KEY_PARAMETER 有没有指着它，有就留着。",
     ]
     given = values.get(guard.MODEL_KEY_PARAMETER)
     if given and guard.is_filled(given):
@@ -85,7 +86,7 @@ def plan(values: dict[str, str], location: store.Location) -> list[str]:
 
     steps = [
         [
-            "agents|人：在控制台里删掉所有 Agent，停用工具目录里的登记。记着每个 Agent 的 runtime 在哪的台账在控制台主机上，",
+            "agents|人：在控制台里删掉所有 Agent。记着每个 Agent 的 runtime 在哪的台账在控制台主机上，",
             "主机一删就找不回这些 runtime 了。用过测试数据的：coa/e2e-cn/tools/fixtures.py delete。",
             "数据源不用在控制台里删：数据库数据源留下的联邦目录、登记和连接由第 {destroy} 步的脚本删。",
         ],

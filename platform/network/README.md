@@ -54,7 +54,7 @@ NAT 网关只有一个，在第一个可用区。那个可用区出问题时，�
 
 栈的输出有八个：`VpcId`、`VpcCidr`、`AvailabilityZones`、`PublicSubnetIds`、`PrivateSubnetIds`、`PrivateRouteTableIds`、`NatEgressCidr`、`ExecuteApiVpcEndpointId`。四个列表都是逗号分隔，顺序相同：第一个公有子网和第一个私有子网在第一个可用区。输出不做导出，值由 `vars` 抄给后面的步骤。
 
-这个栈占账号的配额：1 个 VPC（每个区域默认 5 个）、1 个弹性 IP、1 个 NAT 网关、3 个端点。NAT 网关、弹性 IP 和那一个接口端点（在两个可用区各一份）按小时计费，经 NAT 出去的流量按量计费，价格没有查过。
+这个栈占账号的配额：1 个 VPC（每个区域默认 5 个）、1 个弹性 IP、1 个 NAT 网关（区域列出的第一个可用区里，每个可用区默认 5 个；部署命令在建第一个栈之前核对）、3 个端点。NAT 网关、弹性 IP 和那一个接口端点（在两个可用区各一份）按小时计费，经 NAT 出去的流量按量计费，价格没有查过。
 
 ## 命令
 

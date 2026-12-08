@@ -126,7 +126,11 @@ restricted caller asks about a registered table by its bare name, in natural lan
 relation of the same name in another schema is never the one that is read. A source with one schema, and a Glue
 database, get the statement as written. A question whose retrieved tables span sources is judged source by
 source: each bare name for the source the retrieval placed it in, also when the statement itself joins tables
-of two sources and is given catalogs afterwards (that step keeps the schema).
+of two sources and is given catalogs afterwards (that step keeps the schema). A bare name that the engine the statement runs on may read
+as a CTE of the statement and not as the stored table is given no schema: with one in front, that engine
+would be handed another statement. For a caller without a restriction the request ends with 400 and the
+reason says how to write the name; a restricted caller is refused by the firewall (403), the same whether
+the name is a registered table or not (§4e, "A name that is given no schema").
 
 **Twice.** The firewall judges the statement as it was written. Before the statement is handed to an
 executor it is matched once more (`refusal_at_run`), as the text and with the source the executor gets: by
@@ -603,10 +607,11 @@ unless the operand's own `WITH` declares it. A rewrite on the way to an engine t
 a catalog and a schema (`qualifier_tables`: the qualification of a statement that spans sources or schemas,
 the rewrite to `awsdatacatalog` names for Redshift) refuses the statement, because the two readings differ and
 either choice is another statement on some engine. The step before the judgement that gives a bare name its
-registered schema (§2a, `CompositeQueryExecutor.schema_named`) is not such a rewrite: it lists names by the
-same strict rule the firewall judges by (`real_tables`), so a registered table name in such an operand is
-given its schema there, and with a schema it is the stored table to every engine ("Each CTE under a name
-no stored table has", below). What the rule is measured against: 42 shapes of "where
+registered schema (§2a, `CompositeQueryExecutor.schema_named`) lists names by the same strict rule the
+firewall judges by (`real_tables`), and gives a schema only where the engine the statement runs on reads the
+stored table: on MySQL a registered table name in such an operand is given its schema there, and with a
+schema it is the stored table to every engine; a name the engine may read as the CTE (on SQL Server the
+name in such an operand is one) is refused like the rewrites above ("A name that is given no schema", below). What the rule is measured against: 42 shapes of "where
 the name stands" (operands with and without parentheses and a `WITH`, each set operation, derived tables,
 scalar / `IN` / `EXISTS` subqueries, `LATERAL`, CTE bodies before and after the declaration, `WITH
 RECURSIVE`, the recursive part, another case), each run on PostgreSQL 17, MySQL 8.4 and SQL Server 2019
@@ -647,18 +652,39 @@ as a stored table. '<name>' ...` followed by one of
 | is read by a query of the WITH RECURSIVE clause that stands before its declaration | declare it before the query that reads it |
 | is declared outside a branch of UNION, INTERSECT or EXCEPT that has a WITH clause of its own, and read inside that branch | declare it in the branch's own WITH clause, or move that WITH clause to the top of the statement |
 
+A name can also be a CTE to every engine, and not the same one: two CTEs of the statement whose names
+differ only in capitals or quotes, or of which one is declared later under `WITH RECURSIVE` or outside a
+branch, where the strict rule binds the reference to one and an engine to the other.
+
+```sql
+WITH orders AS (SELECT id FROM customers)
+SELECT n FROM (WITH ORDERS AS (SELECT 1 AS id) SELECT COUNT(*) AS n FROM orders) AS t
+```
+
+PostgreSQL 17 and MySQL with `lower_case_table_names=1` count the inner one there (1 row), MySQL by case the
+outer one. Renamed by the strict rule, the reference would go with the outer one on every engine, which
+is another statement to the first two. No stored table is read either way, so no grant is at stake; the
+statement is refused all the same (403, `'<name>' is the name of more than one common table expression of
+the statement, and the engines differ on which of them it reads here: give each of them a name of its
+own`), and the renaming refuses to write it. A CTE that hides another of the same spelling is one name to
+every engine and is written. A caller without a restriction is not renamed and gets the engine's own
+reading, or its error where it takes the two for one name declared twice.
+
 This refusal comes after the checks of the name as the stored table, so it is given only for a registered
 relation the grant lets the caller read. A name that is no registered relation is refused as that (`not a
 registered and approved table ...`, §2a), and when the stored table of that name is not the caller's to read,
 the refusal names that table instead (`Access denied to table(s): ...`, or the denied column). A caller
 without a restriction is written with the names as asked.
 
-A name with a schema is read one way: no engine takes `sales.customers` for a CTE. So on a source where the
-router gives a bare name its registered schema before the judgement (§2a, "Before the judgement": a directly
-connected MySQL or SQL Server source always, a PostgreSQL or Redshift source whose search path holds two or
-more schemas, a source with a catalog of its own and two or more discovered schemas), a registered table
-name in one of these shapes is not refused as read two ways. It has its schema when the firewall reads the
-statement, for every caller, and is judged as that stored table like any other reference to it:
+A name with a schema is read one way: no engine takes `sales.customers` for a CTE. So where the router
+gives a bare name its registered schema before the judgement (§2a, "Before the judgement") and the engine
+reads the stored table, a registered table name in the two shapes that are a matter of scope is not
+refused as read two ways: on a directly connected MySQL source in a branch with a `WITH` of its own and
+before the declaration under `WITH RECURSIVE` (MySQL 8.4 reads the stored table in both, with
+`lower_case_table_names` 0 and 1), on a directly connected SQL Server source before the declaration (T-SQL
+has no `RECURSIVE`, and SQL Server 2019 reads the stored table there). The name has its schema when the
+firewall reads the statement, for every caller, and is judged as that stored table like any other
+reference to it. On MySQL:
 
 ```sql
 WITH customers AS (SELECT id FROM orders) SELECT 1 AS id
@@ -671,11 +697,70 @@ A caller with `columnDenylist: {customers: [ssn]}` is allowed this statement (it
 and what runs reads the stored `sales.customers`; with `SELECT ssn` in the branch the answer is 403 (`Access
 denied to column(s): customers.ssn`), and for a caller with `tableAllowlist: [orders]` it is 403 (`Access
 denied to table(s): sales.customers`). The statement that is judged is the one that goes on to the executor,
-so the table an engine reads there is the table the grant was asked about. (On SQL Server a set operation of
-a restricted caller is not handed to the engine directly, in this shape or any other: §4d, point 3.) A name
+so the table an engine reads there is the table the grant was asked about. A name
 of these shapes that is not registered in the source gets no schema: on MySQL and SQL Server it stays bare
 and a restricted caller is refused (`not a registered and approved table ...`); where the engine would pick
-among several schemas the request ends with 400 for every caller (§2a).
+among several schemas the request ends with 400 for a caller without a restriction (§2a) and with 403 for a
+restricted one (below).
+
+**A name that is given no schema.** The schema is right only where the engine reads the stored table. Where
+it reads the CTE, the name with a schema in front is another statement, and the answer would come from the
+stored table without an error: on SQL Server with its default collation, `WITH Orders AS (SELECT id FROM
+customers) SELECT COUNT(*) FROM ORDERS` counts the CTE, and handed `FROM [sales].ORDERS` it counts the stored
+`orders`. Left bare, the name is the stored table to an engine that compares by case, in the one
+place it looks, which need not be the registered schema. So the router gives such a name no schema and does
+not hand the statement on.
+
+Which names, by the engine the statement runs on. Each adapter states where its engine looks for a CTE
+beyond where every engine looks (`reads_a_cte_declared_later`, `reads_a_cte_from_outside_a_branch`); a
+statement for Athena is held to both, and names are compared without case and quotes whatever the engine
+(`table_qualifier.may_read_a_cte`):
+
+| The name | No schema, and refused, on | Why there |
+|---|---|---|
+| a CTE's name in other capitals or quotes, read where every engine looks for a CTE | every source where the router gives names a schema | SQL Server compares the two by the collation of the database (without case unless the database was created otherwise), MySQL by `lower_case_table_names` (by case on Linux unless the server was initialized with 1), and neither setting is read; PostgreSQL and Redshift fold a name without quotes to lower case; Athena reads names without case |
+| a CTE's name, in any capitals, read in a branch of a set operation that has a `WITH` of its own | SQL Server; a PostgreSQL or Redshift source with two or more schemas on its search path; a source with a catalog of its own and two or more discovered schemas | PostgreSQL 17 reads the CTE. T-SQL has no `WITH` inside a query: its writer moves the branch's to the top of the statement, where the CTE is in the branch's sight, so the statement SQL Server can run reads the CTE. MySQL reads the stored table, in other capitals too, and the name is given its schema there |
+| a CTE declared later under `WITH RECURSIVE` | the same sources with several schemas | PostgreSQL 17 reads the CTE. MySQL and SQL Server read the stored table, and the name is given its schema there. Redshift and Athena were not run and are held to PostgreSQL |
+
+On MySQL and SQL Server only a name that is registered in the source is in question: one registered
+nowhere stays as written, like any name that is not registered (the engine reads its CTE, or finds no
+table). Where the engine would pick among several schemas a name registered nowhere is refused in any case
+(§2a), and for one of these the reason says how to spell it.
+
+**What the caller is told.** A caller without a restriction: 400 (`AmbiguousReferenceError`), before the
+firewall reads the statement, with the sentence of the first table above and `To read the stored table,
+write it as schema.table`. A caller whose grant restricts tables or columns (`restricts_data`, the
+firewall's own reading of the grant): the router returns the statement as it came, before it reads the
+registry, and the firewall refuses it like on any other source: 403, `Access denied`, a bare name that is
+read two ways. Refused by the router, the answer would differ with whether the name is a registered table
+(400 where it is, the firewall's 403 where it is not), which tells such a caller of a table its grant may
+leave out; so for such a caller the answer to a statement of this kind does not depend on the registry at
+all, on any source. In Deep Reasoning the denial ends the request, as every denial does.
+
+Spelled as the `WITH` clause spells it, the name is the CTE to every engine and nothing is refused.
+
+**Where the rule stops.** Names are compared here without case and quotes (`lower()`). SQL Server compares
+them by the collation, which also ignores the width of a character and a blank at the end of a name, and on
+an accent-insensitive collation an accent: `WITH ｏrders AS (...) ... FROM orders` (a full-width first
+letter), `WITH "orders " AS (...) ... FROM orders`, and on such a collation `WITH órders AS (...) ... FROM
+orders` are the CTE to the engine and two names to this rule, so `orders` is given its schema and the stored
+table is read. Measured on SQL Server 2019; the first two also on a collation that compares by case.
+
+**Run on the engines** (`tests/engines/test_names_that_differ_only_in_capitals.py`): SQL Server 2019 with the
+default collation and with a collation by case, MySQL 8.4 with `lower_case_table_names` 0 and 1, PostgreSQL
+17 with one schema and with two on the search path; 23 statements with two names that differ only in
+capitals (a CTE, a table alias, a column alias, a derived table) and 9 that try a denied column through such
+names, each run on the engine as asked and through the service, for a caller without a restriction, with a
+`columnDenylist` and with a `tableAllowlist`. Every answer of the service is the engine's own, or the
+statement is not run, and no statement reads what the grant denies. Two kinds of statement are answered
+where the engine itself refuses the text as asked, both on SQL Server with a collation by case: a sort key
+that is a column alias in other capitals (statements are written in Trino's dialect, where names have no
+case, and the T-SQL writer puts the alias's expression where the key stands; the engine would sort by a
+column spelled exactly like the key, if the table has one); and, for a caller without a restriction, two
+CTEs that differ only in capitals with the second in a derived table or a CTE's body (no T-SQL: the writer
+moves that `WITH` to the top, where the two are two names and the reference reads the one it spells, as
+MySQL by case reads the statement as asked). Redshift and Athena were not run: what is said of them rests
+on their documentation and on PostgreSQL's readings.
 
 Run on the engines: the 42 shapes again, renamed and written in each engine's dialect. In 25 the
 statement is written, and each of PostgreSQL 17, MySQL 8.4 and SQL Server 2019 reads the relation the

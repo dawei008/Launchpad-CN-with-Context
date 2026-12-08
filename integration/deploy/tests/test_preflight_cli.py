@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -220,6 +221,22 @@ def test_a_saved_result_has_no_account(invoke, env_file, tmp_path) -> None:
     assert code == EXIT_OK
     assert json.loads(target.read_text(encoding="utf-8"))["step"] == "4b"
     assert not TWELVE_DIGITS.search(target.read_text(encoding="utf-8"))
+
+
+def test_a_saved_snapshot_and_result_are_readable_by_their_owner_only(invoke, env_file, tmp_path) -> None:
+    """快照里有账户里的资源名和公网地址：别的用户在共用的操作机上读不到它，不管调用者的 umask。"""
+    old = os.umask(0o022)
+    try:
+        snapshot_file = tmp_path / "work" / "snapshot-before.json"
+        code, _, _ = invoke("snapshot", "--env-file", env_file(), "--output", snapshot_file, "--execute", "--profile", "p", cloud=True)
+        assert code == EXIT_OK
+        result_file = tmp_path / "out" / "post-4b.json"
+        assert invoke("post", "4b", "--env-file", env_file(), "--output", result_file, "--execute", "--ambient-credentials", cloud=True)[0] == EXIT_OK
+    finally:
+        os.umask(old)
+    for path in (snapshot_file, result_file):
+        assert path.stat().st_mode & 0o777 == 0o600, path
+        assert path.parent.stat().st_mode & 0o777 == 0o700, path.parent
 
 
 # ---- validate、steps、variables、template ----

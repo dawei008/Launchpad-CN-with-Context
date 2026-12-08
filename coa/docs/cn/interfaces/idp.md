@@ -82,7 +82,7 @@ The console token never leaves the console's host.
 | Client id | `coa-mcp-cli` — the one public client (no secret), the MCP command-line proxy's: Authorization Code + PKCE, `S256` enforced; implicit, password and client-credentials grants are off **(verified)**. Its only redirect URI is a loopback address and it has no web origin, so no page of any origin can sign in through it or call the token endpoint for it |
 | Other clients in the realm | Login clients of other applications (§2a) and service identities (§8), each created by its own action, and Keycloak's built-ins. `admin-cli`, `security-admin-console`, `broker`: **disabled**. `account`, `account-console` (the self-service password page) and `realm-management` (bearer-only role holder): enabled with password grant, implicit flow and service account off. The gate asserts, for every client of the realm, that a password grant and a client-credentials grant are refused through the entry **(verified)** |
 | `offline_access` | cannot be requested: `coa-mcp-cli` has no optional scopes; a request with it is refused with `invalid_scope` before sign-in **(verified)**. Offline sessions are capped at 30 days in the realm as a second line |
-| Used by | the MCP proxy (`packages/mcp-proxy`), which reads the client id from SSM `/{prefix}/mcp-client-id`. The web application does not sign in at the identity provider |
+| Used by | the MCP proxy (`packages/mcp-proxy`), which takes the client id from its `SCL_CLIENT_ID` setting (the console's MCP page shows it). The web application does not sign in at the identity provider |
 | Scopes to request | `openid email profile` — nothing else is needed, and neither `offline_access` nor `groups` exists as a requirement |
 | Signing | RS256, `kid` in the header, key published in the JWKS **(verified)** |
 | ID-token claims | `iss` = issuer, `aud` = `"coa-mcp-cli"`, `sub`, `email` (lower-case; also the login name unless the account was given one of its own, §8), `preferred_username` (the login name), `email_verified`, `exp`, `iat` **(verified)**; `groups` **only when the user is in at least one group** (see "Group claim value" below) **(verified)** |
@@ -382,7 +382,7 @@ idp.allowJwksFrom(authorizerFunction);   // port 8081: each token verifier, keys
 | `loginSecretPrefix` | `{prefix}-{env}-idp/login/` — where login clients' credentials are (§2a) |
 | `service`, `database` | for monitoring and dependencies |
 
-Optional props: `applicationLimit` (100), `applicationTtlDays` (14), `applicationGroups`
+Optional props: `applicationGroups`
 (`["launchpad-users"]`; the administrators' groups `Admin` and `launchpad-admins` are refused
 at synth) — §8a; `vpcSubnets`, `cluster`, `image`, `cpuArchitecture` (default ARM64),
 `databaseInstanceType` (default `db.t4g.micro`), `postgresVersion` (default 16), `removalPolicy`
@@ -398,8 +398,8 @@ at synth) — §8a; `vpcSubnets`, `cluster`, `image`, `cpuArchitecture` (default
 | Log groups | `/ecs/{prefix}-{env}-idp`, `/aws/lambda/{prefix}-{env}-idp-init`, `/aws/lambda/{prefix}-{env}-idp-directory`, one month |
 | Lambda `{prefix}-{env}-idp-directory` (python3.12) | the initializer's code behind another entry point (`handler.directory_handler`), in the same subnets and security group. It answers `get-user` and refuses every other action and every CloudFormation event before anything is read or contacted. Its role is its own: it reads the bootstrap credential (it must authenticate to the admin API) and can write nothing — no secret, no table, no parameter. Its environment has the provider's address, the entry origin and the bootstrap client only. Stack output `DirectoryFunctionName` |
 | Second container `jwks` in the task (nginx-unprivileged 1.28, from `idp/jwks-proxy`) | listens on 8081, forwards exactly `GET /idp/realms/platform/protocol/openid-connect/certs` to Keycloak on localhost, 404 for everything else, drops caller-supplied forwarding/auth headers **(verified in the gate: 15 other paths 404, POST 403)** |
-| Lambda `{prefix}-{env}-idp-applications` (python3.12) | the initializer's code behind a third entry point (`handler.applications_handler`), same subnets and security group. It answers `list-`, `approve-`, `reject-` and `sweep-applications` (§8a) and refuses every other action and every CloudFormation event before anything is read or contacted. Its role is its own, like the read-only function's: it reads the bootstrap credential and can write nothing in AWS. Its environment has the provider's address, the entry origin, the bootstrap client, the administrators' group (to refuse it) and the three numbers of §8a. Stack output `ApplicationsFunctionName` |
-| EventBridge rule `{prefix}-{env}-idp-applications-sweep` | `rate(15 minutes)`, target the applications function with `{"action": "sweep-applications"}`, no retry; the stack's one Lambda permission |
+| Lambda `{prefix}-{env}-idp-applications` (python3.12) | the initializer's code behind a third entry point (`handler.applications_handler`), same subnets and security group. It answers `list-applications`, `approve-application`, `reject-application`, `reject-applications`, `check-applications` and `delete-approved-account` (§8a) and refuses every other action and every CloudFormation event before anything is read or contacted. Its role is its own, like the read-only function's: it reads the bootstrap credential and can write nothing in AWS. Its environment has the provider's address, the entry origin, the bootstrap client, the administrators' group (to refuse it) and the groups an approval may add (§8a). Stack output `ApplicationsFunctionName` |
+| EventBridge rule `{prefix}-{env}-idp-applications-check` | `rate(15 minutes)`, target the applications function with `{"action": "check-applications"}`, no retry; the stack's one Lambda permission. That run closes the registration page when the realm no longer holds an unapproved account back; it changes no account and deletes none (§8a) |
 | Lambda `{prefix}-{env}-idp-init` (python3.12) + custom resource `Custom::CoaIdpInitialization` | in the VPC; runs the initializer at deploy time. The function is the service token and answers CloudFormation itself — no provider-framework Lambda, so no Node.js runtime is involved; `ServiceTimeout` 15 min |
 | Three security groups | task, database, initializer; no rule names a CIDR as source; the task group has separate rules for 8080 and 8081. The task's egress: TCP 443 to anywhere (AWS endpoints), its database, and TCP `<port>` to `<LAUNCHPAD_IP>/32` (the logout notice) — the Launchpad origin must therefore be `https://<IPv4>:<port>` and known at synth |
 | Two Docker image assets | `idp/keycloak` (pulls `quay.io/keycloak/keycloak:26.8.2`, pinned by digest; `--build-arg KEYCLOAK_IMAGE=` for a mirror; adds the start script and the login theme `themes/platform`, §8a) and `idp/jwks-proxy` (pulls `nginxinc/nginx-unprivileged:1.28-alpine` from Docker Hub, pinned by digest; `--build-arg NGINX_IMAGE=`) |
@@ -437,11 +437,9 @@ The custom resource carries `Realm` and `RealmDisplayName`, so changing either r
 initializer.
 
 Applications Lambda (§8a): `IDP_INTERNAL_URL`, `IDP_ENTRY_ORIGIN`, `IDP_BOOTSTRAP_CLIENT_ID`,
-`IDP_BOOTSTRAP_SECRET_ARN`, `IDP_ADMIN_GROUP`, `IDP_APPLICATION_LIMIT`,
-`IDP_APPLICATION_TTL_DAYS`, `IDP_APPLICATION_GROUPS`, and `IDP_ADMIN_USERNAME` — the first
-administrator's login name (the address, when the deployment names one by address only), so
-that the function never deletes that account. `IDP_APPLICATION_SWEEP_LIMIT` (how many one
-sweep may delete; 20 when unset) is read but not set by the construct.
+`IDP_BOOTSTRAP_SECRET_ARN`, `IDP_ADMIN_GROUP`, `IDP_APPLICATION_GROUPS`, and
+`IDP_ADMIN_USERNAME` — the first administrator's login name (the address, when the
+deployment names one by address only), so that the function never deletes that account.
 
 Both the initializer and the applications Lambda: `IDP_GRANTS_FUNCTION`, the name of the data
 service's account-grants function (`{prefix}-{env}-account-grants`), which they ask to take an account's
@@ -842,7 +840,7 @@ what is typed on it.
 | Until it is approved | the right password yields no code for `coa-mcp-cli`, `launchpad-web` or the account pages, and no token by the password grant; the page says that the account waits for approval **(verified)**. No token means nothing to present to the entry, the API, the MCP endpoint or the console |
 | Approving | `approve-application` (below): the account gets the address `<login name>@platform.invalid`, marked verified, joins the groups asked for, and is given the `approved` role — the role last, so until the last step it still cannot sign in. An approval that stops after the first step leaves an account that has an address and no role: no longer an application, reported as `unclassified`, and given its role by the next run of the initializer or by an operator's `add-user`. From then on it signs in with the password the applicant chose **(verified: `preferred_username`, the made-up `email`, `email_verified`, the group)** |
 | Rejecting | `reject-application`: the account is deleted. The login name is free again; nothing remembers the rejection (to keep a name from being applied for, add it to the reserved names) |
-| Not decided | deleted after `applicationTtlDays` (14) by the sweep, unless something holds the delete back (below) |
+| Not decided | it waits. Nothing deletes an application for its age and nothing limits how many wait: only an administrator's approval or rejection ends one ("How many may wait", below) |
 
 **Why the address is made up.** COA grants access by e-mail, and a grant may exist before the
 account does. An address the applicant typed is not theirs until somebody checked, and the
@@ -859,7 +857,7 @@ The `approved` role being absent says only that an account cannot sign in. It is
 between creating the role and handing it out on the run that installs the gate, after the role
 was deleted and made again, and for an account that was opened without it. So an
 application is told by what the account **carries**, all four at once
-(`registration.unapproved_accounts`):
+(`registration.not_an_application`, `registration.accounts_apart`):
 
 | It has | Why this tells an application |
 |---|---|
@@ -872,23 +870,32 @@ The applicant cannot change any of the four before the account is approved: that
 in. Putting them on somebody else's account takes the Admin API, which can delete the account
 outright. An account without the role that is **not** an application — it has an address, it
 is in a group, it has no contact address — is reported as **`unclassified`** with the reason
-(by `list-applications`, by the sweep's log, by the initializer's answer) and is never
-listed as an application, approved, rejected or swept. An operator decides: `add-user` gives
+(by `list-applications`, by the scheduled check's log, by the initializer's answer) and is never
+listed as an application, approved or rejected. An operator decides: `add-user` gives
 an account that has an address its role back; `delete-user` removes one.
 
-**What holds a delete back**, each on its own, so that one wrong reading cannot cost a real
+**What a listing reads.** Applications are not limited in number, so nothing reads them all.
+The realm pages and counts them itself: a listing asks for the accounts shaped like one
+(`emailVerified=false` and a contact address, `q=contactEmail:@` with `exact=false`; the
+profile takes only an e-mail address there) one page at a time, by login name, and for how
+many there are (`/users/count`). The accounts apart are read from what only an
+administrator's path makes — every account with an address or with one marked verified, and
+every member of a group — so what a listing and the scheduled check read follows the number
+of accounts that may sign in and never the number of applications. An account with neither an
+address nor a contact address is counted (`unclassifiedTotal`) and not named: naming it would
+take reading every account. **(measured on the local provider with 10,000 applications: one
+page of 50 in 0.15 s with 76 requests, the scheduled check in 0.07 s with 24; reading every account takes 7.8 s there, and the former whole list 10 s)**
+
+**What holds a rejection back**, each on its own, so that one wrong reading cannot cost a real
 account (`applications.py`; every row **verified** against the real provider except the first
 administrator's, which is unit-tested):
 
 | Rule | Applies to |
 |---|---|
-| Nothing is listed, approved, rejected or swept while the realm's sign-in flow is not the one that asks for the role. Two cases, told apart by whether the realm carries a trace of the gate (the role, or one of its flows): **none, and the realm takes no registrations** — the initializer never ran here (`"not installed"`), nothing is touched and nothing is reported; **none, but the registration page is open** — a realm without the gate must not take registrations (whoever registers is signed in at once); it is a realm made by hand, or one from which every trace was removed by hand (the role deleted, both flows bound back to Keycloak's own, the gate's four flows deleted), which looks the same: the page is **closed** and it is reported, once (`"gate changed"`, `problem`: "the realm took registrations although nothing in it holds an unapproved account back") **(verified: all six changes made on the real provider)**; **a trace** — the gate was here and the realm is bound to another flow now, so every application can sign in (or the initializer is in the middle of its first run): the registration page is **closed**, the answer says `"gate changed"` with the `problem`, and the scheduled run logs `idp_applications_attention` **(verified: the realm bound back to Keycloak's own `browser` flow)** | all four actions |
-| Nothing is deleted while **nobody** holds the role: a realm with accounts always has somebody who does | reject, sweep |
-| Never the first administrator (the function is given the login name, `IDP_ADMIN_USERNAME`) | reject, sweep |
-| Never an account that ever finished signing in: a session the realm holds, or a `LOGIN` event it still keeps (a month). An application has neither | reject, sweep |
-| The account is read again right before it is deleted and must still be an application | sweep |
-| One run deletes **at most** the limit (`IDP_APPLICATION_SWEEP_LIMIT`, 20), oldest first; what is left (`remaining`) is deleted by the next runs, a quarter of an hour apart. It does not stop and nobody has to act when many expire at once — somebody who makes 21 applications expire together cannot make the clearing stop **(verified)**. An application that is held back does not use up the limit. `{"action": "sweep-applications", "limit": <n>}` names another limit for one run | sweep |
-| An application whose creation time the realm does not give is never due | sweep |
+| Nothing is listed, approved or rejected while the realm's sign-in flow is not the one that asks for the role. Two cases, told apart by whether the realm carries a trace of the gate (the role, or one of its flows): **none, and the realm takes no registrations** — the initializer never ran here (`"not installed"`), nothing is touched and nothing is reported; **none, but the registration page is open** — a realm without the gate must not take registrations (whoever registers is signed in at once); it is a realm made by hand, or one from which every trace was removed by hand (the role deleted, both flows bound back to Keycloak's own, the gate's four flows deleted), which looks the same: the page is **closed** and it is reported, once (`"gate changed"`, `problem`: "the realm took registrations although nothing in it holds an unapproved account back") **(verified: all six changes made on the real provider)**; **a trace** — the gate was here and the realm is bound to another flow now, so every application can sign in (or the initializer is in the middle of its first run): the registration page is **closed**, the answer says `"gate changed"` with the `problem`, and the scheduled run logs `idp_applications_attention` **(verified: the realm bound back to Keycloak's own `browser` flow)** | list, approve, reject, check |
+| Nothing is deleted while **nobody** holds the role: a realm with accounts always has somebody who does | reject |
+| Never the first administrator (the function is given the login name, `IDP_ADMIN_USERNAME`) | reject |
+| Never an account that ever finished signing in: a session the realm holds, or a `LOGIN` event it still keeps (a month). An application has neither | reject |
 
 ### What the pages look like
 
@@ -987,36 +994,44 @@ application and whom to ask. Everybody who mistypes reads it, so it says nothing
 one login name. The built-in texts that say "user name" say "login name" (realm
 localization, both languages).
 
-**How many may wait.** At `applicationLimit` (100) waiting applications the registration
-page closes by itself and opens again below it; the rule is applied by the initializer at the
-end of a run, by every action of the applications function, and by the sweep every 15
-minutes. While it is closed the provider's metadata no longer lists `prompt=create`, which is
-how the console knows not to offer the page **(verified)**. **The trade:** somebody who fills
-the list keeps others from applying until an administrator clears it or the applications
-expire; signing in and the accounts that exist are not affected, and an operator can still
-open accounts. An operator closes the page with
+**How many may wait, and for how long.** As many as apply, until an administrator decides
+each: that an administrator has to approve is the only rule. Nothing closes the page by a
+number and nothing deletes an application for its age. The page is open when the gate is
+intact, the deployment has a console (`launchpad_origin`; without one nobody could approve)
+and no operator closed it; the rule is applied by the initializer at the end of a run, by
+every action of the applications function, and by the scheduled check every 15 minutes.
+While it is closed the provider's metadata no longer lists `prompt=create`, which is how the
+console knows not to offer the page **(verified)**. An operator closes the page with
 `{"action": "set-applications", "open": false}` on the administration function and opens it
-with `true`; a deployment without a console (`launchpad_origin`) never opens it, because
-nobody could approve.
+with `true`; neither a deployment nor the schedule opens a page an operator closed.
+**The trade:** the entry is reachable from the Internet and the form has no challenge and
+no mail to confirm, so what bounds applications is the entry's two windows (above: 10 an
+hour from one source, 60 an hour from all) and nothing else: somebody who keeps applying
+adds up to 1,440 a day to the list, accounts that cannot sign in and hold nothing. An
+administrator works the list off — a page of them can be rejected in one call
+(`reject-applications`) — or an operator closes the page. A listing is one page whatever the
+number (above, "What a listing reads"; §9, row 16).
 
 ### The applications function
 
 `<prefix>-<env>-idp-applications` (stack output `ApplicationsFunctionName`) is the second
 function an application of the environment — the Launchpad console's host — is allowed to
-invoke, next to the read-only one. It takes five actions and refuses an unknown key. **The
-first four act on an application only** ("What an application is", above); the fifth deletes
-an account an approval let in, and nothing wider:
+invoke, next to the read-only one. It takes six actions and refuses an unknown key. **The
+four that list and decide act on an application only** ("What an application is", above);
+`delete-approved-account` deletes an account an approval let in, and nothing wider;
+`check-applications` changes no account:
 
 | Action | What it does |
 |---|---|
-| `{"action": "list-applications"}` | `{"applications": [{"id", "username", "contactEmail", "email", "appliedAt", "source", "problem"}], "unclassified": [{"id", "username", "why"}], "groups", "registration": {"open", "reason", "pending", "limit"}}` — the applications, oldest first, and apart from them the accounts that cannot sign in and are not applications. `email` is the address the account gets if approved; `source` the address the entry saw when the form was submitted (the realm's `REGISTER` events, kept a month; null afterwards); `problem` why this one can only be rejected (a login name outside the rule or reserved); `groups` what an approval may add. The log line says how many, not who |
+| `{"action": "list-applications", "first": 0, "max": 50, "search": …}` | `{"applications": [{"id", "username", "contactEmail", "email", "appliedAt", "source", "problem"}], "total", "unclassified": [{"id", "username", "why"}], "unclassifiedTotal", "groups", "registration": {"open", "reason"}}` — one page of the applications, by login name (`first` from 0, `max` 1 to 100, default 50; `search` keeps the login names that contain it: at most 32 letters, digits, `.`, `_`, `-`), `total` how many it keeps in all, and apart from them the accounts that cannot sign in and are not applications (`unclassifiedTotal` counts them, those without a name included). `email` is the address the account gets if approved; `source` the address the entry saw when the form was submitted (the account's `REGISTER` event, kept a month; null afterwards); `problem` why this one can only be rejected (a login name outside the rule or reserved); `groups` what an approval may add. With `{"id": …}` instead of the page keys: that application alone, or none (`{"applications", "groups", "registration"}`), which is what the console reads before an approval. The log line says how many, not who |
 | `{"action": "approve-application", "id", "username", "groups": […], "by"}` | as above. `id` and `username` must name the same account; `groups` only from `applicationGroups`; refused for a login name with a `problem`, a disabled account, and an application without a password. `by` is who decided, for the log. Before the applicant gets the address, whatever the data service still has granted to it is taken back ("An account's grants in the data service", below); the answer carries `grantsRevoked`. `"grants": "revoke"` may be sent and changes nothing |
 | `{"action": "reject-application", "id", "username", "by"}` | deletes the account, unless something holds the delete back. An account that is gone is `found: false`, not an error |
+| `{"action": "reject-applications", "applications": [{"id", "username"}, …], "by"}` | 1 to 100 rejections in one call, each read and checked as `reject-application` checks one: `{"rejected": [{"id", "username"}], "notFound": […], "refused": [{"id", "username", "why"}], "by", "registration"}`. One that is not an application or that something holds back is left as it is and named in `refused`; the others go. A malformed list, a realm whose gate is not intact, and a realm where nobody holds the role refuse the whole call with nothing deleted **(measured on the local provider: 100 in 1.4 s, about six requests each)** |
 | `{"action": "delete-approved-account", "id", "username", "by"}` | the reverse of an approval: deletes an account that came in through the application page and was approved, as the approval left it — it still carries the page's contact address, holds the role, has the made-up address an approval gives (`<login name>@platform.invalid`) and is in no group but the ones on `applicationGroups`. `{"id", "username", "found", "deleted", "by"}`; an account that is gone is `found: false`. Refused, with nothing changed, for every other account: one an operator opened, one an operator has since put into another group (`Admin`, `launchpad-admins`, any other) or given an address of its own, an application nobody approved (that is rejected), the first administrator, a client's service account. It may have signed in since — that is what an approved account does. What the console's "delete this account" calls. The data service's grants to the account go first (`grantsRevoked`); while the person is the only owner of a data domain nothing is deleted and the answer is `{"found": true, "deleted": false, "soleOwnerOf": [<namespace ids>]}`; for an account that is gone, what was left under its id — and under the address of its login name, unless another account holds that address now — is taken back all the same. `"grants": "revoke"` may be sent and changes nothing |
-| `{"action": "sweep-applications"}` (optionally `"limit": <n>`) | deletes applications older than `applicationTtlDays`, at most the limit in one run, and applies the rule that opens the page: `{"expired", "due", "limit", "kept", "remaining", "unclassified", "registration"}`, with `"skipped": <why>` when it deleted nothing on purpose (`"not installed"`, `"gate changed"`, `"nobody holds the approved role"`). What the schedule sends (without a limit) |
+| `{"action": "check-applications"}` | what the schedule sends: applies the rule that opens the page — closing it when the gate is not intact — and counts the accounts that cannot sign in and are not applications: `{"unclassified": <n>, "registration": {"open", "reason"}}` (`reason`: null, `"no console"`, `"closed by an operator"`, `"gate changed"` with `problem`, `"not installed"`). It changes no account and deletes none, however long an application has waited, and reads no application (above, "What a listing reads"). A gate that is not intact and accounts that are neither are logged as `idp_applications_attention` |
 
 For an account that is not an application — it holds the role, or it is `unclassified` —
-`approve-` and `reject-application` are refused and the sweep passes it over, however old; a
+`approve-` and `reject-application` (and `reject-applications`, for that entry) are refused; a
 client's service account is refused as well **(verified for an approved account, and for
 every account after the role was deleted)**. The function
 cannot create an account, set or read a password, disable anybody, add a group that is
@@ -1200,7 +1215,7 @@ Accepted for a test environment; each is a known limitation, with what to change
 | 12 | `KC_DB_URL_PROPERTIES=?sslmode=require` encrypts the database connection but does not verify the server certificate | `sslmode=verify-full` with the RDS CA bundle in the image |
 | 13 | The `master` realm keeps the bootstrap service account; its other clients are disabled and brute-force protection is on, so a human admin recovered with `kc.sh bootstrap-admin` must re-enable a client first | accept, or define an operator procedure |
 | 14 | "No token for an unverified e-mail" is enforced by the identity provider alone (§2), except that the entry and the MCP runtime (IAM inbound) refuse a token without an address or with `email_verified: false` (§8a). `coa_common.auth` takes `email` as the principal without looking at `email_verified` | have the verifiers refuse a token whose `email_verified` is not `true`, so the rule also holds if the realm setting is ever changed by hand. It must come before a mail server or self-registration is switched on |
-| 16 | Applying for an account has no challenge to solve and no mail to confirm: what bounds it is the entry's two windows, the limit of waiting applications and their lifetime (§8a). Every refusal of an application's sign-in counts as a failed sign-in of that account, so an applicant who keeps trying can be locked for up to 15 minutes after approval; two attempts within a second trip Keycloak's "quick login" lock for a minute **(measured in the gate)** | a challenge on the form, or mail verification, once the deployment has either |
+| 16 | Applying for an account has no challenge to solve and no mail to confirm: what bounds it is the entry's two windows (§8a: 60 an hour from all sources) and nothing else. Nothing limits how many applications wait and none is deleted for its age, so the list can grow without bound, by up to 1,440 a day; an administrator works it off — the console rejects a page of them at once — or an operator closes the page (`set-applications`). A listing is one page and the realm counts the rest, so the time it takes does not grow with the list; an approval or a rejection reads the account it names **(measured on the local provider, a workstation next to it, with 10,000 applications, median of 5 runs: a page of 50 in 0.15 s, the console's path of an approval 0.08 s and of a rejection 0.06 s, 100 rejections in one call 1.4 s, the scheduled check 0.07 s, where the whole list took 10 s and the check 12 s; not measured on AWS)**. Clearing 10,000 is still 200 pages of 50, one confirmation each. Every refusal of an application's sign-in counts as a failed sign-in of that account, so an applicant who keeps trying can be locked for up to 15 minutes after approval; two attempts within a second trip Keycloak's "quick login" lock for a minute **(measured in the gate)** | a challenge on the form, or mail verification, once the deployment has either |
 | 17 | The registration form's password fields depend on a deprecated option of Keycloak (§8a) | see §8a; check at every image upgrade |
 | 15 | The logout notice to the Launchpad console is best effort, as in Keycloak: it is sent once when the session ends, and a console that is unreachable at that moment is not told later. Its own session then lasts until it next needs a token | accept; the console's session lifetime bounds it |
 

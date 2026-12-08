@@ -903,6 +903,17 @@ def test_the_one_vpc_must_fit_in_the_quota_before_anything_is_built(up: Any, fre
     assert up()[0] == 0
 
 
+def test_the_nat_gateway_must_fit_in_its_zone_before_anything_is_built(up: Any, fresh: Any) -> None:
+    # 新建的 VPC 的 NAT 网关落在区域列出的第一个可用区（a）：a 里已有 5 个，b 里有空也不算
+    fresh.nat_zones = [f"{fakes.REGION}a"] * 5 + [f"{fakes.REGION}b"]
+    code, out, _ = up()
+    assert code == 1 and _untouched(fresh)
+    assert f"新建的 VPC 把 NAT 网关放在可用区 {fakes.REGION}a" in out and "NAT 网关配额是 5，已经有 5 个；这次部署还要建 1 个" in out
+    assert "L-FE5A380F" in out and "装进一个已有的 VPC" in out
+    fresh.nat_quota = 6
+    assert up()[0] == 0
+
+
 def test_an_old_boto3_is_told_at_the_start(up: Any, fresh: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     assert up_module._local_python_problems() == []  # noqa: SLF001 - 这台机器上的这一个是够新的
     monkeypatch.setattr(up_module, "_local_python_problems", lambda: ["这个 python3 里的 boto3（1.26.0）不认得 bedrock-agentcore-control"])

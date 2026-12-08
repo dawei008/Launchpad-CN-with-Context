@@ -113,8 +113,6 @@ class TestInitialize:
                 "unclassified": [],
                 "open": False,
                 "reason": "no console",
-                "pending": 0,
-                "limit": 100,
             },
         }
         realm = keycloak.realms["platform"]

@@ -18,9 +18,6 @@ libs/common/src/coa_common/partition.py :: .
 libs/ts-shared/src/partition.ts :: .
 scripts/lib/partition.sh :: .
 infra/lib/utils/partition.ts :: .
-# mcp-proxy ships without the workspace's @coa/shared, so it carries a copy of
-# awsDnsSuffix; packages/mcp-proxy/tests/config.test.ts pins it to the shared table.
-packages/mcp-proxy/src/config.ts :: "amazonaws\.com(\.cn)?"|amazonaws\.com\.cn in the China partition
 
 # ── 2. IAM service principals and service names in policy conditions ─────────
 # `"<service>.amazonaws.com"` as a whole string is an IAM identifier, not a DNS

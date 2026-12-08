@@ -43,6 +43,35 @@ def agent_row(method="zip_runtime", *, native=True, protocol="http", model_id=No
         return row
 
 
+def _set_documents(model_id: str, documents: bool) -> None:
+    """Tick or clear the model's "documents" capability the way an administrator does."""
+    from sqlalchemy import select
+
+    from app.models.model_registry import Model, ModelProvider
+    from app.services import model_registry
+    from tests.model_fixtures import seed_suite_registry
+
+    with SessionLocal() as db:
+        seed_suite_registry(db)
+        row = db.scalar(select(Model).where(Model.model_id == model_id))
+        provider = db.get(ModelProvider, row.provider_id)
+        model_registry.update_model(db, provider, row, {"documents": documents}, "tester")
+
+
+@pytest.fixture
+def mark_documents():
+    """Marks models for documents for one test and clears the marks afterwards."""
+    marked: list[str] = []
+
+    def mark(model_id: str) -> None:
+        _set_documents(model_id, True)
+        marked.append(model_id)
+
+    yield mark
+    for model_id in marked:
+        _set_documents(model_id, False)
+
+
 def attachment(name: str, data: bytes, mime: str = "") -> AttachmentInput:
     return AttachmentInput(name=name, media_type=mime, data=base64.b64encode(data).decode())
 
@@ -111,13 +140,49 @@ def test_agents_without_native_attachments_get_text_files_without_republish(meth
     assert "中文 file-code-732" in result.prompt("")
 
 
-def test_scanned_pdf_has_no_text_fallback_but_native_keeps_original_bytes():
+def test_scanned_pdf_has_no_text_fallback_but_native_keeps_original_bytes(mark_documents):
     data = scanned_pdf()
     with pytest.raises(AppError, match="readable text") as exc:
         prepare_attachments(agent_row(native=False), [attachment("scan.pdf", data)])
     assert exc.value.code == "chat.attachment_pdf_text_unavailable"
+    mark_documents("modelgw.kimi-k3")
     native = prepare_attachments(agent_row(), [attachment("scan.pdf", data)])
     assert base64.b64decode(native.native[0]["data"]) == data
+
+
+def test_a_vision_model_gets_pdfs_as_text_until_it_is_marked_for_documents(mark_documents):
+    """Taking images and taking documents are two capabilities of a model.
+
+    A model that reads images may still refuse a document input (the gateway answers
+    400), so a PDF is sent as a document only to a model marked for documents; every
+    other model gets the PDF's text."""
+    row = agent_row()  # Kimi K3: vision, documents not marked
+    capability = attachment_capability(row)
+    assert capability["images"] is True and capability["pdf"] == "text"
+    result = prepare_attachments(row, [attachment("report.pdf", pdf())])
+    assert not result.native and result.metadata[0]["delivery"] == "pdf_text"
+    assert "file-code-732" in result.prompt("")
+
+    mark_documents("modelgw.kimi-k3")
+    assert attachment_capability(row)["pdf"] == "native"
+    result = prepare_attachments(row, [attachment("report.pdf", pdf())])
+    assert result.metadata[0]["delivery"] == "native" and result.native
+
+
+def test_a_documents_model_without_vision_takes_pdfs_but_not_images(mark_documents):
+    mark_documents("modelgw.glm-5.3")
+    glm = agent_row(model_id="modelgw.glm-5.3")
+    capability = attachment_capability(glm)
+    assert capability["pdf"] == "native" and capability["images"] is False
+    assert ".png" not in capability["accept"] and ".pdf" in capability["accept"]
+    result = prepare_attachments(glm, [attachment("scan.pdf", scanned_pdf())])
+    assert result.metadata[0]["delivery"] == "native"
+
+
+def test_documents_need_the_attachment_runtime_like_images(mark_documents):
+    mark_documents("modelgw.kimi-k3")
+    capability = attachment_capability(agent_row(native=False))
+    assert capability["pdf"] == "text" and capability["reason_code"] == "republish"
 
 
 @pytest.mark.parametrize(

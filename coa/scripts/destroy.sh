@@ -519,6 +519,10 @@ report_retained_resources() {
   done
   [ ${#gone[@]} -gt 0 ] || return 0
   echo ""
+  # A kept resource deleted since (with the commands printed here) is dropped first: the
+  # list says what exists now, and a later deploy from this host is not refused over it.
+  python3 "$RETAINED" prune --prefix "$PREFIX" --env "$ENV" --region "$REGION" "${gone[@]}" \
+    || warn "Could not look for what this deployment kept."
   python3 "$REPO_ROOT/scripts/lib/kept_resources.py" report --prefix "$PREFIX" --env "$ENV" \
     --region "$REGION" "${gone[@]}" \
     || warn "Could not list what this deployment kept."

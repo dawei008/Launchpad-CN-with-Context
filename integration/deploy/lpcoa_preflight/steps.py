@@ -504,6 +504,50 @@ NETWORK_OUTPUT_VARIABLES = {
     "ExecuteApiVpcEndpointId": "SCL_EXECUTE_API_VPC_ENDPOINT_ID",
 }
 VPC_QUOTA = "L-F678F1CE"
+#: 每个可用区的 NAT 网关（可调）。处在这三种状态的 NAT 网关都占这个配额。
+NAT_QUOTA = "L-FE5A380F"
+NAT_COUNTED_STATES = ("pending", "available", "deleting")
+
+
+def nat_zone(zones: list[dict[str, Any]], default_subnets: list[dict[str, Any]]) -> str | None:
+    """新建的 VPC 把它唯一的 NAT 网关放在哪个可用区。
+
+    ``platform/network/network.yaml`` 把 NAT 网关放在第一个公有子网，那个子网在 ``Fn::GetAZs`` 的第一个可用区。
+    ``Fn::GetAZs`` 按字母排；账户里有默认子网时只列有默认子网的可用区，一个都没有时列全部。
+    """
+    available = sorted(
+        row["ZoneName"] for row in zones if row.get("State") == "available" and row.get("ZoneType", "availability-zone") == "availability-zone"
+    )
+    with_default = sorted({row.get("AvailabilityZone") for row in default_subnets} & set(available))
+    chosen = with_default or available
+    return chosen[0] if chosen else None
+
+
+def nat_gateways_in(zone: str, gateways: list[dict[str, Any]], subnets: list[dict[str, Any]]) -> int:
+    """``gateways`` 里有几个在 ``zone``：NAT 网关的应答里只有子网，``subnets`` 是这些子网的描述。"""
+    where = {row["SubnetId"]: row.get("AvailabilityZone") for row in subnets}
+    return sum(1 for row in gateways if where.get(row.get("SubnetId")) == zone)
+
+
+def nat_zone_headroom(run: Run) -> None:
+    """NAT 网关要落的那个可用区里还放得下一个。放不下时 VPC 栈建到 NAT 网关就回滚，那时地址栈已经建好。"""
+    zones = run.reader.call("ec2", "DescribeAvailabilityZones", key="AvailabilityZones")
+    defaults = run.reader.call("ec2", "DescribeSubnets", key="Subnets", Filters=[{"Name": "default-for-az", "Values": ["true"]}])
+    gateways = run.reader.call("ec2", "DescribeNatGateways", key="NatGateways", Filter=[{"Name": "state", "Values": list(NAT_COUNTED_STATES)}])
+    run.reader.follow_up("ec2:DescribeSubnets：这些 NAT 网关所在的子网，按可用区数")
+    zone = None if run.planning else nat_zone(zones or [], defaults or [])
+    used = None
+    if zone is not None:
+        ids = sorted({row["SubnetId"] for row in gateways or [] if row.get("SubnetId")})
+        subnets = run.reader.call("ec2", "DescribeSubnets", key="Subnets", SubnetIds=ids) if ids else []
+        used = nat_gateways_in(zone, gateways or [], subnets or [])
+    elif not run.planning:
+        run.check("quota.nat_gateways_per_zone", False, "读得出新建的 VPC 的 NAT 网关落在哪个可用区", "这个区域没有列出可用的可用区")
+        return
+    quota_headroom(
+        run, "quota.nat_gateways_per_zone", service="vpc", code=NAT_QUOTA, used=used, need=1,
+        what=f"可用区 {zone} 的 NAT 网关（新建的 VPC 把它唯一的 NAT 网关放在区域列出的第一个可用区，不能选；不够就提额，配额 {NAT_QUOTA}，或者装进已有的 VPC）",
+    )  # fmt: skip
 
 
 def pre_network(run: Run) -> None:
@@ -517,6 +561,7 @@ def pre_network(run: Run) -> None:
     vpcs = run.reader.call("ec2", "DescribeVpcs", key="Vpcs")
     if run.planning or stack is None:
         quota_headroom(run, "quota.vpc", service="vpc", code=VPC_QUOTA, used=None if vpcs is None else len(vpcs), need=1, what="VPC（一套环境一个）")
+        nat_zone_headroom(run)
         elastic_ip_headroom(run, 1, "（新建的 VPC 的 NAT 网关要一个）")
 
 

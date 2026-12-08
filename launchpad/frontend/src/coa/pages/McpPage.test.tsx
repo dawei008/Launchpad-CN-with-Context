@@ -62,6 +62,20 @@ const baseCtx: RuntimeContext = {
   },
 };
 
+const origin = "https://203.0.113.10:8443";
+const entryCtx: RuntimeContext = {
+  region: "cn-northwest-1",
+  authority: `${origin}/idp/realms/coa`,
+  clientId: "coa-web",
+  mcpRuntimeArn: arn,
+  mcpEndpoint: `${origin}/agentcore/mcp/`,
+  entryCaCertificateUrl: `${origin}/downloads/coa-entry-ca.pem`,
+  oidcConfig: {
+    authority: `${origin}/idp/realms/coa`,
+    clientId: "coa-web",
+  },
+};
+
 function renderPage(ctx: RuntimeContext | undefined) {
   return render(
     <RuntimeConfigContext.Provider value={ctx}>
@@ -71,16 +85,12 @@ function renderPage(ctx: RuntimeContext | undefined) {
 }
 
 describe("McpPage", () => {
-  describe("when mcpRuntimeArn is configured", () => {
-    const ctx: RuntimeContext = { ...baseCtx, mcpRuntimeArn: arn };
+  describe("when the entry names its MCP address", () => {
+    const ctx = entryCtx;
 
-    it("renders the AgentCore endpoint URL built from the ARN + region", () => {
+    it("renders the entry's MCP address as the endpoint", () => {
       renderPage(ctx);
-      expect(
-        screen.getByText(
-          `https://bedrock-agentcore.us-east-1.amazonaws.com/runtimes/${encodeURIComponent(arn)}/invocations?qualifier=DEFAULT`,
-        ),
-      ).toBeInTheDocument();
+      expect(screen.getByText(`${origin}/agentcore/mcp/`)).toBeInTheDocument();
     });
 
     it("lists every MCP tool the server exposes", () => {
@@ -150,10 +160,18 @@ describe("McpPage", () => {
       ).toBeGreaterThanOrEqual(1);
     });
 
-    it("does not plant an AWS_PROFILE placeholder that breaks default creds", () => {
+    it("asks for no AWS credentials, profile or parameter-store prefix", () => {
       renderPage(ctx);
-      expect(screen.queryByText(/your-aws-profile/)).toBeNull();
-      expect(screen.queryByText(/your-profile/)).toBeNull();
+      const text = document.body.textContent ?? "";
+      for (const word of [
+        "AWS_PROFILE",
+        "AWS_REGION",
+        "RESOURCE_PREFIX",
+        "SSM",
+        "sts get-caller-identity",
+      ]) {
+        expect(text).not.toContain(word);
+      }
     });
 
     it("renders the troubleshooting section", () => {
@@ -257,7 +275,7 @@ describe("McpPage", () => {
     });
   });
 
-  describe("when mcpRuntimeArn is absent", () => {
+  describe("when runtime-config.json names no MCP address of the entry", () => {
     it("shows the not-configured guidance instead of a broken endpoint", () => {
       renderPage(baseCtx);
       expect(
@@ -265,31 +283,18 @@ describe("McpPage", () => {
       ).toBeInTheDocument();
     });
 
-    it("shows not-configured when the region is malformed (endpoint build fails)", () => {
-      renderPage({
-        ...baseCtx,
-        region: "not a region",
-        mcpRuntimeArn: arn,
-      });
+    it("does not build an AgentCore address from the runtime ARN", () => {
+      // The MCP runtime takes only calls the entry signs, so an address built from the ARN is refused.
+      renderPage({ ...baseCtx, mcpRuntimeArn: arn });
       expect(
         screen.getByText(/MCP endpoint not configured/i),
       ).toBeInTheDocument();
+      expect(document.body.textContent).not.toContain("bedrock-agentcore.");
     });
   });
 
-  describe("when the deployment is reached through a self-built entry", () => {
-    const origin = "https://203.0.113.10:8443";
-    const ctx: RuntimeContext = {
-      region: "cn-northwest-1",
-      authority: `${origin}/idp/realms/coa`,
-      clientId: "coa-web",
-      mcpEndpoint: `${origin}/agentcore/mcp/`,
-      entryCaCertificateUrl: `${origin}/downloads/coa-entry-ca.pem`,
-      oidcConfig: {
-        authority: `${origin}/idp/realms/coa`,
-        clientId: "coa-web",
-      },
-    };
+  describe("the proxy's configuration", () => {
+    const ctx = entryCtx;
 
     it("shows the entry's MCP URL, not an AgentCore host", () => {
       renderPage(ctx);
@@ -334,20 +339,6 @@ describe("McpPage", () => {
     it("omits the CA file where the entry has a publicly trusted certificate", () => {
       renderPage({ ...ctx, entryCaCertificateUrl: undefined });
       expect(document.body.textContent).not.toContain("SCL_CA_FILE");
-      expect(
-        screen.queryByText("Download CA certificate (.pem)"),
-      ).not.toBeInTheDocument();
-    });
-  });
-
-  describe("stock deployments keep the stock instructions", () => {
-    it("configures the proxy with region and SSM prefix only", () => {
-      renderPage({ ...baseCtx, mcpRuntimeArn: arn });
-      const text = document.body.textContent ?? "";
-      expect(text).toContain('"AWS_REGION": "us-east-1"');
-      expect(text).toContain('"RESOURCE_PREFIX": "coa"');
-      expect(text).toContain("AWS credentials for this account");
-      expect(text).not.toContain("SCL_");
       expect(
         screen.queryByText("Download CA certificate (.pem)"),
       ).not.toBeInTheDocument();

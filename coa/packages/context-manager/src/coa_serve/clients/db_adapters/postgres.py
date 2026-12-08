@@ -163,6 +163,9 @@ class PostgresAdapter(EngineAdapter):
     # Bytes, after lower-casing the ASCII letters of an unquoted name.
     identifier_comparison: ClassVar[IdentifierComparison] = IdentifierComparison.BY_CASE
     resolves_bare_names_by_search_path: ClassVar[bool] = True
+    # PostgreSQL 17 reads the CTE in both places.
+    reads_a_cte_declared_later: ClassVar[bool] = True
+    reads_a_cte_from_outside_a_branch: ClassVar[bool] = True
     default_port: ClassVar[int] = 5432
 
     # Driver token for the SQLAlchemy URL — overridden by RedshiftAdapter.
@@ -356,6 +359,9 @@ class RedshiftAdapter(PostgresAdapter):
     # is not verified, so the strict rule stays.
     identifier_comparison: ClassVar[IdentifierComparison] = IdentifierComparison.BY_COLLATION
     resolves_bare_names_by_search_path: ClassVar[bool] = True
+    # Not run on Redshift: held to what PostgreSQL does.
+    reads_a_cte_declared_later: ClassVar[bool] = True
+    reads_a_cte_from_outside_a_branch: ClassVar[bool] = True
 
     def prepare_tree(self, tree: sqlglot.exp.Expression) -> sqlglot.exp.Expression:
         """Write a string aggregate the way Redshift has it: ``LISTAGG(x, sep) WITHIN GROUP (ORDER BY y)``.

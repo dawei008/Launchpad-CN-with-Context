@@ -1742,6 +1742,46 @@ def check_applications(discovery: dict[str, Any]) -> None:  # noqa: PLR0915
             not adopted and not after.get("email") and memberships == [],
         )
 
+        # ── a page at a time: the realm pages, counts and searches them itself ──
+        wave = [f"page-{suffix}-{letter}" for letter in "abc"]
+        for other in wave:
+            apply(other)
+        pages = [
+            applications.list_applications(admin, settings, first=first, size=2, search=f"page-{suffix}")
+            for first in (0, 2)
+        ]
+        check(
+            "apply",
+            "a listing is a page by login name with how many wait in all; a search keeps the names with that part",
+            [[item["username"] for item in page["applications"]] for page in pages] == [wave[:2], wave[2:]]
+            and [page["total"] for page in pages] == [3, 3],
+            json.dumps([[page["total"], len(page["applications"])] for page in pages]),
+        )
+        whole = applications.list_applications(admin, settings, size=applications.PAGE_MOST)
+        found = applications.find_application(admin, settings, user_id=account_id)
+        check(
+            "apply",
+            "the count of every application is the realm's, and one application is found by its id",
+            whole["total"] >= 4
+            and whole["unclassifiedTotal"] == len(whole["unclassified"])
+            and [item["username"] for item in found["applications"]] == [name],
+            json.dumps({"total": whole["total"], "found": len(found["applications"])}),
+        )
+        cleared = applications.reject_applications(
+            admin,
+            settings,
+            applications=[{"id": (find(other) or {}).get("id"), "username": other} for other in wave],
+            by="gate",
+        )
+        check(
+            "apply",
+            "several applications are rejected in one call and each is gone",
+            [entry["username"] for entry in cleared["rejected"]] == wave
+            and not cleared["refused"]
+            and all(find(other) is None for other in wave),
+            json.dumps({key: len(cleared[key]) for key in ("rejected", "notFound", "refused")}),
+        )
+
         # ── taken names ─────────────────────────────────────────────────────
         _session, taken = apply(name)
         idp_init.ensure_user(
@@ -1906,11 +1946,10 @@ def check_applications(discovery: dict[str, Any]) -> None:  # noqa: PLR0915
             json.dumps(repaired["applications"]),
         )
 
-        # ── the limit, and old applications ─────────────────────────────────
-        waiting = len(registration.pending_accounts(admin, idp_init.REALM))
+        # ── an operator closes the page; nothing else does, and nothing deletes an application ──
         open_form = browser()
         held_action, _fields = _register_form(form_page(open_form).text)
-        closed = registration.apply_registration_switch(admin, idp_init.REALM, limit=waiting)
+        closed = applications.set_applications_open(admin, is_open=False)
         refused_page = form_page(browser())
         late = open_form.post(
             held_action or "",
@@ -1925,40 +1964,34 @@ def check_applications(discovery: dict[str, Any]) -> None:  # noqa: PLR0915
         fresh = requests.get(f"{ISSUER}/.well-known/openid-configuration", timeout=10, verify=CA_FILE).json()
         check(
             "apply",
-            "at the limit the form closes: the page refuses, a form fetched earlier creates nothing, and the "
+            "an operator closes the form: the page refuses, a form fetched earlier creates nothing, and the "
             "provider no longer says it takes registrations",
-            closed == {"open": False, "reason": "limit reached", "pending": waiting, "limit": waiting}
+            closed == {"registration": {"open": False, "reason": "closed by an operator"}}
             and _register_form(refused_page.text)[0] is None
             and "现在不接受新的账户申请" in _page_text(refused_page.text)
             and find(third) is None
             and "create" not in (fresh.get("prompt_values_supported") or []),
             f"late submission HTTP {late.status_code}",
         )
-        registration.apply_registration_switch(admin, idp_init.REALM, limit=settings.limit)
+        reopened = applications.set_applications_open(admin, is_open=True)
         apply(forgotten)
         apply(forgotten_too)
-        ahead = time.time() + 2 * 86400
-        first = applications.sweep_applications(admin, applications.Settings(ttl_days=1), now=ahead, limit=1)
-        swept = applications.sweep_applications(admin, applications.Settings(ttl_days=1), now=ahead)
+        before = [item["username"] for item in applications.list_applications(admin, settings)["applications"]]
+        scheduled = [applications.check_applications(admin) for _ in range(3)]
+        after = applications.list_applications(admin, settings)
         check(
             "apply",
-            "applications nobody decided in time are deleted, at most the limit in one run and the rest in the "
-            "next, and the form opens again; accounts that may sign in are not deleted, nor is the application "
-            "that got in while both steps were off (it signed in: an operator's to delete)",
-            first["due"] >= 3
-            and first["expired"] == 1
-            and first["remaining"] == first["due"] - 2
-            and swept["expired"] == first["due"] - 2
-            and swept["kept"] == 1
-            and swept["remaining"] == 0
-            and find(forgotten) is None
-            and find(forgotten_too) is None
-            and find(other) is not None
+            "the operator opens it again, and what the schedule runs changes nothing on a realm that is in order: "
+            "every application still waits however many there are, no account is deleted, the form stays open",
+            reopened == {"registration": {"open": True, "reason": None}}
+            and {forgotten, forgotten_too, other} <= set(before)
+            and [item["username"] for item in after["applications"]] == before
+            and all(run == {"unclassified": 0, "registration": {"open": True, "reason": None}} for run in scheduled)
+            and after["registration"] == {"open": True, "reason": None}
             and find(name) is not None
             and find(operator) is not None
-            and idp_init.find_user_by_username(admin, shared, ADMIN_LOGIN) is not None
-            and swept["registration"]["open"] is True,
-            json.dumps({"first": first, "then": swept}),
+            and idp_init.find_user_by_username(admin, shared, ADMIN_LOGIN) is not None,
+            json.dumps({"waiting": len(before), "scheduled": scheduled[-1]}),
         )
 
         # ── the mark is lost: the role is deleted, and an empty one is made again ──
@@ -1997,19 +2030,18 @@ def check_applications(discovery: dict[str, Any]) -> None:  # noqa: PLR0915
                 outcomes.append(f"{login_name}: deleted")
             except ValueError as refusal:
                 outcomes.append(f"{login_name}: {str(refusal)[:48]}")
-        far = applications.sweep_applications(admin, applications.Settings(ttl_days=1), now=time.time() + 400 * 86400)
+        far = applications.check_applications(admin)
         check(
             "apply",
             "with the approved role deleted and made again empty, no account that may sign in is listed as an "
-            "application, can be rejected, or is cleared out however old: they are reported apart",
+            "application or can be rejected: they are reported apart, by the list and by the scheduled run",
             real <= {entry["username"] for entry in lost["unclassified"]}
             and not real & {item["username"] for item in lost["applications"]}
             and not any(outcome.endswith("deleted") for outcome in outcomes)
-            and far["expired"] == 0
-            and far.get("skipped") == "nobody holds the approved role"
+            and far["unclassified"] == len(lost["unclassified"])
             and all(find(login_name) is not None for login_name in real)
             and find(other) is not None,
-            json.dumps({"rejecting": outcomes, "sweep": far}),
+            json.dumps({"rejecting": outcomes, "scheduled": far}),
         )
         restored = initialize_again(shared, "unused-" + secrets.token_hex(4))
         time.sleep(1.2)
@@ -2048,9 +2080,7 @@ def check_applications(discovery: dict[str, Any]) -> None:  # noqa: PLR0915
             "a code was issued" if "code=" in location else "no code",
         )
         _s, _h, unbound_before = admin.request("GET", realm_path)
-        early_sweep = applications.sweep_applications(
-            admin, applications.Settings(ttl_days=1), now=time.time() + 400 * 86400
-        )
+        early_check = applications.check_applications(admin)
         early_list = applications.list_applications(admin, settings)
         try:
             applications.reject_application(admin, settings, user_id=operator_id, username=operator, by="gate")
@@ -2062,19 +2092,19 @@ def check_applications(discovery: dict[str, Any]) -> None:  # noqa: PLR0915
         check(
             "apply",
             "a realm that had the gate and is bound to another sign-in flow: the applications function finds it, "
-            "closes the registration page and says why; it deletes, lists and decides nothing meanwhile",
+            "closes the registration page and says why; it lists and decides nothing meanwhile",
             unbound_before.get("registrationAllowed") is True
-            and early_sweep["expired"] == 0
-            and early_sweep["skipped"] == "gate changed"
-            and early_sweep["registration"]["open"] is False
-            and "sign-in flow is 'browser'" in str(early_sweep["registration"].get("problem"))
+            and early_check["unclassified"] == 0
+            and early_check["registration"]["reason"] == "gate changed"
+            and early_check["registration"]["open"] is False
+            and "sign-in flow is 'browser'" in str(early_check["registration"].get("problem"))
             and unbound_after.get("registrationAllowed") is False
             and "create" not in (unbound_metadata.get("prompt_values_supported") or [])
             and early_list["applications"] == []
             and early_list["registration"]["reason"] == "gate changed"
             and "nothing is decided now" in early_reject
             and all(find(login_name) is not None for login_name in (operator, name, other, stray)),
-            json.dumps({"sweep": early_sweep, "reject": early_reject[:60]}),
+            json.dumps({"scheduled": early_check, "reject": early_reject[:60]}),
         )
         upgraded = initialize_again(shared, "unused-" + secrets.token_hex(4))
         _s, _h, realm = admin.request("GET", realm_path)
@@ -2106,13 +2136,9 @@ def check_applications(discovery: dict[str, Any]) -> None:  # noqa: PLR0915
             registration._delete_flow(admin, idp_init.REALM, alias)  # noqa: SLF001
         _s, _h, erased = admin.request("GET", realm_path)
         people_before = sorted(str((find(login_name) or {}).get("id")) for login_name in (name, other, operator))
-        trace_swept = applications.sweep_applications(
-            admin, applications.Settings(ttl_days=1), now=time.time() + 400 * 86400
-        )
+        trace_checked = applications.check_applications(admin)
         _s, _h, closed_realm = admin.request("GET", realm_path)
-        trace_again = applications.sweep_applications(
-            admin, applications.Settings(ttl_days=1), now=time.time() + 400 * 86400
-        )
+        trace_again = applications.check_applications(admin)
         check(
             "apply",
             "with every trace of the gate removed by hand the realm looks like one that never had it, except "
@@ -2121,19 +2147,13 @@ def check_applications(discovery: dict[str, Any]) -> None:  # noqa: PLR0915
             intact.get("registrationAllowed") is True
             and registration.gate_was_installed(admin, idp_init.REALM) is False
             and erased.get("registrationAllowed") is True
-            and trace_swept["expired"] == 0
-            and trace_swept["skipped"] == "gate changed"
-            and "took registrations" in str(trace_swept["registration"].get("problem"))
+            and trace_checked["registration"]["reason"] == "gate changed"
+            and "took registrations" in str(trace_checked["registration"].get("problem"))
             and closed_realm.get("registrationAllowed") is False
-            and trace_again
-            == {
-                "expired": 0,
-                "skipped": "not installed",
-                "registration": {"open": False, "reason": "not installed", "pending": 0, "limit": 100},
-            }
+            and trace_again == {"unclassified": 0, "registration": {"open": False, "reason": "not installed"}}
             and people_before
             == sorted(str((find(login_name) or {}).get("id")) for login_name in (name, other, operator)),
-            json.dumps({"first": trace_swept, "then": trace_again["skipped"]}),
+            json.dumps({"first": trace_checked, "then": trace_again["registration"]["reason"]}),
         )
         rebuilt = initialize_again(shared, "unused-" + secrets.token_hex(4))
         time.sleep(1.2)

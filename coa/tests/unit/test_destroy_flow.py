@@ -660,6 +660,17 @@ _FAKE_AWS = textwrap.dedent(
           *) touch "$ST/network-deleting" ;;
         esac ;;
       *"s3 rm"*) touch "$ST/mcp-fixed" ;;
+      # Whether a recorded kept resource is still there (retained_resources.py prune, at the end).
+      # FAKE_KEPT_DELETED: the operator has deleted them since, with the commands the last run printed.
+      *"neptune describe-db-clusters"*"coa3-dev-neptune"*|*"s3api head-bucket"*"coa3-dev-athena-results"*)
+        if [ -n "${FAKE_KEPT_DELETED:-}" ]; then
+          case "$a" in
+            *neptune*) echo "An error occurred (DBClusterNotFoundFault): not found" >&2 ;;
+            *) echo "An error occurred (404) when calling the HeadBucket operation: Not Found" >&2 ;;
+          esac
+          exit 254
+        fi
+        echo '{}' ;;
       # The one read after the stacks are gone: is the query trace table kept? Not in these runs.
       *"dynamodb describe-table"*"-query-traces"*)
         echo "An error occurred (ResourceNotFoundException) when calling the DescribeTable operation" >&2
@@ -2059,7 +2070,7 @@ def test_kept_data_is_announced_before_anything_is_deleted_and_listed_at_the_end
 
     # At the end: what was kept, by name, and what can be done with it.
     after = output[output.index("All coa3-dev stacks deleted.") :]
-    assert "Kept: 2 resource(s) that hold data, on purpose (data_retention=retain)" in after
+    assert "Kept: 2 resource(s) that hold data, on purpose (a retain policy in their stack)" in after
     assert "coa3-dev-neptune" in after and "coa3-dev-athena-results" in after
     assert "(was in coa3-dev-storage)" in after
     assert "A redeployment of coa3-dev from this host is refused while they are recorded there" in after
@@ -2073,16 +2084,31 @@ def test_kept_data_is_announced_before_anything_is_deleted_and_listed_at_the_end
     # What is not data is counted, not listed.
     assert "sg-kept" not in after
 
-    # The script itself deleted none of them.
+    # The script itself deleted none of them: it only looked whether they are still there.
     for line in calls.splitlines():
-        assert "coa3-dev-neptune" not in line and "coa3-dev-athena-results" not in line, line
+        if "coa3-dev-neptune" in line or "coa3-dev-athena-results" in line:
+            assert "neptune describe-db-clusters" in line or "s3api head-bucket" in line, line
+
+
+def test_a_rerun_after_the_kept_data_was_deleted_lists_only_what_is_still_there(tmp_path: Path) -> None:
+    """The operator deleted what was kept with the printed commands, then ran the script again."""
+    code, output, _ = _run(tmp_path, "clean", FAKE_KEEPS_DATA="1")
+    assert code == 0 and "Kept: 2 resource(s)" in output, output
+    ledger = tmp_path / "retained" / f"{PREFIX}-dev.us-east-1.tsv"
+
+    code, output, _ = _run(tmp_path, "clean", FAKE_KEEPS_DATA="1", FAKE_KEPT_DELETED="1")
+
+    assert code == 0, output
+    assert "Kept: " not in output.replace("Kept: the entry", "")
+    assert "Not there any more, so no longer recorded as kept" in output
+    assert "coa3-dev-neptune" not in ledger.read_text() and "coa3-dev-athena-results" not in ledger.read_text()
 
 
 def test_kept_data_is_listed_when_the_teardown_fails_too(tmp_path: Path) -> None:
     """A run that ends with a stack left still says what the stacks that are gone kept."""
     code, output, _ = _run(tmp_path, "unknown", FAKE_KEEPS_DATA="1")
     assert code == 1, output
-    assert "Kept: 2 resource(s) that hold data, on purpose (data_retention=retain)" in output
+    assert "Kept: 2 resource(s) that hold data, on purpose (a retain policy in their stack)" in output
     assert "coa3-dev-neptune" in output
 
 

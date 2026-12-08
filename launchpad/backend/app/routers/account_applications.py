@@ -11,7 +11,8 @@ Two audiences, two prefixes:
   administrator approves it; the provider tells the applicant so and nothing comes back
   here. 404 `applications.not_supported` when the provider has no such page for us.
 * **an administrator** — `/api/users/applications` (ADMIN in `core/route_policy`): the
-  applications that wait, and approving or rejecting one (`services/idp_applications.py`).
+  applications that wait, a page at a time, approving or rejecting one, and rejecting
+  several at once (`services/idp_applications.py`).
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ import re
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy.orm import Session
@@ -35,6 +36,7 @@ from app.services import users as users_service
 router = APIRouter(tags=["account-applications"])
 
 _ID_PATTERN = r"^[A-Za-z0-9-]{1,64}$"
+_SEARCH_PATTERN = r"[a-z0-9._-]{1,32}"
 
 
 @router.get(oidc.APPLY_PATH)
@@ -82,8 +84,52 @@ class Approval(BaseModel):
 
 
 @router.get("/api/users/applications")
-def list_applications() -> dict[str, Any]:
-    return idp_applications.list_pending(get_settings())
+def list_applications(
+    offset: int = Query(default=0, ge=0, le=10_000_000),
+    limit: int = Query(default=idp_applications.PAGE_SIZE, ge=1, le=idp_applications.PAGE_MOST),
+    q: str | None = Query(default=None, max_length=32),
+) -> dict[str, Any]:
+    """One page of the applications, by login name; `q` keeps the login names that contain it."""
+    search = (q or "").strip().lower() or None
+    if search is not None and not re.fullmatch(_SEARCH_PATTERN, search):
+        raise AppError(
+            "validation.invalid_request",
+            "q is a part of a login name: letters, digits, dots, underscores or hyphens",
+            status_code=422,
+        )
+    return idp_applications.list_pending(get_settings(), offset=offset, limit=limit, q=search)
+
+
+class NamedApplication(BaseModel):
+    """An application as the page listed it: its id, and the login name the administrator read."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(pattern=_ID_PATTERN)
+    username: str = Field(min_length=1, max_length=64)
+
+
+class Rejections(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    applications: list[NamedApplication] = Field(
+        min_length=1, max_length=idp_applications.BATCH_MOST
+    )
+
+
+@router.post("/api/users/applications/reject")
+def reject_applications(rejections: Rejections, request: Request) -> dict[str, Any]:
+    """Rejects several applications in one call: `{rejected, not_found, refused}`, each a list
+    of `{id, username}` (`refused` with `why`: the provider kept that one)."""
+    identity = auth_router.require_identity(request)
+    named = [{"id": a.id, "username": a.username} for a in rejections.applications]
+    if len({a["id"] for a in named}) != len(named):
+        raise AppError(
+            "validation.invalid_request", "Each application is named once", status_code=422
+        )
+    return idp_applications.reject_many(
+        named, decided_by=identity.username, settings=get_settings()
+    )
 
 
 @router.post("/api/users/applications/{application_id}/approve")

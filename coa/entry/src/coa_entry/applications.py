@@ -6,8 +6,8 @@ submission, so the entry looks at each submission before it forwards it:
 
 * **how often** - a bound per source address and a bound for all sources together, over one window. A submission
   beyond either is answered 429 and never reaches the provider. There is no challenge to solve and no mail to
-  confirm in this deployment; the bounds are what keeps the number of accounts a stranger can create small, and
-  the provider closes the form by itself once too many applications wait.
+  confirm in this deployment; the bounds are the only thing that keeps the number of accounts a stranger can
+  create small: the provider takes every application that reaches it and keeps it until an administrator decides.
 * **under which name** - the login name must have the form every account's has and must not be a reserved one.
   The provider's own form would take ``Admin`` (it lowers the case) or somebody's e-mail address as a login name,
   and answers "taken" for an address that belongs to an account: refusing those names here keeps the form from
@@ -114,8 +114,7 @@ class SubmissionWindow:
     A refused submission is not remembered and pushes nobody's window further out. What is
     remembered is bounded: the forwarded ones by the total, the per-source ones by
     ``max_tracked`` - beyond that many in one window nothing more is admitted from anybody
-    (thousands of sources at once; the provider's own cap on waiting applications would be
-    reached long before).
+    (thousands of sources at once).
 
     Where the entry sees one source address for everybody (a load balancer that does not
     keep the client's address), there is one bucket: ``per_address`` is then the bound for

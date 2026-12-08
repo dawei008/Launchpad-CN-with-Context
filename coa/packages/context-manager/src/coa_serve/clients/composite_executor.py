@@ -37,7 +37,7 @@ from ..tier2.engine_text import write_for_engine
 from ..tier2.identifier_rules import IdentifierComparison, strictest
 from ..tier2.registered_relations import RegisteredRelations
 from ..tier2.sql_firewall import AWS_DATA_CATALOG, NamespaceSQLScopeError, SQLFirewall, UnsafeSQLError
-from ..tier2.table_qualifier import catalog_for_source, real_tables
+from ..tier2.table_qualifier import catalog_for_source, may_read_a_cte, read_two_ways, real_tables
 from ..tier2.unicode_strings import as_the_string_it_stands_for
 from ..tier2.written_statement import write_statement
 from .athena import AthenaQueryExecutor
@@ -310,7 +310,13 @@ class CompositeQueryExecutor:
         )
 
     async def schema_named(
-        self, sql: str, *, namespace: str, data_source_id: str = "", names: Collection[str] | None = None
+        self,
+        sql: str,
+        *,
+        namespace: str,
+        data_source_id: str = "",
+        names: Collection[str] | None = None,
+        restricted: bool = False,
     ) -> str:
         """``sql`` with each table name written without a schema given the schema it is registered in.
 
@@ -346,6 +352,48 @@ class CompositeQueryExecutor:
         Table names are compared without case, so two tables whose names differ
         only in case, in two schemas, count as registered in more than one.
 
+        A name is given a schema only where the engine the statement runs on
+        reads a stored table. The names listed are those the firewall judges as
+        stored tables (``real_tables``), and that rule is strict on purpose: it
+        also takes for a stored table a name that some engine binds to a CTE of
+        the statement (``table_qualifier.read_two_ways``). With a schema in front
+        such a name is the stored table to every engine, so an engine that read
+        the CTE would be handed another statement and answer from the table,
+        without an error. Left bare it is the stored table to the other engines,
+        in the one place they look. Neither is the statement as asked on every
+        engine, so it is refused, with the way to write it. Which names, by the
+        engine the statement runs on (``table_qualifier.may_read_a_cte``; each
+        adapter states where its engine looks for a CTE):
+
+        * a name that is a CTE's in other capitals or quotes (``WITH Orders ...
+          FROM ORDERS``), on every engine: SQL Server compares the two by the
+          database's collation and MySQL by ``lower_case_table_names``, neither
+          known here, and PostgreSQL, Redshift and Athena read the CTE;
+        * a CTE declared outside a branch of a set operation that has a ``WITH``
+          of its own: PostgreSQL reads the CTE in the branch, and so does SQL
+          Server, which is handed the branch's ``WITH`` at the top of the
+          statement (T-SQL has none inside a query). MySQL reads the stored
+          table, and the name is given its schema there;
+        * a CTE declared later under ``WITH RECURSIVE``: PostgreSQL reads the
+          CTE. MySQL and SQL Server read the stored table, and the name is given
+          its schema there.
+
+        Redshift is held to PostgreSQL's readings and a statement for Athena to
+        all three. Such a name that is registered in no schema of a MySQL or SQL
+        Server source stays as written, like any other name that is not
+        registered.
+
+        ``restricted``: the caller's grant restricts tables or columns
+        (``identifier_rules.restricts_data``). The statement of such a caller
+        that holds a name of these kinds is returned as it came, before the
+        registry is read: the firewall refuses such a caller every bare name
+        that is read two ways, on every source, as an access denial
+        (``SQLFirewall``, "a table name that some database engines read as a
+        common table expression"). Refused here, the answer would differ with
+        whether the name is a registered table (400 where it is, the firewall's
+        403 where it is not), which tells such a caller of a table the grant may
+        not let it see.
+
         Called by every path BEFORE it has the statement authorized: the firewall
         and Cedar judge the text this returns, and that text is what goes on to
         ``execute``. Any other statement is returned as it came, character for
@@ -363,15 +411,16 @@ class CompositeQueryExecutor:
         here, by the same rule, and a source with one schema is left to that step.
 
         Raises:
-            AmbiguousReferenceError: A name is registered in more than one schema, or
-                cannot be given one where the engine would look in several.
+            AmbiguousReferenceError: A name is registered in more than one schema,
+                cannot be given one where the engine would look in several, or is
+                one that the engine may read as a CTE of the statement.
         """
         if self._relations is None:
             return sql
         where = await self._bare_names_resolve_on(sql, namespace, data_source_id, spans_sources=names is not None)
         if where is None:
             return sql
-        source_id, direct, engine_picks = where
+        source_id, direct, engine_picks, cte_declared_later, cte_outside_a_branch = where
         try:
             parsed = sqlglot.parse_one(sql, read="trino")
         except (sqlglot.errors.SqlglotError, RecursionError):
@@ -384,6 +433,15 @@ class CompositeQueryExecutor:
             placed_here = {str(name).lower() for name in names}
             bare = [t for t in bare if t.name.lower() in placed_here]
         if not bare:
+            return sql
+        a_cte_to_the_engine = [
+            t
+            for t in bare
+            if may_read_a_cte(t, declared_later=cte_declared_later, outside_a_branch=cte_outside_a_branch)
+        ]
+        if restricted and a_cte_to_the_engine:
+            # As it came: the firewall refuses it (403), whatever the registry holds.
+            logger.warning("schema_named_table_read_two_ways", namespace=namespace, restricted=True)
             return sql
         registered = await self._relations.relations(namespace, {t.name.lower() for t in bare})
         if registered.unreadable:
@@ -402,6 +460,13 @@ class CompositeQueryExecutor:
         changed = False
         for table in bare:
             schemas = schemas_of.get(table.name.lower(), set())
+            if (schemas or engine_picks) and any(table is t for t in a_cte_to_the_engine):
+                logger.warning("schema_named_table_read_two_ways", namespace=namespace, restricted=False)
+                raise AmbiguousReferenceError(
+                    "A table name that some database engines read as a common table expression and others "
+                    f"as a stored table. {(read_two_ways(table) or '')[:300]}. "
+                    "To read the stored table, write it as schema.table"
+                )
             if len(schemas) > 1:
                 raise AmbiguousReferenceError(
                     f"Table '{table.name[:200]}' is registered in more than one schema of the data source "
@@ -432,12 +497,17 @@ class CompositeQueryExecutor:
 
     async def _bare_names_resolve_on(
         self, sql: str, namespace: str, data_source_id: str, *, spans_sources: bool = False
-    ) -> tuple[str, bool, bool] | None:
-        """Where the bare names of ``sql`` resolve: ``(source id, reached directly, the engine would pick a schema)``.
+    ) -> tuple[str, bool, bool, bool, bool] | None:
+        """Where the bare names of ``sql`` resolve, and how the engine there reads them.
 
+        ``(source id, reached directly, the engine would pick a schema, the engine
+        reads a CTE declared later, the engine reads a CTE from outside a branch)``.
         The source is the one whose registered schemas the names are given. The
-        last flag says that, left as written, a name would be read in whichever of
-        several schemas comes first in the order a scan found them.
+        third says that, left as written, a name would be read in whichever of
+        several schemas comes first in the order a scan found them. The last two
+        are the adapter's (``EngineAdapter.reads_a_cte_declared_later``,
+        ``reads_a_cte_from_outside_a_branch``); a statement for Athena is held to
+        both, since Athena was not run.
 
         None when no name is to be given a schema: the statement runs on a source
         where a bare name can be looked up in one schema only, or on no one source
@@ -456,7 +526,9 @@ class CompositeQueryExecutor:
         if route is not None:
             source_id, source = route
             engine = self._engine_of(source)
-            if get_adapter(engine).resolves_bare_names_by_search_path:
+            adapter = get_adapter(engine)
+            readings = (adapter.reads_a_cte_declared_later, adapter.reads_a_cte_from_outside_a_branch)
+            if adapter.resolves_bare_names_by_search_path:
                 try:
                     path = _resolve_search_path(
                         source, self._sources.parse_configuration(source), engine or "POSTGRESQL"
@@ -466,8 +538,8 @@ class CompositeQueryExecutor:
                     return None
                 if len([schema for schema in path.split(",") if schema.strip()]) < 2:
                     return None
-                return source_id, True, True
-            return source_id, True, False
+                return source_id, True, True, *readings
+            return source_id, True, False, *readings
         if not self._sources:
             return None
         try:
@@ -487,7 +559,8 @@ class CompositeQueryExecutor:
         if not isinstance(discovered, list) or len(discovered) < 2:
             return None
         source_id = str(source.get("sourceId") or data_source_id or "")
-        return (source_id, str(source.get("queryEngine", "")).upper() == "JDBC", True) if source_id else None
+        direct = str(source.get("queryEngine", "")).upper() == "JDBC"
+        return (source_id, direct, True, True, True) if source_id else None
 
     async def _direct_route(self, sql: str, namespace: str, data_source_id: str) -> tuple[str, dict[str, Any]] | None:
         """The source ``sql`` runs on over the direct route and its record, or None when it does not take that route."""

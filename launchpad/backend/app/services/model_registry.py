@@ -366,7 +366,7 @@ def _model_row(m: Model, p: ModelProvider) -> ModelRow:
         model_id=m.model_id, provider=p.name, provider_kind=p.kind, kind=m.kind,
         label=m.label, api_model_name=m.api_model_name, base_url=p.base_url,
         credential_provider=p.credential_provider, tools=bool(m.tools),
-        streaming=bool(m.streaming), vision=bool(m.vision),
+        streaming=bool(m.streaming), vision=bool(m.vision), documents=bool(m.documents),
         temperature=bool(params.get("temperature", True)),
         top_p=bool(params.get("top_p", True)),
         default_max_tokens=int(m.default_max_tokens or 0),
@@ -1048,6 +1048,7 @@ def model_dict(row: Model, provider: ModelProvider) -> dict[str, Any]:
         "model_id": row.model_id, "api_model_name": row.api_model_name, "label": row.label,
         "kind": row.kind, "enabled": bool(row.enabled), "is_default": bool(row.is_default),
         "tools": bool(row.tools), "streaming": bool(row.streaming), "vision": bool(row.vision),
+        "documents": bool(row.documents),
         "inference_params": {"temperature": bool(params.get("temperature", True)),
                              "top_p": bool(params.get("top_p", True))},
         "default_max_tokens": int(row.default_max_tokens or 0),
@@ -1066,11 +1067,13 @@ def model_dict(row: Model, provider: ModelProvider) -> dict[str, Any]:
 
 def _kind_defaults(kind: str) -> dict[str, Any]:
     if kind == mc.MODEL_KIND_EMBEDDING:
-        return {"tools": False, "streaming": False, "vision": False, "temperature": False,
+        return {"tools": False, "streaming": False, "vision": False, "documents": False,
+                "temperature": False,
                 "top_p": False, "default_max_tokens": 0, "max_output_tokens": None,
                 "default_judge_max_tokens": None, "embedding_dimension": None,
                 "embedding_max_chars": mc.DEFAULT_EMBEDDING_MAX_CHARS}
-    return {"tools": True, "streaming": True, "vision": False, "temperature": True,
+    return {"tools": True, "streaming": True, "vision": False, "documents": False,
+            "temperature": True,
             "top_p": True,
             "default_max_tokens": mc.DEFAULT_OPENAI_COMPATIBLE_MAX_TOKENS,
             "max_output_tokens": None,
@@ -1078,7 +1081,7 @@ def _kind_defaults(kind: str) -> dict[str, Any]:
             "embedding_dimension": None, "embedding_max_chars": None}
 
 
-_BOOL_FIELDS = ("tools", "streaming", "vision", "temperature", "top_p")
+_BOOL_FIELDS = ("tools", "streaming", "vision", "documents", "temperature", "top_p")
 
 
 def _coerce_capability(field: str, value: Any) -> Any:

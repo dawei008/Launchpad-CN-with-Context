@@ -2572,8 +2572,8 @@ export const MESSAGES_ZH_CN = {
     "遍历语义图谱，获取实体关系和上下文。",
   "SHA-256 (verify your download)": "SHA-256（用于验证下载内容）",
   "Copy the bundle SHA-256 checksum": "复制源码包的 SHA-256 校验和",
-  "MCP endpoint not configured. Deploy the MCP stack and ensure mcpRuntimeArn is present in runtime-config.json.":
-    "未配置 MCP 端点。请部署 MCP 堆栈，并确认 runtime-config.json 中有 mcpRuntimeArn。",
+  "MCP endpoint not configured. Deploy the MCP stack and ensure mcpEndpoint is present in runtime-config.json.":
+    "未配置 MCP 端点。请部署 MCP 堆栈，并确认 runtime-config.json 中有 mcpEndpoint。",
   "Using namespace {namespaceId}, list the metrics you can see.":
     "使用数据域 {namespaceId}，列出你能看到的指标。",
   "List the metrics you can see. (Open a namespace first so the agent has an id to scope to.)":
@@ -2582,6 +2582,8 @@ export const MESSAGES_ZH_CN = {
     "将 MCP 客户端（Kiro、Claude Code、Claude Desktop、Cursor 或任何 streamable-http 客户端）连接到此部署的 Model Context Protocol 服务器。",
   "Each request is signed in with your own browser login at the identity source (OpenID Connect with PKCE). The bundled proxy opens a browser the first time, then keeps you signed in for 30 days — no passwords stored, and your access and the audit log reflect you, not a shared account.":
     "每个请求都使用你自己在身份源的浏览器登录（OpenID Connect + PKCE）。随附的代理程序首次使用时会打开浏览器，之后 30 天内保持登录 — 不保存密码，访问权限和审计日志对应的是你本人，而不是共享账户。",
+  "MCP clients that run in a cloud service, such as Amazon Quick's cloud connectors, cannot connect to this environment for now: the entry's certificate is issued by this environment's own CA, and the entry accepts only the ID token of the proxy's sign-in. Clients that run on your own computer connect through the proxy below.":
+    "在云上运行的 MCP 客户端（例如 Amazon Quick 的云端连接器）暂时连不上本环境：入口的证书由本环境自己的 CA 签发，入口也只接受代理程序登录得到的 ID 令牌。在你自己电脑上运行的客户端，经下面的代理程序接入。",
   "1. Before you start": "1. 开始之前",
   "One-time prerequisites. Download the proxy source below (no repo access needed) and build it, or build it from a repo checkout.":
     "一次性的前置条件。下载下方的代理程序源码（无需代码仓库访问权限）并构建，或者从代码仓库检出中构建。",
@@ -2594,8 +2596,6 @@ export const MESSAGES_ZH_CN = {
   "Download CA certificate (.pem)": "下载 CA 证书（.pem）",
   "Before using it, compare its fingerprint with the one your administrator gives you: {command}. The proxy never disables certificate verification.":
     "使用前，请将它的指纹与管理员提供的指纹进行比对：{command}。代理程序绝不会关闭证书验证。",
-  "AWS credentials for this account on your default profile (any read-only role that can read SSM). The proxy uses your default credential chain — no profile name to configure.":
-    "默认配置文件中有此账户的 AWS 凭证（任何能读取 SSM 的只读角色均可）。代理程序使用默认凭证链 — 无需配置配置文件名称。",
   "A built copy of the proxy. You do not need repo access — download the proxy {source} and build it locally:":
     "一份构建好的代理程序。你不需要代码仓库访问权限 — 下载代理程序的{source}并在本地构建：",
   source: "源码",
@@ -2615,8 +2615,6 @@ export const MESSAGES_ZH_CN = {
     "选择你的客户端，将 command 指向构建好的代理程序路径，然后粘贴。地址已按此部署预先填好。",
   "Pick your client, point command at your built proxy path, and paste. The addresses are pre-filled for this deployment; set SCL_CA_FILE to where you saved the CA certificate.":
     "选择你的客户端，将 command 指向构建好的代理程序路径，然后粘贴。地址已按此部署预先填好；请将 SCL_CA_FILE 设为你保存 CA 证书的位置。",
-  "Pick your client, point command at your built proxy path, and paste. Region and SSM prefix are pre-filled for this deployment; everything else is auto-discovered.":
-    "选择你的客户端，将 command 指向构建好的代理程序路径，然后粘贴。区域和 SSM 前缀已按此部署预先填好；其余内容会自动发现。",
   "Add to {file}.": "添加到 {file}。",
   "Copy Kiro MCP configuration": "复制 Kiro MCP 配置",
   "Run from your terminal (registers the server globally).":
@@ -2646,9 +2644,6 @@ export const MESSAGES_ZH_CN = {
   "Certificate errors.": "证书错误。",
   "{title} The proxy only trusts this site through the CA certificate in {variable}. Check that the path is absolute and that the file is the CA certificate of this deployment (a re-issued CA needs a new download).":
     "{title}代理程序只通过 {variable} 中的 CA 证书信任本站点。请检查路径是否为绝对路径，以及该文件是否为此部署的 CA 证书（CA 重新签发后需要重新下载）。",
-  '"profile not found" / credential errors.': "“profile not found”或凭证错误。",
-  "{title} The proxy uses your default AWS credential chain. Don't set an AWS_PROFILE you don't have; run {command} to confirm your default credentials resolve for this account.":
-    "{title}代理程序使用默认的 AWS 凭证链。不要设置你并不拥有的 AWS_PROFILE；运行 {command}，确认默认凭证能解析到此账户。",
   '"access denied" on a namespace.': "数据域提示“access denied”。",
   "{title} Your own account is now your identity (not a shared account), so you only see namespaces you are granted. Ask a namespace owner to grant your account, or switch to a namespace you own.":
     "{title}你自己的账户现在就是你的身份（而不是共享账户），所以你只能看到已授权给你的数据域。请数据域的所有者给你的账户授权，或切换到你拥有的数据域。",
@@ -2658,12 +2653,8 @@ export const MESSAGES_ZH_CN = {
   "Connection details": "连接详情",
   "Reference values. Expand only if you are hand-assembling a request.":
     "参考值。仅在需要手工拼装请求时展开。",
-  "Reference values — the proxy discovers these from SSM automatically. Expand only if you are hand-assembling a request or overriding discovery.":
-    "参考值 — 代理程序会自动从 SSM 发现这些值。仅在需要手工拼装请求或覆盖自动发现的结果时展开。",
   "The MCP server is an AgentCore Runtime behind this site's entry, invoked over streamable-http (POST). The proxy sends each request with your ID token (Authorization: Bearer <IdToken>) obtained via the browser PKCE login; the entry verifies it and calls the runtime on your behalf.":
     "MCP 服务器是位于本站点入口之后的 AgentCore Runtime，通过 streamable-http（POST）调用。代理程序发送每个请求时都带上通过浏览器 PKCE 登录获得的 ID 令牌（Authorization: Bearer <IdToken>）；入口验证该令牌后，代表你调用该运行时。",
-  "The MCP server is exposed as an AgentCore Runtime, invoked over streamable-http. The proxy signs each request with the bearer token of your own sign-in (Authorization: Bearer <IdToken>) obtained via the browser PKCE login. It auto-discovers the runtime ARN, MCP client id, and issuer from SSM under {path}.":
-    "MCP 服务器以 AgentCore Runtime 的形式提供，通过 streamable-http 调用。代理程序为每个请求附上通过浏览器 PKCE 登录获得的、你本人登录的持有者令牌（Authorization: Bearer <IdToken>）。它会从 SSM 的 {path} 下自动发现运行时 ARN、MCP 客户端 ID 和颁发者。",
   Endpoint: "端点",
   "Copy MCP endpoint URL": "复制 MCP 端点 URL",
   "Available tools ({count})": "可用工具（{count}）",

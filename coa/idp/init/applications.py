@@ -1,17 +1,21 @@
 # Copyright 2026 dawei008
 # SPDX-License-Identifier: Apache-2.0
 
-"""Deciding applications for an account: list them, approve one, reject one, clear out old ones.
+"""Deciding applications for an account: list them a page at a time, approve one, reject one or several.
 
 An application is an account somebody registered on the realm's own page, with a login name
 and a password of their choice, and that cannot sign in. It is told by what the account
-carries (``registration.unapproved_accounts``): no ``approved`` role, no e-mail address, the
-contact address the page leaves, no group. The first four actions of the applications
-function (``handler.applications_handler``) **each act on such an account only**: none of
-them can change, disable or delete an account that may sign in, create an account, set a
-password, or give a group that is not on the deployment's list.
+carries (``registration.not_an_application``, ``registration.accounts_apart``): no
+``approved`` role, no e-mail address, the contact address the page leaves, no group. It
+waits until an administrator decides it: nothing limits how many wait, and nothing deletes
+one for its age. So no action reads every application: a listing is one page, which the
+realm pages and counts itself, and a decision reads the accounts it names. The actions of
+the applications function (``handler.applications_handler``) that list and decide **each
+act on such an account only**: none of them can change, disable or delete an account that
+may sign in, create an account, set a password, or give a group that is not on the
+deployment's list.
 
-The fifth, :func:`delete_approved_account`, is the reverse of an approval and nothing wider:
+One more, :func:`delete_approved_account`, is the reverse of an approval and nothing wider:
 it deletes an account that came in through that page **and was approved**, as the approval
 left it - the contact address of the page, the made-up address an approval gives, no group
 but the ones an approval may give. An account an operator opened, one an operator has since
@@ -22,19 +26,19 @@ console may take out; everything else stays the administration function's.
 An account without the role that is *not* an application - it has an address, it is in a
 group, it lacks the contact address - is an account whose mark went missing, or one made by
 hand. It is reported (``unclassified``) and nothing here approves, rejects or deletes it.
-Deleting is further held back, each on its own (:func:`_why_kept`, :func:`sweep_applications`):
-nothing is deleted while the realm's sign-in flow is not the one that asks for the role, or
-while nobody holds the role; never the first administrator, an account in a group, or one
-that ever finished signing in; and one sweep deletes at most its limit, leaving the rest to
-the next one. A realm that had the gate and is bound to another sign-in flow now has its
-registration page closed, and the scheduled run says so (:func:`_unbound`).
+A rejection is further held back, each on its own (:func:`_why_kept`): nothing is deleted
+while the realm's sign-in flow is not the one that asks for the role, or while nobody holds
+the role; never the first administrator, an account in a group, or one that ever finished
+signing in. A realm that had the gate and is bound to another sign-in flow now has its
+registration page closed, and the scheduled run says so (:func:`_unbound`,
+:func:`check_applications`).
 
-The two actions that end an account or give out an address - the approval and the fifth -
-have the data service take back, first, what it has granted to that account or address
-(``grants.py``): a login name can be applied for again, and the grants of the account that
-held it before must not wait for the next one. Rejecting and sweeping need none of it: an
-application has no address yet, and what is granted to the address its login name would get
-is taken back when somebody is approved under it.
+The two actions that end an account or give out an address - the approval and the deletion
+of an approved account - have the data service take back, first, what it has granted to that
+account or address (``grants.py``): a login name can be applied for again, and the grants of
+the account that held it before must not wait for the next one. Rejecting needs none of it: an application
+has no address yet, and what is granted to the address its login name would get is taken
+back when somebody is approved under it.
 
 Approving does not vouch for a mailbox. The address the applicant typed stays what it was, a
 contact detail; the account's ``email`` — the principal COA grants access to — becomes the
@@ -45,7 +49,7 @@ operator's ``add-user``.
 
 from __future__ import annotations
 
-import time
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -59,9 +63,14 @@ import registration
 DEFAULT_GROUPS = ("launchpad-users",)
 _CONTACT_LIMIT = 254
 _BY_LIMIT = 64
-# How many applications one sweep deletes at most; what is left is for the next run.
-DEFAULT_SWEEP_LIMIT = 20
+# How many applications one listing answers, unless it asks for fewer; the most it may ask for;
+# the most one call rejects. An answer and a call stay the same size however many wait.
+PAGE = 50
+PAGE_MOST = 100
+BATCH_MOST = 100
 _NOT_INSTALLED = "the realm's sign-in flow does not ask for the approved role yet: run the initializer first"
+_ROLE_LOST = "nobody in the realm holds the approved role, which is a role that was lost, not a realm of applications"
+_SEARCH = re.compile(rf"[a-z0-9._-]{{1,{registration.LOGIN_NAME_MAX_LENGTH}}}")
 
 
 @dataclass(frozen=True)
@@ -69,37 +78,24 @@ class Settings:
     """What the deployment decides about applications.
 
     Attributes:
-        limit: How many applications may wait at a time (the form closes at the limit).
-        ttl_days: After how many days an undecided application is deleted.
         groups: The groups an approval may add the account to. Never the administrators' group.
-        sweep_limit: How many applications one sweep deletes at most; the rest wait for the next run.
         first_admin: The first administrator's login name, when the deployment names one:
-            never rejected, never cleared out, whatever the account looks like.
+            never rejected, whatever the account looks like.
     """
 
-    limit: int = registration.DEFAULT_PENDING_LIMIT
-    ttl_days: int = registration.DEFAULT_TTL_DAYS
     groups: tuple[str, ...] = DEFAULT_GROUPS
-    sweep_limit: int = DEFAULT_SWEEP_LIMIT
     first_admin: str | None = None
 
 
 def settings_from_env(env: dict[str, str], *, admin_group: str = idp_init.DEFAULT_ADMIN_GROUP) -> Settings:
-    """Read ``IDP_APPLICATION_LIMIT``, ``IDP_APPLICATION_TTL_DAYS`` and ``IDP_APPLICATION_GROUPS`` (comma separated).
+    """Read ``IDP_APPLICATION_GROUPS`` (comma separated).
 
-    Also ``IDP_APPLICATION_SWEEP_LIMIT``, and the first administrator's name from
-    ``IDP_ADMIN_USERNAME`` / ``IDP_ADMIN_EMAIL`` as the initializer reads it.
+    Also the first administrator's name, from ``IDP_ADMIN_USERNAME`` / ``IDP_ADMIN_EMAIL`` as
+    the initializer reads it.
 
     Raises:
-        ValueError: A number is not one, is out of range, or the administrators' group is on the list.
+        ValueError: An administrators' group is on the list, or a name is not a group's.
     """
-    limit = idp_init.application_limit_from_env(env)
-    raw_ttl = (env.get("IDP_APPLICATION_TTL_DAYS") or "").strip()
-    if raw_ttl and not raw_ttl.isdigit():
-        raise ValueError(f"IDP_APPLICATION_TTL_DAYS must be a whole number, got {raw_ttl!r}")
-    ttl_days = int(raw_ttl) if raw_ttl else registration.DEFAULT_TTL_DAYS
-    if not 1 <= limit <= 10_000 or not 1 <= ttl_days <= 365:
-        raise ValueError("IDP_APPLICATION_LIMIT must be 1 to 10000 and IDP_APPLICATION_TTL_DAYS 1 to 365")
     raw_groups = env.get("IDP_APPLICATION_GROUPS")
     groups = (
         tuple(name.strip() for name in raw_groups.split(",") if name.strip())
@@ -111,19 +107,13 @@ def settings_from_env(env: dict[str, str], *, admin_group: str = idp_init.DEFAUL
             # An approval decided in the console must never be able to make an administrator, of COA
             # or of the console itself: only an operator puts somebody in one of those groups.
             raise ValueError(f"IDP_APPLICATION_GROUPS may not name {name!r}")
-    raw_sweep = (env.get("IDP_APPLICATION_SWEEP_LIMIT") or "").strip()
-    if raw_sweep and not raw_sweep.isdigit():
-        raise ValueError(f"IDP_APPLICATION_SWEEP_LIMIT must be a whole number, got {raw_sweep!r}")
-    sweep_limit = int(raw_sweep) if raw_sweep else DEFAULT_SWEEP_LIMIT
-    if not 1 <= sweep_limit <= 10_000:
-        raise ValueError("IDP_APPLICATION_SWEEP_LIMIT must be 1 to 10000")
     admin_name, admin_email = (env.get("IDP_ADMIN_USERNAME") or "").strip(), (env.get("IDP_ADMIN_EMAIL") or "").strip()
     first_admin = None
     if admin_name:
         first_admin = idp_init.normalize_username(admin_name)
     elif admin_email:
         first_admin = idp_init.normalize_email(admin_email)
-    return Settings(limit=limit, ttl_days=ttl_days, groups=groups, sweep_limit=sweep_limit, first_admin=first_admin)
+    return Settings(groups=groups, first_admin=first_admin)
 
 
 def _contact(user: dict[str, Any]) -> str:
@@ -138,7 +128,7 @@ def _applied_at(user: dict[str, Any]) -> str | None:
     return datetime.fromtimestamp(created / 1000, UTC).isoformat().replace("+00:00", "Z")
 
 
-def _describe(user: dict[str, Any], sources: dict[str, str]) -> dict[str, Any]:
+def _describe(admin: idp_init.KeycloakAdmin, user: dict[str, Any]) -> dict[str, Any]:
     name = str(user.get("username") or "")
     return {
         "id": str(user["id"]),
@@ -149,13 +139,13 @@ def _describe(user: dict[str, Any], sources: dict[str, str]) -> dict[str, Any]:
         "email": idp_init.placeholder_email(name) if "@" not in name else None,
         "appliedAt": _applied_at(user),
         # The address the entry saw when the form was submitted; None when the realm no longer knows.
-        "source": sources.get(str(user["id"])),
+        "source": registration.registration_source(admin, idp_init.REALM, str(user["id"])),
         # Why this one cannot be approved (only rejected), or None.
         "problem": registration.login_name_problem(name),
     }
 
 
-def _unbound(admin: idp_init.KeycloakAdmin, settings: Settings) -> dict[str, Any] | None:
+def _unbound(admin: idp_init.KeycloakAdmin) -> dict[str, Any] | None:
     """The state of the registration page while the realm's sign-in flow is not the gate's; ``None`` when it is.
 
     While it is not, "without the role" means nothing and no account is listed, decided or
@@ -178,39 +168,115 @@ def _unbound(admin: idp_init.KeycloakAdmin, settings: Settings) -> dict[str, Any
     if registration.gate_bound(admin, idp_init.REALM):
         return None
     if registration.gate_was_installed(admin, idp_init.REALM):
-        return registration.apply_registration_switch(admin, idp_init.REALM, limit=settings.limit, pending=0)
+        return registration.apply_registration_switch(admin, idp_init.REALM)
     _s, _h, representation = admin.request("GET", f"/{idp_init.REALM}")
     if not (representation or {}).get("registrationAllowed"):
-        return {"open": False, "reason": "not installed", "pending": 0, "limit": settings.limit}
+        return {"open": False, "reason": "not installed"}
     admin.request("PUT", f"/{idp_init.REALM}", {"registrationAllowed": False})
     return {
         "open": False,
         "reason": "gate changed",
-        "pending": 0,
-        "limit": settings.limit,
         "problem": "the realm took registrations although nothing in it holds an unapproved account back "
         "(no approved role, none of the gate's flows)",
     }
 
 
-def list_applications(admin: idp_init.KeycloakAdmin, settings: Settings) -> dict[str, Any]:
-    """The applications that wait, oldest first, and whether the form is open.
+def _whole_number(value: Any, name: str, *, least: int, most: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not least <= value <= most:
+        raise ValueError(f'"{name}" is a whole number from {least} to {most}')
+    return value
+
+
+def _search(value: Any) -> str | None:
+    """What a listing's ``search`` asks for: a part of a login name, in the characters one has."""
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or not _SEARCH.fullmatch(value.strip().lower()):
+        raise ValueError(
+            f'"search" is a part of a login name: at most {registration.LOGIN_NAME_MAX_LENGTH} '
+            "letters, digits, dots, underscores or hyphens"
+        )
+    return value.strip().lower()
+
+
+def list_applications(
+    admin: idp_init.KeycloakAdmin,
+    settings: Settings,
+    *,
+    first: Any = 0,
+    size: Any = PAGE,
+    search: Any = None,
+) -> dict[str, Any]:
+    """One page of the applications that wait, by login name; how many wait; and whether the form is open.
+
+    ``first`` and ``size`` (at most :data:`PAGE_MOST`) say which page, ``search`` keeps the
+    login names that contain it, and ``total`` counts every application it keeps. What one
+    listing reads does not grow with the number of applications: the realm pages and counts
+    them itself (``registration.application_page``), and the accounts apart are read from
+    what only an administrator's path makes (``registration.accounts_apart``).
 
     ``unclassified`` names the accounts that cannot sign in and are not applications, each
-    with why: nothing here can act on them, an operator has to.
+    with why, and ``unclassifiedTotal`` counts them, those that cannot be named included:
+    nothing here can act on them, an operator has to.
+
+    Raises:
+        ValueError: ``first``, ``size`` or ``search`` is not one this listing takes.
     """
-    unbound = _unbound(admin, settings)
+    first = _whole_number(first, "first", least=0, most=10_000_000)
+    size = _whole_number(size, "max", least=1, most=PAGE_MOST)
+    search = _search(search)
+    unbound = _unbound(admin)
     if unbound is not None:
-        return {"applications": [], "unclassified": [], "groups": list(settings.groups), "registration": unbound}
-    pending, others = registration.unapproved_accounts(admin, idp_init.REALM)
-    sources = registration.registration_sources(admin, idp_init.REALM) if pending else {}
-    switch = registration.apply_registration_switch(admin, idp_init.REALM, limit=settings.limit, pending=len(pending))
+        return {
+            "applications": [],
+            "total": 0,
+            "unclassified": [],
+            "unclassifiedTotal": 0,
+            "groups": list(settings.groups),
+            "registration": unbound,
+        }
+    approved = registration.approved_user_ids(admin, idp_init.REALM)
+    apart = registration.accounts_apart(admin, idp_init.REALM, approved)
+    kept_apart = {entry["id"] for entry in apart.named}
+    page, selected = registration.application_page(admin, idp_init.REALM, first=first, size=size, search=search)
+    # The query also selects the accounts apart that look like an application at first sight.
+    also_selected = sum(1 for user in apart.shaped if search is None or search in str(user.get("username") or ""))
+    switch = registration.apply_registration_switch(admin, idp_init.REALM)
     return {
-        "applications": [_describe(user, sources) for user in pending],
-        "unclassified": others,
+        "applications": [
+            _describe(admin, user)
+            for user in page
+            if str(user["id"]) not in approved
+            and str(user["id"]) not in kept_apart
+            and not registration.is_service_account(user)
+        ],
+        "total": max(selected - also_selected, 0),
+        "unclassified": apart.named,
+        "unclassifiedTotal": len(apart.named) + apart.unnamed,
         # The groups an approval may add the account to (IDP_APPLICATION_GROUPS).
         "groups": list(settings.groups),
         "registration": switch,
+    }
+
+
+def find_application(admin: idp_init.KeycloakAdmin, settings: Settings, *, user_id: Any) -> dict[str, Any]:
+    """The application of that id, described as a listing describes it, or none: ``{"applications": [...]}``.
+
+    What the console reads before it approves one, instead of the whole list.
+
+    Raises:
+        ValueError: The id is malformed, or the realm does not hold applications back.
+    """
+    _check_id(user_id)
+    unbound = _unbound(admin)
+    if unbound is not None:
+        return {"applications": [], "groups": list(settings.groups), "registration": unbound}
+    status, _h, user = admin.request("GET", f"/{idp_init.REALM}/users/{user_id}", allow=(404,))
+    found = status != 404 and bool(user) and _why_not_application(admin, user) is None
+    return {
+        "applications": [_describe(admin, user)] if found else [],
+        "groups": list(settings.groups),
+        "registration": registration.apply_registration_switch(admin, idp_init.REALM),
     }
 
 
@@ -243,17 +309,7 @@ def _why_kept(admin: idp_init.KeycloakAdmin, settings: Settings, user: dict[str,
     return None
 
 
-def _named_account(
-    admin: idp_init.KeycloakAdmin, settings: Settings, user_id: Any, username: Any
-) -> dict[str, Any] | None:
-    """The account an action names, as the realm holds it now; ``None`` when there is no such account.
-
-    Named twice on purpose - by the account's id and by its login name - and both must
-    agree: the id is what the list gave, the name is what the administrator read.
-
-    Raises:
-        ValueError: The names are malformed or disagree, or the realm does not hold applications back.
-    """
+def _check_id(user_id: Any) -> None:
     if (
         not isinstance(user_id, str)
         or not user_id
@@ -261,9 +317,18 @@ def _named_account(
         or not all(c.isalnum() or c == "-" for c in user_id)
     ):
         raise ValueError('name the application by its "id" (as list-applications gave it) and its "username"')
+
+
+def _named_account_names(user_id: Any, username: Any) -> None:
+    """Refuse an action whose id or login name is malformed, before anything is contacted."""
+    _check_id(user_id)
     if not isinstance(username, str) or not username:
         raise ValueError('name the application by its "id" (as list-applications gave it) and its "username"')
-    unbound = _unbound(admin, settings)
+
+
+def _require_bound(admin: idp_init.KeycloakAdmin) -> None:
+    """Refuse to decide anything while the realm does not hold applications back (:func:`_unbound`)."""
+    unbound = _unbound(admin)
     if unbound is not None:
         if unbound["reason"] == "not installed":
             raise ValueError(_NOT_INSTALLED)
@@ -271,6 +336,23 @@ def _named_account(
             f"nothing is decided now: {unbound.get('problem')}. The registration page was closed; "
             "run the initializer first"
         )
+
+
+def _named_account(
+    admin: idp_init.KeycloakAdmin, user_id: Any, username: Any, *, gate_checked: bool = False
+) -> dict[str, Any] | None:
+    """The account an action names, as the realm holds it now; ``None`` when there is no such account.
+
+    Named twice on purpose - by the account's id and by its login name - and both must
+    agree: the id is what the list gave, the name is what the administrator read.
+    *gate_checked*: the caller asked :func:`_require_bound` already.
+
+    Raises:
+        ValueError: The names are malformed or disagree, or the realm does not hold applications back.
+    """
+    _named_account_names(user_id, username)
+    if not gate_checked:
+        _require_bound(admin)
     status, _h, user = admin.request("GET", f"/{idp_init.REALM}/users/{user_id}", allow=(404,))
     if status == 404 or not user:
         return None
@@ -280,7 +362,7 @@ def _named_account(
 
 
 def _application(
-    admin: idp_init.KeycloakAdmin, settings: Settings, user_id: Any, username: Any
+    admin: idp_init.KeycloakAdmin, user_id: Any, username: Any, *, gate_checked: bool = False
 ) -> dict[str, Any] | None:
     """The account an action names, if it is an application; ``None`` when there is no such account.
 
@@ -288,7 +370,7 @@ def _application(
         ValueError: The names are malformed or disagree, the account is not an application,
             or the realm does not hold applications yet.
     """
-    user = _named_account(admin, settings, user_id, username)
+    user = _named_account(admin, user_id, username, gate_checked=gate_checked)
     if user is None:
         return None
     why = _why_not_application(admin, user)
@@ -333,7 +415,7 @@ def approve_application(
     refused = sorted(set(wanted) - set(settings.groups))
     if refused:
         raise ValueError(f"an approval may add {', '.join(settings.groups) or 'no group'}; not {', '.join(refused)}")
-    user = _application(admin, settings, user_id, username)
+    user = _application(admin, user_id, username)
     if user is None:
         return {"id": user_id, "username": username, "found": False, "approved": False}
     problem = registration.gate_problem(admin, idp_init.REALM)
@@ -379,8 +461,28 @@ def approve_application(
         "approved": True,
         "by": decided_by,
         **leftovers.answer(),
-        "registration": registration.apply_registration_switch(admin, idp_init.REALM, limit=settings.limit),
+        "registration": registration.apply_registration_switch(admin, idp_init.REALM),
     }
+
+
+def _deletable(admin: idp_init.KeycloakAdmin, settings: Settings, user_id: Any, username: Any) -> dict[str, Any] | None:
+    """The application a rejection names, when it may be deleted; ``None`` when there is no such account.
+
+    Raises:
+        ValueError: The account is not an application, or it is one that is not deleted here.
+    """
+    user = _application(admin, user_id, username, gate_checked=True)
+    if user is None:
+        return None
+    kept = _why_kept(admin, settings, user)
+    if kept:
+        raise ValueError(f"this account is not deleted here: {kept}. Only the administration function deletes it")
+    return user
+
+
+def _require_somebody_approved(admin: idp_init.KeycloakAdmin) -> None:
+    if not registration.anybody_approved(admin, idp_init.REALM):
+        raise ValueError(f"no account is deleted here: {_ROLE_LOST}. Only the administration function deletes them")
 
 
 def reject_application(
@@ -392,12 +494,12 @@ def reject_application(
         ValueError: The account is not an application.
     """
     decided_by = _who(by)
-    user = _application(admin, settings, user_id, username)
+    user = _application(admin, user_id, username)
     if user is None:
         return {"id": user_id, "username": username, "found": False, "rejected": False}
     kept = _why_kept(admin, settings, user)
-    if not kept and not registration.approved_user_ids(admin, idp_init.REALM):
-        kept = "nobody in the realm holds the approved role, which is a role that was lost, not a realm of applications"
+    if not kept and not registration.anybody_approved(admin, idp_init.REALM):
+        kept = _ROLE_LOST
     if kept:
         raise ValueError(f"this account is not deleted here: {kept}. Only the administration function deletes it")
     admin.request("DELETE", f"/{idp_init.REALM}/users/{user['id']}")
@@ -407,7 +509,69 @@ def reject_application(
         "found": True,
         "rejected": True,
         "by": decided_by,
-        "registration": registration.apply_registration_switch(admin, idp_init.REALM, limit=settings.limit),
+        "registration": registration.apply_registration_switch(admin, idp_init.REALM),
+    }
+
+
+def _named_in_a_batch(applications: Any) -> list[tuple[str, str]]:
+    """The ``(id, username)`` pairs a batch names, each checked as one rejection checks it.
+
+    Raises:
+        ValueError: Not a list of 1 to :data:`BATCH_MOST` applications named by id and login name, or one twice.
+    """
+    shape = f'"applications" is a list of 1 to {BATCH_MOST} {{"id": ..., "username": ...}}, each once'
+    if not isinstance(applications, list) or not 1 <= len(applications) <= BATCH_MOST:
+        raise ValueError(shape)
+    named: list[tuple[str, str]] = []
+    for entry in applications:
+        if not isinstance(entry, dict) or set(entry) != {"id", "username"}:
+            raise ValueError(shape)
+        _named_account_names(entry["id"], entry["username"])
+        named.append((entry["id"], entry["username"]))
+    if len({user_id for user_id, _name in named}) != len(named):
+        raise ValueError(shape)
+    return named
+
+
+def reject_applications(
+    admin: idp_init.KeycloakAdmin, settings: Settings, *, applications: Any, by: Any = None
+) -> dict[str, Any]:
+    """Delete several applications in one call, each exactly as :func:`reject_application` deletes one.
+
+    For an administrator who clears many at once (a page of them in the console). Each named
+    account is read and checked on its own: one that is not an application, or that is not
+    deleted here, is left as it is and named in ``refused`` with why, and the others go.
+    ``notFound`` names those that are gone already. The realm's gate and "somebody holds the
+    role" are asked once for the whole call.
+
+    Raises:
+        ValueError: The list is malformed, the realm does not hold applications back, or
+            nobody holds the role. Nothing is deleted then.
+    """
+    decided_by = _who(by)
+    named = _named_in_a_batch(applications)
+    _require_bound(admin)
+    _require_somebody_approved(admin)
+    rejected: list[dict[str, str]] = []
+    gone: list[dict[str, str]] = []
+    refused: list[dict[str, str]] = []
+    for user_id, username in named:
+        try:
+            user = _deletable(admin, settings, user_id, username)
+        except ValueError as exc:
+            refused.append({"id": user_id, "username": username, "why": str(exc)})
+            continue
+        if user is None:
+            gone.append({"id": user_id, "username": username})
+            continue
+        admin.request("DELETE", f"/{idp_init.REALM}/users/{user['id']}")
+        rejected.append({"id": str(user["id"]), "username": str(user["username"])})
+    return {
+        "rejected": rejected,
+        "notFound": gone,
+        "refused": refused,
+        "by": decided_by,
+        "registration": registration.apply_registration_switch(admin, idp_init.REALM),
     }
 
 
@@ -489,7 +653,7 @@ def delete_approved_account(
         grants.GrantsUnavailable: The grants were not all taken back. The account stays.
     """
     decided_by = _who(by)
-    user = _named_account(admin, settings, user_id, username)
+    user = _named_account(admin, user_id, username)
     if user is None:
         gone = _leftovers_of_a_login_name(admin, config, user_id, username, decided_by)
         return {"id": user_id, "username": username, "found": False, "deleted": False, **gone.answer()}
@@ -516,83 +680,30 @@ def delete_approved_account(
     }
 
 
-def sweep_applications(
-    admin: idp_init.KeycloakAdmin, settings: Settings, *, now: float | None = None, limit: Any = None
-) -> dict[str, Any]:
-    """Delete the applications nobody decided within the time allowed, then open or close the form by the rule.
+def check_applications(admin: idp_init.KeycloakAdmin) -> dict[str, Any]:
+    """What the schedule runs: apply the rule that opens or closes the form, and count what a person has to look at.
 
-    Deleting an account cannot be undone, and this runs with nobody watching, so it stops
-    rather than guesses:
-
-    * nothing is deleted while the realm's sign-in flow is not the gate's (``skipped``,
-      :func:`_unbound`): until it is, the accounts that exist have not all been given the role;
-    * nothing is deleted while **nobody** holds the role: a realm with accounts always has
-      somebody who does, so this is a role that was lost, not a realm full of applications;
-    * only applications are looked at (``registration.unapproved_accounts``); the other
-      accounts without the role are counted (``unclassified``) and left;
-    * each one is read again right before it is deleted and must still be an application,
-      and must not be one :func:`_why_kept` holds back (``kept`` counts those);
-    * one run deletes **at most** *limit* (the action's own, else the deployment's), oldest
-      first; what is left (``remaining``) is for the next run. It does not stop when more
-      are due: with applications told by what they carry, deleting twenty now and twenty at
-      the next run is as safe as waiting for a person, and somebody who makes many
-      applications expire at once cannot make the clearing stop.
-
-    Raises:
-        ValueError: *limit* is not a whole number from 1 to 10000.
+    It changes no account and deletes none, however long an application has waited. The form
+    is closed when the gate is not intact (:func:`_unbound`, ``registration.gate_problem``)
+    and the answer says why; ``unclassified`` counts the accounts that cannot sign in and
+    are not applications. Neither reads an application: what it reads grows with the
+    accounts that may sign in (``registration.accounts_apart``), so a realm with very many
+    applications is checked as fast as one with none. The form is settled first all the same.
     """
-    if limit is None:
-        cap = settings.sweep_limit
-    elif isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10_000:
-        raise ValueError('"limit" must be a whole number from 1 to 10000')
-    else:
-        cap = limit
-    unbound = _unbound(admin, settings)
+    unbound = _unbound(admin)
     if unbound is not None:
-        return {"expired": 0, "skipped": unbound["reason"], "registration": unbound}
-    deadline_ms = ((time.time() if now is None else now) - settings.ttl_days * 86400) * 1000
-    pending, others = registration.unapproved_accounts(admin, idp_init.REALM)
-    due = []
-    for user in pending:
-        created = user.get("createdTimestamp")
-        if isinstance(created, int) and not isinstance(created, bool) and 0 < created < deadline_ms:
-            due.append(user)
-    result: dict[str, Any] = {"expired": 0, "due": len(due), "limit": cap, "unclassified": len(others)}
-    expired = 0
-    if not due:
-        pass
-    elif not registration.approved_user_ids(admin, idp_init.REALM):
-        result["skipped"] = "nobody holds the approved role"
-    else:
-        kept = looked = 0
-        for listed in due:  # oldest first
-            if expired >= cap:
-                break
-            looked += 1
-            # Read again right before it is deleted: it may have been approved, or changed, since the list.
-            status, _h, user = admin.request("GET", f"/{idp_init.REALM}/users/{listed['id']}", allow=(404,))
-            if status == 404 or not user:
-                continue
-            if _why_not_application(admin, user) or _why_kept(admin, settings, user):
-                kept += 1
-                continue
-            admin.request("DELETE", f"/{idp_init.REALM}/users/{user['id']}", allow=(404,))
-            expired += 1
-        result["expired"] = expired
-        result["kept"] = kept
-        # Due and not looked at in this run: the next one goes on from here.
-        result["remaining"] = len(due) - looked
-    result["registration"] = registration.apply_registration_switch(
-        admin, idp_init.REALM, limit=settings.limit, pending=len(pending) - expired
-    )
-    return result
+        # "Without the role" means nothing on such a realm: no account is read.
+        return {"unclassified": 0, "registration": unbound}
+    switch = registration.apply_registration_switch(admin, idp_init.REALM)
+    apart = registration.accounts_apart(admin, idp_init.REALM, registration.approved_user_ids(admin, idp_init.REALM))
+    return {"unclassified": len(apart.named) + apart.unnamed, "registration": switch}
 
 
-def set_applications_open(admin: idp_init.KeycloakAdmin, settings: Settings, *, is_open: Any) -> dict[str, Any]:
+def set_applications_open(admin: idp_init.KeycloakAdmin, *, is_open: Any) -> dict[str, Any]:
     """An operator's switch: close the form until an operator opens it again, or open it.
 
-    Opening does not override the rule: the form still closes at the limit, and stays closed
-    in a deployment without a console.
+    Opening does not override the rule: the form stays closed in a deployment without a
+    console, and on a realm whose gate is not intact.
 
     Raises:
         ValueError: *is_open* is not true or false.
@@ -602,4 +713,4 @@ def set_applications_open(admin: idp_init.KeycloakAdmin, settings: Settings, *, 
     registration.set_realm_attributes(
         admin, idp_init.REALM, {registration.ATTRIBUTE_CLOSED: "false" if is_open else "true"}
     )
-    return {"registration": registration.apply_registration_switch(admin, idp_init.REALM, limit=settings.limit)}
+    return {"registration": registration.apply_registration_switch(admin, idp_init.REALM)}

@@ -79,6 +79,7 @@ from .service_mode import (
     default_limit,
     pinned_namespace,
 )
+from .tools import READ_ONLY
 
 logger = structlog.get_logger(__name__)
 
@@ -777,6 +778,6 @@ def register_service_tools(
     tools = ServiceTools(config, stock, gate=gate, verifier=verifier, may_view=may_view)
     for name in TOOL_NAMES:
         mcp.remove_tool(name)
-        mcp.add_tool(getattr(tools, name), name=name)
-    mcp.add_tool(tools.list_data_domains, name=LIST_TOOL)
+        mcp.add_tool(getattr(tools, name), name=name, annotations=READ_ONLY)
+    mcp.add_tool(tools.list_data_domains, name=LIST_TOOL, annotations=READ_ONLY)
     return tools

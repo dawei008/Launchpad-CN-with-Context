@@ -1,6 +1,6 @@
 [project]
 name = "coa-control-plane"
-version = "1.0.8"
+version = "1.0.9"
 description = "Control Plane for Context Ontology Accelerator"
 requires-python = ">=3.12"
 

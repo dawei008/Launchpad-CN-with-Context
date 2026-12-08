@@ -304,8 +304,6 @@ class IdpConfig:
         ca_file: CA bundle for ``base_url`` when it is HTTPS with a private CA.
         login_clients: Login clients the deployment declares; ``initialize`` creates
             them and re-applies their settings on every run.
-        application_limit: How many applications for an account may wait at a time; at
-            the limit the registration page closes by itself (registration.py).
     """
 
     base_url: str
@@ -317,13 +315,9 @@ class IdpConfig:
     extra_redirect_uris: tuple[str, ...] = ()
     ca_file: str | None = None
     login_clients: tuple[LoginClient, ...] = ()
-    application_limit: int = registration.DEFAULT_PENDING_LIMIT
 
     def __post_init__(self) -> None:
         """Reject values that would produce a wrong issuer or redirect URI."""
-        limit = self.application_limit
-        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10_000:
-            raise ValueError(f"application_limit must be an integer from 1 to 10000, got {limit!r}")
         declared = [spec.client_id for spec in self.login_clients]
         if len(set(declared)) != len(declared):
             raise ValueError(f"login_clients names a client twice: {sorted(declared)}")
@@ -1867,8 +1861,8 @@ def initialize(
     registration.set_realm_attributes(
         admin, REALM, {registration.ATTRIBUTE_ENABLED: "true" if config.login_clients else "false"}
     )
-    pending, unclassified = registration.unapproved_accounts(admin, REALM)
-    switch = registration.apply_registration_switch(admin, REALM, limit=config.application_limit, pending=len(pending))
+    switch = registration.apply_registration_switch(admin, REALM)
+    unclassified = registration.accounts_apart(admin, REALM, registration.approved_user_ids(admin, REALM)).named
     return {
         # "unclassified": accounts that cannot sign in and are not applications, each with why.
         # Nothing deletes or approves them by itself; an operator looks (add-user, delete-user).
@@ -1898,20 +1892,6 @@ def initialize(
 # ── command line (local gate, break-glass) ───────────────────────────────────
 
 
-def application_limit_from_env(env: dict[str, str]) -> int:
-    """``IDP_APPLICATION_LIMIT``, or the default when it is not set.
-
-    Raises:
-        ValueError: It is set and is not a whole number.
-    """
-    raw = (env.get("IDP_APPLICATION_LIMIT") or "").strip()
-    if not raw:
-        return registration.DEFAULT_PENDING_LIMIT
-    if not raw.isdigit():
-        raise ValueError(f"IDP_APPLICATION_LIMIT must be a whole number, got {raw!r}")
-    return int(raw)
-
-
 def config_from_env(env: dict[str, str]) -> IdpConfig:
     """Build the configuration from ``IDP_*`` variables. Secrets come from the environment only."""
     extra = tuple(u.strip() for u in env.get("IDP_EXTRA_REDIRECT_URIS", "").split(",") if u.strip())
@@ -1933,7 +1913,6 @@ def config_from_env(env: dict[str, str]) -> IdpConfig:
         extra_redirect_uris=extra,
         ca_file=env.get("IDP_CA_FILE") or None,
         login_clients=login_clients,
-        application_limit=application_limit_from_env(env),
     )
 
 
@@ -1945,8 +1924,7 @@ def main() -> int:
     ``IDP_BOOTSTRAP_CLIENT_ID``, ``IDP_BOOTSTRAP_CLIENT_SECRET``,
     ``IDP_ADMIN_PASSWORD``, and ``IDP_ADMIN_USERNAME`` or ``IDP_ADMIN_EMAIL`` (or both:
     the first administrator's login name and address). Optional: ``IDP_CLIENT_ID``, ``IDP_ADMIN_GROUP``,
-    ``IDP_EXTRA_REDIRECT_URIS`` (comma separated), ``IDP_APPLICATION_LIMIT`` (how many applications
-    for an account may wait at a time), ``IDP_LAUNCHPAD_ORIGIN`` and
+    ``IDP_EXTRA_REDIRECT_URIS`` (comma separated), ``IDP_LAUNCHPAD_ORIGIN`` and
     ``IDP_LAUNCHPAD_CLIENT_ID`` (the Launchpad console's login client),
     ``IDP_CA_FILE``, ``IDP_WAIT_SECONDS``.
     """

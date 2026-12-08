@@ -67,7 +67,7 @@ FROZEN_ENV_NAMES="default"
 RESERVED_ENV_NAMES="kb"
 HOST_ENV_NAME="$(env_value "$ENV_FILE" LAUNCHPAD_ENV_NAME)"
 if [ -z "$HOST_ENV_NAME" ]; then
-  die "LAUNCHPAD_ENV_NAME is empty in $ENV_FILE: that is the frozen default environment; there is no default"
+  die "LAUNCHPAD_ENV_NAME is empty in $ENV_FILE: every resource name ends in -<name>, so an empty name is refused; there is no default"
 fi
 for word in $FROZEN_ENV_NAMES $RESERVED_ENV_NAMES; do
   [ "$HOST_ENV_NAME" != "$word" ] || die "LAUNCHPAD_ENV_NAME '$HOST_ENV_NAME' is a frozen or reserved environment"

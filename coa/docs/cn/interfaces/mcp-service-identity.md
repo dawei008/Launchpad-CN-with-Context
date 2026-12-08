@@ -460,6 +460,14 @@ user already.
   the runtime reads from its SSM parameter at each request. The connection does not trust the system's roots,
   and it is never an unverified connection. The runtime refuses the call when the CA is missing, unreadable
   or not a certificate (`user_check_unavailable`).
+- **Every tool is marked read-only.** `tools/list` gives each of the seven tools the MCP tool annotations
+  `readOnlyHint: true` and `openWorldHint: false`, as the stock runtime gives its six: each reads, and its
+  domain is the namespace's own data. A client that finds no `readOnlyHint` treats a tool as one that writes
+  and asks a person before every call. The audit line, the query trace history and the call counters are what
+  the service records about a call, not a change the tool makes. `destructiveHint` and `idempotentHint` are
+  not set: they mean something only for a tool that is not read-only. A calling gateway shows the annotations
+  only after it has synchronized the target again (§4, "After a deployment that changes a tool's published
+  schema, description or annotations").
 - `initialize` and `tools/list` touch neither the identity provider nor the table. Start-up checks names
   only, and refuses: authentication disabled, no table name, a user issuer or a `userinfo` URL that is not
   `https`.
@@ -743,8 +751,8 @@ change of its name (the identity's `name`, the resource prefix or the environmen
 stack or the identity's entry, and any property CloudFormation marks as create-only for
 `AWS::BedrockAgentCore::Runtime` — check the resource reference before changing network or protocol settings.
 
-**After a deployment that changes a tool's published schema or description** (any change to the signatures or
-docstrings in `service_tools.py`; setting `defaultIncludeProperties` to `false` for an identity is one): the calling gateway holds a copy of the tool list from its last
+**After a deployment that changes a tool's published schema, description or annotations** (any change to the signatures,
+docstrings or annotations in `service_tools.py`; setting `defaultIncludeProperties` to `false` for an identity is one): the calling gateway holds a copy of the tool list from its last
 synchronization and validates arguments against it. **Ask the gateway's owner to synchronize the target again**
 (the AgentCore Gateway operation that re-reads a target's tool list; the first synchronization
 happens when the target is created) and to re-register the tools wherever it keeps a further copy (Launchpad's

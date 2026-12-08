@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 
 import applications
 import idp_init
@@ -22,6 +23,10 @@ from .test_handler import handler_module, secrets_manager  # noqa: F401 - fixtur
 
 LAUNCHPAD_ORIGIN = "https://198.51.100.8:8443"
 DAY_MS = 86_400_000
+# What the stack's schedule sends the applications function every quarter of an hour.
+SCHEDULED = {"action": "check-applications"}
+# Long before any clock these tests run under: an application made then has waited for years.
+OLD_MS = 1_600_000_000_000
 
 
 @pytest.fixture()
@@ -238,33 +243,66 @@ class TestWhetherTheFormIsOpen:
         assert summary["applications"]["reason"] == "no console"
         assert keycloak.realms["platform"]["registrationAllowed"] is False
 
-    def test_it_closes_at_the_limit_and_opens_again_below_it(self, realm, keycloak, monkeypatch):
-        monkeypatch.setenv("IDP_APPLICATION_LIMIT", "2")
-        first = keycloak.register("zhangsan")
-        keycloak.register("lisi")
+    def test_the_101st_application_is_taken_like_the_first(self, realm, keycloak):
+        """How many wait is not part of the rule: nothing closes the page by a number."""
+        for i in range(101):
+            keycloak.register(f"applicant{i:03d}")
 
         listed = realm.applications_handler({"action": "list-applications"}, None)
-        assert listed["registration"] == {"open": False, "reason": "limit reached", "pending": 2, "limit": 2}
-        assert keycloak.realms["platform"]["registrationAllowed"] is False
 
-        result = realm.applications_handler({"action": "reject-application", "id": first, "username": "zhangsan"}, None)
-        assert result["registration"]["open"] is True
+        assert listed["total"] == 101
+        assert listed["registration"] == {"open": True, "reason": None}
+        # Neither what runs on the schedule nor a deployment closes it for the number either.
+        assert realm.applications_handler(SCHEDULED, None)["registration"] == {"open": True, "reason": None}
+        assert realm.handler({"action": "initialize"}, None)["applications"]["open"] is True
         assert keycloak.realms["platform"]["registrationAllowed"] is True
 
-    def test_a_deployment_run_keeps_it_closed_at_the_limit(self, realm, keycloak, monkeypatch):
+    def test_a_number_the_deployment_used_to_name_is_not_read(self, realm, keycloak, monkeypatch):
+        # What a function configured by an earlier release still carries until its stack is updated.
         monkeypatch.setenv("IDP_APPLICATION_LIMIT", "1")
-        keycloak.register("zhangsan")
+        monkeypatch.setenv("IDP_APPLICATION_TTL_DAYS", "1")
+        old = keycloak.register("zhangsan", created_ms=OLD_MS)
+        keycloak.register("lisi")
+
+        assert realm.applications_handler({"action": "list-applications"}, None)["registration"]["open"] is True
+        assert realm.applications_handler(SCHEDULED, None)["registration"]["open"] is True
+        assert realm.handler({"action": "initialize"}, None)["applications"]["open"] is True
+        assert old in keycloak.users
+
+    def test_a_page_the_old_limit_closed_opens_with_the_upgrade(self, realm, keycloak):
+        """A realm as the former limit left it: a hundred applications, the page closed, no mark of an operator."""
+        applicants = [keycloak.register(f"applicant{i:03d}") for i in range(100)]
+        keycloak.realms["platform"]["registrationAllowed"] = False
+        assert "platform.applications.closed" not in keycloak.realms["platform"]["attributes"]
+
         summary = realm.handler({"action": "initialize"}, None)
-        assert summary["applications"]["open"] is False
+
+        assert summary["applications"]["open"] is True and summary["applications"]["reason"] is None
+        assert keycloak.realms["platform"]["registrationAllowed"] is True
+        # Every application that waited still waits.
+        listed = realm.applications_handler({"action": "list-applications", "max": 100}, None)
+        assert [item["id"] for item in listed["applications"]] == applicants and listed["total"] == 100
+
+    def test_a_page_an_operator_closed_stays_closed_through_the_upgrade(self, realm, keycloak):
+        for i in range(100):
+            keycloak.register(f"applicant{i:03d}")
+        realm.handler({"action": "set-applications", "open": False}, None)
+
+        summary = realm.handler({"action": "initialize"}, None)
+
+        assert (summary["applications"]["open"], summary["applications"]["reason"]) == (False, "closed by an operator")
+        assert realm.applications_handler(SCHEDULED, None)["registration"]["reason"] == "closed by an operator"
+        assert realm.applications_handler({"action": "list-applications"}, None)["registration"]["open"] is False
         assert keycloak.realms["platform"]["registrationAllowed"] is False
+        assert keycloak.realms["platform"]["attributes"]["platform.applications.closed"] == "true"
 
     def test_an_operator_closes_it_until_an_operator_opens_it(self, realm, keycloak):
         closed = realm.handler({"action": "set-applications", "open": False}, None)
         assert closed["registration"]["reason"] == "closed by an operator"
         assert keycloak.realms["platform"]["registrationAllowed"] is False
-        # Neither a deployment nor a sweep opens it behind the operator's back.
+        # Neither a deployment nor what runs on the schedule opens it behind the operator's back.
         assert realm.handler({"action": "initialize"}, None)["applications"]["open"] is False
-        assert realm.applications_handler({"action": "sweep-applications"}, None)["registration"]["open"] is False
+        assert realm.applications_handler(SCHEDULED, None)["registration"]["open"] is False
 
         opened = realm.handler({"action": "set-applications", "open": True}, None)
         assert opened["registration"]["open"] is True
@@ -332,31 +370,33 @@ class TestAnOperatorNeverTakesAnApplicationOver:
 
 class TestListing:
     def test_it_lists_what_the_administrator_decides_on(self, realm, keycloak):
-        second = keycloak.register("lisi", "li.si@example.com", created_ms=1_800_000_100_000)
-        first = keycloak.register("zhangsan", "zhang.san@example.com", created_ms=1_800_000_000_000)
+        second = keycloak.register("zhangsan", "zhang.san@example.com", created_ms=1_800_000_100_000)
+        first = keycloak.register("lisi", "li.si@example.com", created_ms=1_800_000_000_000)
 
         listed = realm.applications_handler({"action": "list-applications"}, None)
 
+        # by login name: the order the realm pages them in
         assert listed["applications"] == [
             {
                 "id": first,
-                "username": "zhangsan",
-                "contactEmail": "zhang.san@example.com",
-                "email": "zhangsan@platform.invalid",
+                "username": "lisi",
+                "contactEmail": "li.si@example.com",
+                "email": "lisi@platform.invalid",
                 "appliedAt": "2027-01-15T08:00:00Z",
                 "source": "203.0.113.9",
                 "problem": None,
             },
             {
                 "id": second,
-                "username": "lisi",
-                "contactEmail": "li.si@example.com",
-                "email": "lisi@platform.invalid",
+                "username": "zhangsan",
+                "contactEmail": "zhang.san@example.com",
+                "email": "zhangsan@platform.invalid",
                 "appliedAt": "2027-01-15T08:01:40Z",
                 "source": "203.0.113.9",
                 "problem": None,
             },
         ]
+        assert listed["total"] == 2
         assert listed["registration"]["open"] is True
         assert listed["groups"] == ["launchpad-users"]
 
@@ -397,6 +437,183 @@ class TestListing:
         assert line["event"] == "idp_list-applications"
         assert line["count"] == 1
         assert "zhang" not in caplog.text
+
+
+def _reads_of_accounts(keycloak):
+    """Every read of the realm's accounts since the log was cleared: the path and what it asked for."""
+    return [(path, query) for method, path, query in keycloak.queries if method == "GET" and "/users" in path]
+
+
+class TestAListingIsOnePage:
+    """Nothing limits how many wait, so no listing reads them all: one page, and how many there are."""
+
+    def test_a_listing_answers_one_page_and_how_many_wait(self, realm, keycloak):
+        names = [f"applicant{i:03d}" for i in range(120)]
+        for name in reversed(names):
+            keycloak.register(name)
+
+        listed = realm.applications_handler({"action": "list-applications"}, None)
+        assert (len(listed["applications"]), listed["total"]) == (applications.PAGE, 120)
+
+        seen = []
+        for first in range(0, 120, 40):
+            page = realm.applications_handler({"action": "list-applications", "first": first, "max": 40}, None)
+            assert page["total"] == 120
+            seen += [item["username"] for item in page["applications"]]
+        # every application once, by login name
+        assert seen == names
+        past = realm.applications_handler({"action": "list-applications", "first": 120}, None)
+        assert (past["applications"], past["total"]) == ([], 120)
+
+    def test_a_search_keeps_the_login_names_that_contain_it(self, realm, keycloak):
+        for name in ("zhangsan", "zhangsi", "lisi"):
+            keycloak.register(name)
+        listed = realm.applications_handler({"action": "list-applications", "search": "Zhang"}, None)
+        assert [item["username"] for item in listed["applications"]] == ["zhangsan", "zhangsi"]
+        assert listed["total"] == 2
+
+    def test_what_a_listing_reads_does_not_grow_with_the_applications(self, realm, keycloak):
+        def reads(waiting):
+            for i in range(waiting):
+                keycloak.register(f"wave{waiting}-{i:03d}")
+            keycloak.queries.clear()
+            realm.applications_handler({"action": "list-applications", "max": 5}, None)
+            return _reads_of_accounts(keycloak)
+
+        few, many = reads(5), reads(300)
+        assert len(few) == len(many)
+        # each read of accounts asks the realm for a part of them, never for every account
+        listings = [query for path, query in many if path == "/platform/users"]
+        paging = {"first", "max", "briefRepresentation"}
+        assert listings and not [query for query in listings if not set(query) - paging]
+
+    def test_the_scheduled_check_reads_no_application(self, realm, keycloak):
+        def reads(waiting):
+            for i in range(waiting):
+                keycloak.register(f"wave{waiting}-{i:03d}")
+            keycloak.queries.clear()
+            assert realm.applications_handler(SCHEDULED, None)["unclassified"] == 0
+            return _reads_of_accounts(keycloak)
+
+        none, many = reads(0), reads(300)
+        assert len(none) == len(many)
+        # the realm counts what it is asked to count; no account it holds back is read
+        listed = [query for path, query in many if path == "/platform/users"]
+        assert not [query for query in listed if "q" in query or query.get("emailVerified") == "false"]
+
+    def test_an_account_apart_that_looks_like_one_is_neither_listed_nor_counted(self, realm, keycloak):
+        keycloak.register("lisi")
+        applicant = keycloak.register("zhangsan")
+        group_id = next(i for i, g in keycloak.groups.items() if g["name"] == "Admin")
+        keycloak.memberships[applicant].add(group_id)
+
+        listed = realm.applications_handler({"action": "list-applications"}, None)
+
+        assert [item["username"] for item in listed["applications"]] == ["lisi"]
+        assert listed["total"] == 1
+        assert [entry["username"] for entry in listed["unclassified"]] == ["zhangsan"]
+        assert listed["unclassifiedTotal"] == 1
+
+    @pytest.mark.parametrize(
+        "asked",
+        [
+            {"max": 0},
+            {"max": applications.PAGE_MOST + 1},
+            {"max": "50"},
+            {"max": True},
+            {"first": -1},
+            {"search": "zhang san"},
+            {"search": "%"},
+            {"search": "a" * 33},
+            {"id": "x", "first": 0},
+        ],
+    )
+    def test_a_page_it_does_not_take_is_refused_before_anything_is_read(self, realm, keycloak, asked):
+        keycloak.log.clear()
+        with pytest.raises(ValueError, match="first|max|search|not both"):
+            realm.applications_handler({"action": "list-applications", **asked}, None)
+        assert keycloak.log == []
+
+    def test_one_application_is_found_by_its_id(self, realm, keycloak):
+        applicant = keycloak.register("zhangsan", "zhang.san@example.com")
+        analyst = _user(keycloak, "analyst")
+
+        found = realm.applications_handler({"action": "list-applications", "id": applicant}, None)
+        assert [(item["id"], item["email"]) for item in found["applications"]] == [
+            (applicant, "zhangsan@platform.invalid")
+        ]
+        # an account that may sign in, and one that is not there, are no application
+        for other in (analyst["id"], "0f0f0f0f-0000-4000-8000-000000000000"):
+            assert realm.applications_handler({"action": "list-applications", "id": other}, None)["applications"] == []
+
+
+class TestRejectingSeveral:
+    """An administrator clears many at once: each is checked as one rejection checks it."""
+
+    def test_several_are_rejected_in_one_call(self, realm, keycloak):
+        named = [{"id": keycloak.register(name), "username": name} for name in ("lisi", "wangwu", "zhangsan")]
+
+        event = {"action": "reject-applications", "applications": named, "by": "admin"}
+        result = realm.applications_handler(event, None)
+
+        assert result["rejected"] == named
+        assert (result["notFound"], result["refused"], result["by"]) == ([], [], "admin")
+        assert not {entry["id"] for entry in named} & set(keycloak.users)
+
+    def test_one_that_may_not_be_deleted_is_left_and_named_and_the_others_go(self, realm, keycloak):
+        applicant = keycloak.register("zhangsan")
+        analyst = _strip_role(keycloak, "analyst")
+        gone = "0f0f0f0f-0000-4000-8000-000000000000"
+        named = [
+            {"id": analyst["id"], "username": "analyst"},
+            {"id": gone, "username": "wangwu"},
+            {"id": applicant, "username": "zhangsan"},
+        ]
+
+        result = realm.applications_handler({"action": "reject-applications", "applications": named}, None)
+
+        assert result["rejected"] == [{"id": applicant, "username": "zhangsan"}]
+        assert result["notFound"] == [{"id": gone, "username": "wangwu"}]
+        assert [(entry["username"], "not an application" in entry["why"]) for entry in result["refused"]] == [
+            ("analyst", True)
+        ]
+        assert analyst["id"] in keycloak.users and applicant not in keycloak.users
+
+    def test_what_holds_one_rejection_back_holds_it_in_a_batch(self, realm, keycloak):
+        applicant = keycloak.register("zhangsan")
+        keycloak.sessions[applicant] = [{"id": "a-session"}]
+        result = realm.applications_handler(
+            {"action": "reject-applications", "applications": [{"id": applicant, "username": "zhangsan"}]}, None
+        )
+        assert result["rejected"] == [] and "signed in before" in result["refused"][0]["why"]
+        assert applicant in keycloak.users
+
+    def test_nothing_is_deleted_while_nobody_holds_the_role(self, realm, keycloak):
+        applicant = keycloak.register("zhangsan")
+        _lose_the_role(keycloak)
+        with pytest.raises(ValueError, match="nobody in the realm holds the approved role"):
+            realm.applications_handler(
+                {"action": "reject-applications", "applications": [{"id": applicant, "username": "zhangsan"}]}, None
+            )
+        assert applicant in keycloak.users
+
+    @pytest.mark.parametrize(
+        "listed",
+        [
+            [],
+            "zhangsan",
+            [{"id": "a1", "username": "x1y"}] * 2,
+            [{"id": f"a{i}", "username": f"name{i}"} for i in range(applications.BATCH_MOST + 1)],
+            [{"id": "a1"}],
+            [{"id": "a1", "username": "x1y", "groups": []}],
+            [{"id": "a/1", "username": "x1y"}],
+        ],
+    )
+    def test_a_malformed_batch_is_refused_before_anything_is_contacted(self, realm, keycloak, listed):
+        keycloak.log.clear()
+        with pytest.raises(ValueError, match="applications|id"):
+            realm.applications_handler({"action": "reject-applications", "applications": listed}, None)
+        assert keycloak.log == []
 
 
 class TestApproving:
@@ -616,62 +833,40 @@ class TestRejecting:
         assert keycloak.writes() == []
 
 
-class TestSweeping:
-    NOW = 1_800_000_000 + 30 * 86400
+class TestAnApplicationWaitsUntilItIsDecided:
+    """Nothing deletes an application for its age: only an administrator's rejection ends one."""
 
-    def _sweep(self, config, **settings):
-        admin = idp_init.KeycloakAdmin(config)
-        return applications.sweep_applications(admin, applications.Settings(**settings), now=self.NOW)
+    def test_an_application_older_than_fourteen_days_still_waits(self, realm, keycloak):
+        now_ms = int(time.time() * 1000)
+        ages = {"fifteen-days": 15, "a-year": 365, "yesterday": 1}
+        applicants = {name: keycloak.register(name, created_ms=now_ms - days * DAY_MS) for name, days in ages.items()}
+        keycloak.log.clear()
 
-    def test_an_application_nobody_decided_in_time_is_deleted(self, realm, keycloak, config):
-        now_ms = self.NOW * 1000
-        old = keycloak.register("old", created_ms=now_ms - 15 * DAY_MS)
-        fresh = keycloak.register("fresh", created_ms=now_ms - 13 * DAY_MS)
+        # Everything that runs with nobody deciding: the schedule (many times over), a list, a deployment.
+        for _ in range(3):
+            checked = realm.applications_handler(SCHEDULED, None)
+        realm.applications_handler({"action": "list-applications"}, None)
+        realm.handler({"action": "initialize"}, None)
 
-        result = self._sweep(config)
+        assert all(applicant in keycloak.users for applicant in applicants.values())
+        assert [method for method, _path in keycloak.writes() if method == "DELETE"] == []
+        assert checked == {"unclassified": 0, "registration": {"open": True, "reason": None}}
+        listed = realm.applications_handler({"action": "list-applications"}, None)["applications"]
+        assert [item["username"] for item in listed] == ["a-year", "fifteen-days", "yesterday"]  # oldest first
+        # And it can still be decided: the oldest is approved like one made today.
+        realm.applications_handler(
+            {"action": "approve-application", "id": applicants["a-year"], "username": "a-year"}, None
+        )
+        assert keycloak.approved("a-year") is True
 
-        assert result["expired"] == 1
-        assert old not in keycloak.users
-        assert fresh in keycloak.users
+    def test_what_the_schedule_runs_writes_nothing_on_a_realm_that_is_in_order(self, realm, keycloak):
+        keycloak.register("zhangsan", created_ms=OLD_MS)
+        _user(keycloak, "analyst")["createdTimestamp"] = 1
+        keycloak.log.clear()
 
-    def test_an_account_that_may_sign_in_is_never_swept_however_old(self, realm, keycloak, config):
-        analyst = _user(keycloak, "analyst")
-        analyst["createdTimestamp"] = 1
-        assert self._sweep(config)["expired"] == 0
-        assert analyst["id"] in keycloak.users
+        realm.applications_handler(SCHEDULED, None)
 
-    def test_an_application_approved_while_the_sweep_runs_survives(self, realm, keycloak, config, monkeypatch):
-        applicant = keycloak.register("zhangsan", created_ms=1)
-        listed = registration.unapproved_accounts
-
-        def approve_after_listing(admin, name):
-            found = listed(admin, name)
-            registration.grant_approved(admin, name, applicant)
-            return found
-
-        monkeypatch.setattr(registration, "unapproved_accounts", approve_after_listing)
-        result = self._sweep(config)
-        assert (result["expired"], result["kept"]) == (0, 1)
-        assert applicant in keycloak.users
-
-    def test_sweeping_opens_the_form_once_enough_expired(self, realm, keycloak, config):
-        for i in range(3):
-            keycloak.register(f"old{i}", created_ms=1)
-        registration.apply_registration_switch(idp_init.KeycloakAdmin(config), "platform", limit=3)
-        assert keycloak.realms["platform"]["registrationAllowed"] is False
-
-        result = self._sweep(config, limit=3)
-
-        assert result == {
-            "expired": 3,
-            "due": 3,
-            "limit": applications.DEFAULT_SWEEP_LIMIT,
-            "kept": 0,
-            "remaining": 0,
-            "unclassified": 0,
-            "registration": {"open": True, "reason": None, "pending": 0, "limit": 3},
-        }
-        assert keycloak.realms["platform"]["registrationAllowed"] is True
+        assert keycloak.writes() == []
 
 
 def _strip_role(keycloak, username):
@@ -686,16 +881,11 @@ def _lose_the_role(keycloak):
     keycloak.user_roles.clear()
 
 
-# Long before any clock these tests run under (the handler's own sweep uses the real one): an
-# account created then is past every time allowed.
-OLD_MS = 1_600_000_000_000
-
-
 class TestWhatAnApplicationIs:
     """An application is told by what the account carries; the role being absent says nothing by itself."""
 
-    def _sweep(self, realm, **event):
-        return realm.applications_handler({"action": "sweep-applications", **event}, None)
+    def _check(self, realm):
+        return realm.applications_handler(SCHEDULED, None)
 
     def test_an_operator_s_account_without_the_role_is_not_an_application(self, realm, keycloak):
         analyst = _strip_role(keycloak, "analyst")
@@ -707,7 +897,6 @@ class TestWhatAnApplicationIs:
         assert [item["username"] for item in listed["applications"]] == ["zhangsan"]
         assert [(entry["username"], entry["id"]) for entry in listed["unclassified"]] == [("analyst", analyst["id"])]
         assert "e-mail address" in listed["unclassified"][0]["why"]
-        assert listed["registration"]["pending"] == 1
         assert applicant in keycloak.users
 
     @pytest.mark.parametrize("action", ["approve-application", "reject-application"])
@@ -721,12 +910,12 @@ class TestWhatAnApplicationIs:
         # In particular an approval did not replace its address by the made-up one.
         assert json.dumps(_user(keycloak, "analyst"), sort_keys=True) == before
 
-    def test_the_sweep_never_deletes_it_however_old(self, realm, keycloak, caplog):
+    def test_the_scheduled_check_reports_it_and_leaves_it(self, realm, keycloak, caplog):
         analyst = _strip_role(keycloak, "analyst")
         analyst["createdTimestamp"] = OLD_MS
         with caplog.at_level(logging.ERROR):
-            result = self._sweep(realm)
-        assert (result["expired"], result["due"], result["unclassified"]) == (0, 0, 1)
+            result = self._check(realm)
+        assert result == {"unclassified": 1, "registration": {"open": True, "reason": None}}
         assert analyst["id"] in keycloak.users
         # Reported where somebody reads it: an account that cannot sign in and that nothing will decide.
         attention = [json.loads(r.message) for r in caplog.records if "idp_applications_attention" in r.message]
@@ -748,11 +937,15 @@ class TestWhatAnApplicationIs:
 
         listed = realm.applications_handler({"action": "list-applications"}, None)
         assert listed["applications"] == []
-        # A service account is nobody's to look at; every other one is named with the reason.
-        assert [entry["why"].count(why) for entry in listed["unclassified"]] == ([1] if why else [])
+        assert listed["total"] == 0 or why is None  # (the realm counts a service account it is asked for)
+        # A service account is nobody's to look at. One with an address is named with the reason; one
+        # with neither an address nor a contact address is counted (naming it would take reading every account).
+        named = [entry["why"].count(why) for entry in listed["unclassified"]]
+        assert named == ([1] if why == "e-mail address" else [])
+        assert listed["unclassifiedTotal"] == (1 if why else 0)
         with pytest.raises(ValueError, match="not an application"):
             realm.applications_handler({"action": "reject-application", "id": applicant, "username": "zhangsan"}, None)
-        assert self._sweep(realm)["expired"] == 0
+        assert self._check(realm)["unclassified"] == (1 if why else 0)
         assert applicant in keycloak.users
 
     def test_an_account_in_a_group_is_not_an_application(self, realm, keycloak):
@@ -766,7 +959,7 @@ class TestWhatAnApplicationIs:
         for action in ("approve-application", "reject-application"):
             with pytest.raises(ValueError, match="in a group"):
                 realm.applications_handler({"action": action, "id": applicant, "username": "zhangsan"}, None)
-        assert self._sweep(realm)["expired"] == 0
+        assert self._check(realm)["unclassified"] == 1
         assert applicant in keycloak.users
 
     def test_the_operator_gives_an_account_with_an_address_its_role_back(self, realm, keycloak, secrets_manager):  # noqa: F811
@@ -799,7 +992,7 @@ class TestTheMarkGoesMissing:
             _user(keycloak, name)["createdTimestamp"] = OLD_MS
         return admin
 
-    def test_a_sweep_between_creating_the_role_and_handing_it_out_deletes_nobody(
+    def test_a_scheduled_check_between_creating_the_role_and_handing_it_out_changes_nothing(
         self,
         handler_module,  # noqa: F811
         keycloak,
@@ -810,13 +1003,13 @@ class TestTheMarkGoesMissing:
         registration.ensure_approved_role(admin, "platform")
         keycloak.log.clear()
 
-        result = handler_module.applications_handler({"action": "sweep-applications"}, None)
+        result = handler_module.applications_handler(SCHEDULED, None)
 
-        # The role is there and the sign-in flow is not the gate's: nothing is deleted, and the page
-        # (closed already, on a realm without the gate) is said to be closed for that reason.
-        assert (result["expired"], result["skipped"]) == (0, "gate changed")
+        # The role is there and the sign-in flow is not the gate's: no account is read as anything, and the
+        # page (closed already, on a realm without the gate) is said to be closed for that reason.
+        assert (result["unclassified"], result["registration"]["reason"]) == (0, "gate changed")
         assert result["registration"]["open"] is False and "sign-in flow" in result["registration"]["problem"]
-        assert set(result) == {"expired", "skipped", "registration"}
+        assert set(result) == {"unclassified", "registration"}
         assert sorted(u["username"] for u in keycloak.users.values()) == ["olderuser", "olduser"]
         assert keycloak.writes() == []
         # And the run goes on to hand the role out.
@@ -837,7 +1030,7 @@ class TestTheMarkGoesMissing:
         for action in ("approve-application", "reject-application"):
             with pytest.raises(ValueError, match="run the initializer first"):
                 handler_module.applications_handler({"action": action, "id": applicant, "username": "zhangsan"}, None)
-        assert handler_module.applications_handler({"action": "sweep-applications"}, None)["expired"] == 0
+        assert handler_module.applications_handler(SCHEDULED, None)["unclassified"] == 0
         assert keycloak.writes() == []
         assert applicant in keycloak.users
 
@@ -856,11 +1049,11 @@ class TestTheMarkGoesMissing:
         keycloak.log.clear()
 
         with caplog.at_level(logging.ERROR):
-            swept = handler_module.applications_handler({"action": "sweep-applications"}, None)
+            checked = handler_module.applications_handler(SCHEDULED, None)
         listed = handler_module.applications_handler({"action": "list-applications"}, None)
 
-        quiet = {"open": False, "reason": "not installed", "pending": 0, "limit": 100}
-        assert swept == {"expired": 0, "skipped": "not installed", "registration": quiet}
+        quiet = {"open": False, "reason": "not installed"}
+        assert checked == {"unclassified": 0, "registration": quiet}
         assert listed["applications"] == [] and listed["registration"] == quiet
         with pytest.raises(ValueError, match="run the initializer first"):
             handler_module.applications_handler(
@@ -887,13 +1080,12 @@ class TestTheMarkGoesMissing:
         keycloak.log.clear()
 
         with caplog.at_level(logging.ERROR):
-            swept = handler_module.applications_handler({"action": "sweep-applications"}, None)
+            checked = handler_module.applications_handler(SCHEDULED, None)
 
-        assert (swept["expired"], swept["skipped"]) == (0, "gate changed")
-        assert swept["registration"]["open"] is False
+        assert (checked["registration"]["open"], checked["registration"]["reason"]) == (False, "gate changed")
         assert (
             "took registrations although nothing in it holds an unapproved account back"
-            in (swept["registration"]["problem"])
+            in (checked["registration"]["problem"])
         )
         # The one write: the page is closed. Nothing is deleted, nobody is given anything.
         assert keycloak.writes() == [("PUT", "/platform")]
@@ -906,8 +1098,8 @@ class TestTheMarkGoesMissing:
         caplog.clear()
         keycloak.log.clear()
         with caplog.at_level(logging.ERROR):
-            again = handler_module.applications_handler({"action": "sweep-applications"}, None)
-        assert again["skipped"] == "not installed"
+            again = handler_module.applications_handler(SCHEDULED, None)
+        assert again["registration"]["reason"] == "not installed"
         assert keycloak.writes() == [] and self._attention(caplog) == []
 
     @pytest.mark.parametrize("action", ["list-applications", "approve-application", "reject-application"])
@@ -947,9 +1139,9 @@ class TestTheMarkGoesMissing:
         assert registration.gate_was_installed(idp_init.KeycloakAdmin(config), "platform") is False
 
         with caplog.at_level(logging.ERROR):
-            swept = realm.applications_handler({"action": "sweep-applications"}, None)
+            checked = realm.applications_handler(SCHEDULED, None)
 
-        assert (swept["expired"], swept["skipped"]) == (0, "gate changed")
+        assert checked["registration"]["reason"] == "gate changed"
         assert keycloak.realms["platform"]["registrationAllowed"] is False
         assert len(self._attention(caplog)) == 1
         assert applicant in keycloak.users and len(keycloak.users) >= 3  # nobody was deleted
@@ -958,8 +1150,7 @@ class TestTheMarkGoesMissing:
         assert summary["applications"]["gateInstalled"] is True and summary["applications"]["open"] is True
         assert keycloak.approved("analyst") is True and keycloak.approved("zhangsan") is False
 
-    def test_with_the_role_lost_no_account_is_listed_rejected_or_swept(self, realm, keycloak, monkeypatch):
-        monkeypatch.setenv("IDP_APPLICATION_TTL_DAYS", "14")
+    def test_with_the_role_lost_no_account_is_listed_or_rejected(self, realm, keycloak):
         for user in keycloak.users.values():
             user["createdTimestamp"] = OLD_MS
         names = sorted(u["username"] for u in keycloak.users.values() if not u.get("serviceAccountClientId"))
@@ -974,8 +1165,7 @@ class TestTheMarkGoesMissing:
                 realm.applications_handler(
                     {"action": "reject-application", "id": user["id"], "username": user["username"]}, None
                 )
-        result = realm.applications_handler({"action": "sweep-applications"}, None)
-        assert result["expired"] == 0
+        assert realm.applications_handler(SCHEDULED, None)["unclassified"] == len(names)
         assert sorted(u["username"] for u in keycloak.users.values() if not u.get("serviceAccountClientId")) == names
 
     def test_the_next_run_hands_the_role_back_and_names_who_got_it(self, realm, keycloak):
@@ -1007,7 +1197,7 @@ class TestTheMarkGoesMissing:
         account = _user(keycloak, "rollback")
         account["createdTimestamp"] = OLD_MS
 
-        assert realm.applications_handler({"action": "sweep-applications"}, None)["expired"] == 0
+        assert realm.applications_handler(SCHEDULED, None)["unclassified"] == 1
         assert account["id"] in keycloak.users
         summary = realm.handler({"action": "initialize"}, None)
         assert summary["applications"]["accountsRepaired"] == ["rollback"]
@@ -1063,12 +1253,12 @@ class TestAGateThatIsNotIntact:
         applicant = keycloak.register("zhangsan", created_ms=OLD_MS)
         unbound = keycloak.realms["platform"]["browserFlow"] not in registration.BROWSER_FLOWS
         with caplog.at_level(logging.ERROR):
-            result = realm.applications_handler({"action": "sweep-applications"}, None)
+            result = realm.applications_handler(SCHEDULED, None)
 
         if unbound:
             # The realm bound back to a flow that is not the gate's: every application can sign in, and
-            # "without the role" means nothing - so nothing is deleted, but the page is closed and it is said.
-            assert (result["expired"], result["skipped"]) == (0, "gate changed")
+            # "without the role" means nothing - so nothing is decided, but the page is closed and it is said.
+            assert result["unclassified"] == 0
             assert applicant in keycloak.users
             listed = realm.applications_handler({"action": "list-applications"}, None)
             assert listed["applications"] == [] and listed["registration"]["reason"] == "gate changed"
@@ -1091,9 +1281,9 @@ class TestAGateThatIsNotIntact:
         keycloak.user_roles.clear()
         assert registration.gate_was_installed(admin, "platform") is True
 
-        result = realm.applications_handler({"action": "sweep-applications"}, None)
+        result = realm.applications_handler(SCHEDULED, None)
 
-        assert result["skipped"] == "gate changed"
+        assert result["registration"]["reason"] == "gate changed"
         assert keycloak.realms["platform"]["registrationAllowed"] is False
         # With the flows gone as well there is nothing left to tell it by.
         for alias in [a for a in keycloak.flows if a.startswith("platform-")]:
@@ -1117,7 +1307,7 @@ class TestAGateThatIsNotIntact:
     def test_the_next_run_of_the_initializer_puts_it_back_and_opens_the_page(self, realm, keycloak, config):
         keycloak.roles.pop("approved")
         keycloak.user_roles.clear()
-        realm.applications_handler({"action": "sweep-applications"}, None)
+        realm.applications_handler(SCHEDULED, None)
         assert keycloak.realms["platform"]["registrationAllowed"] is False
 
         summary = realm.handler({"action": "initialize"}, None)
@@ -1133,9 +1323,6 @@ class TestWhatHoldsADeleteBack:
     def _reject(self, realm, user_id, username):
         return realm.applications_handler({"action": "reject-application", "id": user_id, "username": username}, None)
 
-    def _sweep(self, realm, **event):
-        return realm.applications_handler({"action": "sweep-applications", **event}, None)
-
     def test_the_first_administrator_whatever_the_account_looks_like(self, realm, keycloak, monkeypatch):
         boss = keycloak.register("boss", created_ms=OLD_MS)
         monkeypatch.delenv("IDP_ADMIN_EMAIL")
@@ -1143,8 +1330,6 @@ class TestWhatHoldsADeleteBack:
 
         with pytest.raises(ValueError, match="first administrator"):
             self._reject(realm, boss, "boss")
-        result = self._sweep(realm)
-        assert (result["expired"], result["kept"]) == (0, 1)
         assert boss in keycloak.users
 
     @pytest.mark.parametrize("trace", ["session", "event"])
@@ -1161,9 +1346,9 @@ class TestWhatHoldsADeleteBack:
 
         with pytest.raises(ValueError, match="signed in before"):
             self._reject(realm, applicant, "zhangsan")
-        result = self._sweep(realm)
-        assert (result["expired"], result["kept"]) == (1, 1)
-        assert applicant in keycloak.users and other not in keycloak.users
+        assert applicant in keycloak.users
+        # The one that never signed in is an application like any other.
+        assert self._reject(realm, other, "lisi")["rejected"] is True
 
     def test_while_nobody_holds_the_role(self, realm, keycloak, caplog):
         applicant = keycloak.register("zhangsan", created_ms=OLD_MS)
@@ -1172,117 +1357,27 @@ class TestWhatHoldsADeleteBack:
         with pytest.raises(ValueError, match="a role that was lost"):
             self._reject(realm, applicant, "zhangsan")
         with caplog.at_level(logging.ERROR):
-            result = self._sweep(realm)
-        assert result["skipped"] == "nobody holds the approved role" and result["expired"] == 0
+            checked = realm.applications_handler(SCHEDULED, None)
         assert applicant in keycloak.users
-        assert any("Run the initializer again" in r.message for r in caplog.records)
-
-    @pytest.mark.parametrize("change", ["group", "address"])
-    def test_an_account_that_changed_since_the_list_was_read(self, realm, keycloak, config, monkeypatch, change):
-        applicant = keycloak.register("zhangsan", created_ms=OLD_MS)
-        listed = registration.unapproved_accounts
-
-        def change_after_listing(admin, name):
-            found = listed(admin, name)
-            if change == "group":
-                keycloak.memberships[applicant].add(next(iter(keycloak.groups)))
-            else:
-                keycloak.users[applicant]["email"] = "zhangsan@corp.example"
-            return found
-
-        monkeypatch.setattr(registration, "unapproved_accounts", change_after_listing)
-        result = self._sweep(realm)
-        assert (result["expired"], result["kept"]) == (0, 1)
-        assert applicant in keycloak.users
-
-    def test_one_run_deletes_at_most_the_limit_oldest_first_and_the_next_run_goes_on(
-        self, realm, keycloak, monkeypatch, caplog
-    ):
-        """Many applications that expire at once (made on purpose, three sources in a minute) do not stop
-        the clearing: no error, nobody has to act."""
-        monkeypatch.setenv("IDP_APPLICATION_SWEEP_LIMIT", "2")
-        applicants = [keycloak.register(f"old{i}", created_ms=OLD_MS + i) for i in range(5)]
-
-        with caplog.at_level(logging.INFO):
-            first = self._sweep(realm)
-
-        assert {key: first[key] for key in ("expired", "due", "limit", "kept", "remaining")} == {
-            "expired": 2,
-            "due": 5,
-            "limit": 2,
-            "kept": 0,
-            "remaining": 3,
-        }
-        assert [applicant in keycloak.users for applicant in applicants] == [False, False, True, True, True]
-        assert not [r for r in caplog.records if "idp_applications_attention" in r.message]
-        logged = json.loads(next(r.message for r in caplog.records if "idp_sweep-applications" in r.message))
-        assert (logged["expired"], logged["remaining"]) == (2, 3)
-
-        second, third, fourth = self._sweep(realm), self._sweep(realm), self._sweep(realm)
-
-        assert [run["expired"] for run in (second, third, fourth)] == [2, 1, 0]
-        assert [run.get("remaining") for run in (second, third, fourth)] == [1, 0, None]
-        assert not any(applicant in keycloak.users for applicant in applicants)
-
-    def test_accounts_that_are_held_back_do_not_use_up_the_limit(self, realm, keycloak, monkeypatch):
-        monkeypatch.setenv("IDP_APPLICATION_SWEEP_LIMIT", "2")
-        held = [keycloak.register(f"used{i}", created_ms=OLD_MS + i) for i in range(3)]
-        for applicant in held:
-            keycloak.sessions[applicant] = [{"id": "s"}]
-        late = [keycloak.register(f"old{i}", created_ms=OLD_MS + 10 + i) for i in range(2)]
-
-        result = self._sweep(realm)
-
-        # The three oldest are kept (they signed in); the run still reaches and deletes the two behind them.
-        assert (result["expired"], result["kept"], result["remaining"]) == (2, 3, 0)
-        assert all(applicant in keycloak.users for applicant in held)
-        assert not any(applicant in keycloak.users for applicant in late)
-
-    def test_the_action_may_name_another_limit(self, realm, keycloak, monkeypatch):
-        monkeypatch.setenv("IDP_APPLICATION_SWEEP_LIMIT", "2")
-        applicants = [keycloak.register(f"old{i}", created_ms=OLD_MS) for i in range(3)]
-        result = self._sweep(realm, limit=3)
-        assert (result["expired"], result["remaining"]) == (3, 0)
-        assert not any(applicant in keycloak.users for applicant in applicants)
-
-    def test_exactly_the_limit_is_ordinary(self, realm, keycloak, monkeypatch):
-        monkeypatch.setenv("IDP_APPLICATION_SWEEP_LIMIT", "2")
-        for i in range(2):
-            keycloak.register(f"old{i}", created_ms=OLD_MS)
-        result = self._sweep(realm)
-        assert (result["expired"], result["remaining"]) == (2, 0)
-
-    @pytest.mark.parametrize("limit", [0, -1, 10_001, "3", True, 2.5])
-    def test_a_limit_that_is_not_a_number_in_range_is_refused(self, realm, keycloak, limit):
-        applicant = keycloak.register("old", created_ms=OLD_MS)
-        with pytest.raises(ValueError, match='"limit" must be a whole number'):
-            self._sweep(realm, limit=limit)
-        assert applicant in keycloak.users
-
-    @pytest.mark.parametrize("created", [None, 0, -5, "1700000000000", True])
-    def test_an_application_whose_age_is_unknown_is_never_due(self, realm, keycloak, created):
-        applicant = keycloak.register("zhangsan")
-        keycloak.users[applicant]["createdTimestamp"] = created
-        assert self._sweep(realm)["due"] == 0
-        assert applicant in keycloak.users
+        # Every account an operator opened is now one that cannot sign in: the scheduled run says so,
+        # and what to do about it.
+        assert checked["unclassified"] >= 2
+        assert any(
+            "idp_applications_attention" in r.message and "run the initializer again" in r.message
+            for r in caplog.records
+        )
 
     @pytest.mark.parametrize(
         ("env", "expected"),
         [
-            ({}, (applications.DEFAULT_SWEEP_LIMIT, None)),
-            ({"IDP_APPLICATION_SWEEP_LIMIT": "50", "IDP_ADMIN_USERNAME": " Admin "}, (50, "admin")),
-            ({"IDP_ADMIN_EMAIL": "Boss@Example.com"}, (applications.DEFAULT_SWEEP_LIMIT, "boss@example.com")),
-            ({"IDP_ADMIN_USERNAME": "admin", "IDP_ADMIN_EMAIL": "boss@example.com"}, (20, "admin")),
+            ({}, None),
+            ({"IDP_ADMIN_USERNAME": " Admin "}, "admin"),
+            ({"IDP_ADMIN_EMAIL": "Boss@Example.com"}, "boss@example.com"),
+            ({"IDP_ADMIN_USERNAME": "admin", "IDP_ADMIN_EMAIL": "boss@example.com"}, "admin"),
         ],
     )
-    def test_the_deployment_names_the_limit_and_the_first_administrator(self, env, expected):
-        settings = applications.settings_from_env(env)
-        assert (settings.sweep_limit, settings.first_admin) == expected
-
-    @pytest.mark.parametrize("raw", ["0", "many", "10001"])
-    def test_a_sweep_limit_out_of_range_is_a_configuration_error(self, raw):
-        with pytest.raises(ValueError, match="IDP_APPLICATION_SWEEP_LIMIT"):
-            applications.settings_from_env({"IDP_APPLICATION_SWEEP_LIMIT": raw})
+    def test_the_deployment_names_the_first_administrator(self, env, expected):
+        assert applications.settings_from_env(env).first_admin == expected
 
 
 class TestWhatTheApplicationsFunctionRefuses:
@@ -1294,6 +1389,8 @@ class TestWhatTheApplicationsFunctionRefuses:
             {"action": "disable-user", "username": "analyst"},
             {"action": "get-user", "username": "analyst"},
             {"action": "initialize"},
+            # The action that used to delete the applications nobody decided in time.
+            {"action": "sweep-applications"},
             {"action": "set-applications", "open": True},
             {"action": "ensure-login-client", "clientId": "x"},
             {"action": "add-service-identity", "name": "x"},
@@ -1309,7 +1406,7 @@ class TestWhatTheApplicationsFunctionRefuses:
         assert keycloak.log == []
         assert keycloak.token_requests == requests_before
 
-    @pytest.mark.parametrize("action", ["list-applications", "sweep-applications"])
+    @pytest.mark.parametrize("action", ["list-applications", "check-applications"])
     def test_an_unknown_key_is_refused_not_ignored(self, realm, keycloak, action):
         keycloak.log.clear()
         with pytest.raises(ValueError, match="does not take"):

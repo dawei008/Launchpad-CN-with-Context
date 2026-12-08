@@ -166,7 +166,7 @@ class Harness:
             FAKE_AWS_LOG=str(self.log),
             SCL_RETAINED_RECORD_DIR=str(self.records),
         )
-        tool = _TOOL if arguments[0] in ("record", "collisions", "leftovers") else _LEDGER_TOOL
+        tool = _TOOL if arguments[0] in ("record", "prune", "collisions", "leftovers") else _LEDGER_TOOL
         return subprocess.run(
             [sys.executable, str(tool), *arguments], env=env, capture_output=True, text=True, timeout=60, check=False
         )
@@ -289,7 +289,7 @@ def test_report_lists_what_the_deleted_stacks_kept_and_what_to_do(harness: Harne
 
     assert result.returncode == 0, result.stderr
     out = result.stdout
-    assert "Kept: 8 resource(s) that hold data, on purpose (data_retention=retain)" in out
+    assert "Kept: 8 resource(s) that hold data, on purpose (a retain policy in their stack)" in out
     for kind, name in [
         ("bucket", f"coa3-v3-athena-results-{_ACCOUNT}"),
         ("graph database cluster", "coa3-v3-neptune"),
@@ -336,6 +336,59 @@ def test_report_leaves_out_stacks_that_still_exist(harness: Harness) -> None:
 def test_report_says_nothing_when_nothing_was_kept(harness: Harness) -> None:
     result = harness.run("report", *_DEPLOYMENT, "--gone", "coa3-v3-storage")
     assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+
+
+# ── prune: at the end of destroy.sh, before the report ───────────────────────
+
+
+def _recorded_and_gone(harness: Harness) -> None:
+    harness.deployed("coa3-v3-storage", _STORAGE, _STORAGE_RESOURCES)
+    harness.deployed("coa3-v3-authnz", _AUTHNZ, _summaries(RolesTable="coa3-v3-roles"))
+    harness.run("record", *_DEPLOYMENT, "--stack", "coa3-v3-storage", "--stack", "coa3-v3-authnz")
+    harness.answers.clear()  # both stacks are deleted now
+
+
+def test_prune_drops_what_was_deleted_since_and_the_report_then_lists_what_exists(harness: Harness) -> None:
+    """A rerun of destroy.sh after the operator deleted a kept resource with the printed command."""
+    _recorded_and_gone(harness)
+    gone = ("--gone", "coa3-v3-storage", "--gone", "coa3-v3-authnz")
+    # Still there: the cluster, the search domain and the bucket. The table, the instance and the subnet group are not.
+    harness.answers["neptune describe-db-clusters --db-cluster-identifier coa3-v3-neptune"] = "{}"
+    harness.answers["opensearch describe-domain --domain-name coa3-v3-vectors"] = "{}"
+    harness.answers[f"s3api head-bucket --bucket coa3-v3-athena-results-{_ACCOUNT}"] = ""
+
+    result = harness.run("prune", *_DEPLOYMENT, *gone)
+
+    assert (result.returncode, result.stderr) == (0, ""), result.stderr
+    assert "Not there any more, so no longer recorded as kept" in result.stdout
+    for name in ("coa3-v3-roles", "coa3-v3-neptune-primary", "coa3-v3-neptune-subnet-group"):
+        assert name in result.stdout and name not in harness.ledger.read_text(), name
+    out = harness.run("report", *_DEPLOYMENT, *gone).stdout
+    assert "Kept: 3 resource(s) that hold data" in out
+    assert "coa3-v3-roles" not in out and "coa3-v3-neptune-primary" not in out
+    assert "sg-runtime" in harness.ledger.read_text()  # what is not data is not looked for
+    # Once everything is gone, a rerun says nothing kept, and a redeployment is not refused over the record.
+    harness.answers.clear()
+    harness.run("prune", *_DEPLOYMENT, *gone)
+    assert "Kept: " not in harness.run("report", *_DEPLOYMENT, *gone).stdout
+    assert harness.run("blocking", *_DEPLOYMENT).returncode == 0
+
+
+def test_prune_keeps_a_row_it_could_not_look_for_and_never_looks_at_a_live_stack(harness: Harness) -> None:
+    _recorded_and_gone(harness)
+    harness.answers["dynamodb describe-table --table-name coa3-v3-roles"] = {
+        "error": "An error occurred (AccessDeniedException) when calling the DescribeTable operation"
+    }
+    harness.answers["cloudformation describe-stacks --stack-name coa3-v3-storage"] = "CREATE_COMPLETE\n"
+    before = harness.calls()
+
+    result = harness.run("prune", *_DEPLOYMENT, "--gone", "coa3-v3-authnz")
+
+    assert result.returncode == 0
+    assert "Could not look for table coa3-v3-roles, so it stays listed" in result.stderr
+    assert "coa3-v3-roles" in harness.ledger.read_text()
+    asked = harness.calls()[len(before) :]
+    assert asked == ["dynamodb describe-table --table-name coa3-v3-roles"]  # nothing of the storage stack
 
 
 # ── collisions: before deploy.sh creates a stack ─────────────────────────────

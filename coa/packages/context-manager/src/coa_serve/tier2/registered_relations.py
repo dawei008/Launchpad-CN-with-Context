@@ -329,7 +329,13 @@ async def registered_relations_for(
 
 
 async def named_in_registered_schema(
-    executor: Any, namespace: str, sql: str, *, data_source_id: str = "", names: Iterable[str] | None = None
+    executor: Any,
+    namespace: str,
+    sql: str,
+    *,
+    profile: dict[str, Any] | None = None,
+    data_source_id: str = "",
+    names: Iterable[str] | None = None,
 ) -> str:
     """``sql`` as it is handed to the firewall: each name without a schema given the schema it is registered in.
 
@@ -344,6 +350,11 @@ async def named_in_registered_schema(
     ``names``: for a statement that spans sources, the bare names the retrieval
     placed in ``data_source_id``; only those are given a schema (see ``schema_named``).
 
+    ``profile``: the grant the firewall will judge the statement by. For one that
+    restricts tables or columns, a statement with a name that the step would
+    refuse as read two ways comes back as it came, and the firewall refuses it
+    (403) whether the name is a registered table or not (see ``schema_named``).
+
     An executor that cannot do it, or fails, leaves the statement as written.
 
     Raises:
@@ -354,7 +365,9 @@ async def named_in_registered_schema(
     if not callable(ask):
         return sql
     try:
-        placed = {} if names is None else {"names": frozenset(names)}
+        placed: dict[str, Any] = {} if names is None else {"names": frozenset(names)}
+        if restricts_data(profile):
+            placed["restricted"] = True
         named = ask(sql, namespace=namespace, data_source_id=data_source_id, **placed)
         if inspect.isawaitable(named):
             named = await named

@@ -315,6 +315,15 @@ def supports_native_images(model_id: str) -> bool:
     return model_capabilities().get(model_id, {}).get("vision", False)
 
 
+def supports_native_documents(model_id: str) -> bool:
+    """Whether `model_id` takes a PDF as a document content block.
+
+    Separate from `supports_native_images`: a model that reads images may refuse a
+    document input. An id outside the catalog is treated as not taking documents."""
+    row = model_row(model_id)
+    return bool(row and row.documents)
+
+
 def principal_of_identity(identity: Any) -> model_catalog.Principal | None:
     """The catalog `Principal` of a console identity (`routers/auth.Identity`): its
     `user_id` and whether it is an administrator. ``None`` identity → ``None`` (every row)."""

@@ -4,7 +4,7 @@
 
 """Semantic Context Common - shared config, logging, exceptions, constants, S3 utilities, auth, and DAO."""
 
-__version__ = "1.0.8"
+__version__ = "1.0.9"
 
 from coa_common.authnz_types import (
     PrincipalType,

@@ -83,9 +83,9 @@ def test_env_and_stack_name_are_both_required(no_session, argv, capsys):
     (["--env", "", "--stack-name", "launchpad-cn-console-nlb"], "--env is empty"),
     (["--env", "default", "--stack-name", "x-default"], "frozen environment"),
     (["--env", "kb", "--stack-name", "launchpad-cn-console-nlb-kb"], "reserved"),
-    (["--env", "v3", "--stack-name", "launchpad-cn-console-nlb"], "frozen default environment"),
-    (["--env", "nlb", "--stack-name", "launchpad-cn-console-nlb"], "frozen default environment"),
-    (["--env", "v3", "--stack-name", "launchpad-cn-ec2"], "frozen default environment"),
+    (["--env", "v3", "--stack-name", "launchpad-cn-console-nlb"], "no named environment owns it"),
+    (["--env", "nlb", "--stack-name", "launchpad-cn-console-nlb"], "no named environment owns it"),
+    (["--env", "v3", "--stack-name", "launchpad-cn-ec2"], "no named environment owns it"),
     (["--env", "v3", "--stack-name", "launchpad-cn-console-nlb-n1"], "must end in '-v3'"),
     (["--env", "v3", "--stack-name", ""], "--stack-name is empty"),
 ])

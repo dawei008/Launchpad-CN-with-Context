@@ -57,8 +57,10 @@ def test_the_guide_stays_short() -> None:
     # 长命令用反斜杠续行折开（页面上不出横向滚动条）：续上去的行不算，一条命令还是一行
     # 常见问题给到 660 行：“destroy.sh 说联邦目录删不掉”一条的兜底要由账户管理员改全账户共用的 Lake Formation 设置，
     # 加一条、撤一条的命令必须写全。给到 670 行：“谁能申请账户，怎么把申请关掉”一条，申请默认开着，手册要写明
-    # 谁能做什么、限度是多少、怎么关掉，关掉的那条命令必须写全
-    limits = {"README.md": 40, "install.md": 150, "upgrade.md": 100, "uninstall.md": 280, FAQ: 670}
+    # 谁能做什么、入口怎么限次、怎么关掉，关掉的那条命令必须写全。给到 680 行：“用的时候别的现象”里一行，说明在云上运行的
+    # MCP 客户端（例如 Amazon Quick）暂时连不上、为什么连不上，免得有人去试。给到 690 行：“每个组件各有一个 VPC 的环境怎么卸”
+    # 一条，离开主机栈的 13 个网络资源没有脚本删，核对标签和按先后删的命令必须写全
+    limits = {"README.md": 40, "install.md": 150, "upgrade.md": 100, "uninstall.md": 280, FAQ: 690}
     too_long = {name: lines_read(TEXT[name]) for name, limit in limits.items() if lines_read(TEXT[name]) > limit}
     assert not too_long, too_long
 

@@ -263,7 +263,9 @@ def test_the_applicants_names_follow_the_rule_the_entry_and_the_provider_apply()
     built_in = re.search(r"BUILT_IN_CLIENTS = \(([^)]*)\)", initializer).group(1)
     assert set(re.findall(r'"([^"]+)"', built_in)) | {console.LOGIN_CLIENT, idp.MCP_CLIENT} == set(idp.TOKEN_CLIENTS)
     handler = source("coa", "idp", "init", "handler.py")
-    assert '"sweep-applications": frozenset({"action", "limit"})' in handler and "``<prefix>-<env>-idp-applications``" in handler
+    assert '"check-applications": frozenset({"action"})' in handler and "``<prefix>-<env>-idp-applications``" in handler
+    # 那个函数没有按期限删申请的动作：验收里"定时的那次检查不删任何账号"量的就是它
+    assert "sweep" not in handler and "sweep_applications" not in source("coa", "idp", "init", "applications.py")
     assert 'applications_function=f"{deployment}-idp-applications"' in source("integration", "acceptance", "lpcoa_acceptance", "items.py")
     # 控制台一侧
     oidc = source("launchpad", "backend", "app", "services", "oidc.py")

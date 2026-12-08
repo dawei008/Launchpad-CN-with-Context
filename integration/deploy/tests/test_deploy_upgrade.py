@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 from typing import Any
 
@@ -95,6 +96,28 @@ def test_an_upgrade_runs_every_lower_tool_once_in_the_fixed_order(upgrade: Any, 
         "tag": release.tag, "commit": release.commit, "state": "done", "at": account.record()["at"],
         "previous_tag": release.previous_tag, "previous_commit": release.previous_commit, "run_id": account.record()["run_id"],
     }  # fmt: skip
+
+
+def test_the_work_directory_it_makes_is_its_owners_only_and_the_lists_passed_are_counted(upgrade: Any, account: Any, release: Any, work: pathlib.Path) -> None:
+    account.seed_inputs(_deployed(release))
+    old = os.umask(0o022)
+    try:
+        code, out, _ = upgrade()
+    finally:
+        os.umask(old)
+    assert code == 0, out
+    # 和 init、up 建的一样：同一台操作机上别的用户进不去，读不到里面的快照和日志
+    assert work.stat().st_mode & 0o777 == 0o700
+    # 第 2 步说过哪几个版本的清单、各几条；每次都有的读差异那一条不算进哪个版本
+    assert f"这次要过的版本清单：{deploy_fakes.BETWEEN_VERSION}（0 条）、{deploy_fakes.TARGET_VERSION}（0 条）；另有每次升级都有的“读过差异”那一条" in out
+
+
+def test_a_work_directory_made_before_is_closed_to_others_too(upgrade: Any, account: Any, release: Any, work: pathlib.Path) -> None:
+    account.seed_inputs(_deployed(release))
+    work.mkdir(mode=0o755)
+    work.chmod(0o755)
+    assert upgrade()[0] == 0
+    assert work.stat().st_mode & 0o777 == 0o700
 
 
 def test_the_build_host_deploys_with_the_inputs_it_read_from_the_parameter_store(upgrade: Any, account: Any, release: Any, work: pathlib.Path) -> None:

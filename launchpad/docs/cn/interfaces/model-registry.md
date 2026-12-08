@@ -55,7 +55,7 @@ provider kind is `openai_compatible`; a row's `source` is `probed | manual`.
 | table | scope | columns (names only — never key material) |
 |---|---|---|
 | `model_providers` | hub-global | `id` (`mp_<hex12>`), `name` unique `^[a-z][a-z0-9-]{1,31}$` (e.g. `litellm`), `kind` (`openai_compatible` — the only kind), `label`, `base_url` (https, host-allowlisted), `credential_provider` (Identity name, derived `launchpad-<name>-<env>`), `credential_ssm_parameter` (`launchpad-<name>-<env>-api-key`, editable within this environment's pattern `launchpad-*-<env>-api-key`), `credential_env` (`LAUNCHPAD_<NAME>_API_KEY`), `enabled`, `id_prefix` (`<name>.`), `probe` JSON `{state: never\|ok\|failed, checked_at, latency_ms, models_seen[≤200], error}`, `created_by/at`, `updated_by/at` |
-| `models` | hub-global | `id` (`md_<hex12>`), `provider_id` FK, `model_id` unique (Launchpad id = `id_prefix + api_model_name`), `api_model_name`, `label`, `kind` (`chat` \| `embedding`), `enabled`, `is_default` (≤ 1 per kind), `tools`, `streaming`, `vision`, `inference_params` `{temperature, top_p}`, `default_max_tokens`, `max_output_tokens`, `default_judge_max_tokens`, `embedding_dimension`, `embedding_max_chars`, `source` (`probed` \| `manual`), `capability_sources` `{field: probed\|manual\|unknown}` for the nine tracked fields (`tools`, `streaming`, `vision`, `temperature`, `top_p`, `default_max_tokens`, `max_output_tokens`, `default_judge_max_tokens`, `embedding_dimension`), `probe` JSON, `sort_order`, audit columns |
+| `models` | hub-global | `id` (`md_<hex12>`), `provider_id` FK, `model_id` unique (Launchpad id = `id_prefix + api_model_name`), `api_model_name`, `label`, `kind` (`chat` \| `embedding`), `enabled`, `is_default` (≤ 1 per kind), `tools`, `streaming`, `vision`, `documents` (takes a PDF as a document content block; a model that reads images may not), `inference_params` `{temperature, top_p}`, `default_max_tokens`, `max_output_tokens`, `default_judge_max_tokens`, `embedding_dimension`, `embedding_max_chars`, `source` (`probed` \| `manual`), `capability_sources` `{field: probed\|manual\|unknown}` for the ten tracked fields (`tools`, `streaming`, `vision`, `documents`, `temperature`, `top_p`, `default_max_tokens`, `max_output_tokens`, `default_judge_max_tokens`, `embedding_dimension`), `probe` JSON, `sort_order`, audit columns |
 | `model_catalog_changes` | hub-global | `id` AUTOINCREMENT (**= catalog version**), `operation` (`provider.create\|update\|delete\|credential\|probe`, `model.create\|update\|delete\|probe`, `workspace.flags`), `actor`, `target_id`, `before`, `after`, `note`, `created_at` — immutable, never pruned |
 | `workspace_model_settings` | **workspace-scoped** (`WORKSPACE_SCOPED_TABLES`) | `workspace_id`, `model_id`, `enabled`; unique `(workspace_id, model_id)`; absent row = enabled, only `false` rows are written |
 
@@ -71,7 +71,7 @@ ProviderRow(name, kind, label, base_url, credential_provider, ssm_parameter,
 ModelRow(model_id, provider, provider_kind, kind, label, api_model_name, base_url,
          credential_provider, tools, streaming, vision, temperature, top_p, default_max_tokens,
          max_output_tokens, default_judge_max_tokens, embedding_dimension, embedding_max_chars,
-         enabled, default, source, id, sort_order)
+         enabled, default, source, id, sort_order, documents)
 Catalog(version, providers: {name: ProviderRow}, models: {model_id: ModelRow},  # insertion = picker order
         workspace_disabled: {workspace_id: frozenset[model_id]})
   .chat_models() .embedding_models() .allowed_ids() .embedding_model() .default_chat_model()
@@ -96,7 +96,7 @@ extended(c, providers=…, models=…)   # a variant snapshot (tests / tooling)
   none).
 * **No built-in rows.** Every chat row comes from `create_model` (probe-on-add or manual
   capabilities); the model-spec grammar `api_model_name[:trait+…]` (`parse_provider_models`,
-  traits `tools | notools | vision | nostream | notemp | max=<n> | judge=<n>`) is for
+  traits `tools | notools | vision | documents | nostream | notemp | max=<n> | judge=<n>`) is for
   tooling and tests only.
 
 ## 3. Resolution order, caching, invalidation
@@ -425,8 +425,8 @@ Result (= `ProviderProbeOut`, stored verbatim into `model_providers.probe`):
 | 4 temperature | body + `temperature: 0.1` → 200 ⇒ `true`; 400 naming `temperature` ⇒ `false` | `temperature` |
 | 5 top_p | `top_p: 0.9` likewise | `top_p` |
 
-≤ 6 completions (+ the one `/models` read). `vision`, `default_max_tokens`, `max_output_tokens`,
-`default_judge_max_tokens` are **not probed** (kind defaults, `manual`).
+≤ 6 completions (+ the one `/models` read). `vision`, `documents`, `default_max_tokens`,
+`max_output_tokens`, `default_judge_max_tokens` are **not probed** (kind defaults, `manual`).
 
 ### 7.3 Embedding model (`kind: embedding`)
 

@@ -513,7 +513,7 @@ def walk(playwright, handler, endpoint) -> None:  # noqa: PLR0915
           shown[-60:])
     check("what the rejected applicant reads says what may have become of an application, and it is the "
           "sentence anybody with a wrong password reads",
-          "登录名或密码不正确" in shown and "申请可能没有通过或已经过期" in shown
+          "登录名或密码不正确" in shown and "申请可能没有通过：" in shown and "过期" not in shown
           and Visitor().sign_in("coa-mcp-cli", "http://localhost:9876/oauth/callback", "nobody-of-that-name")[1]
           .count("登录名或密码不正确。如果你申请过账户") == 1,
           shown[-80:])
@@ -533,9 +533,11 @@ def walk(playwright, handler, endpoint) -> None:  # noqa: PLR0915
     check("asking for somebody's address as a login name is refused by the entry: nothing is said about addresses",
           status == 400 and "3 到 32 位" in said, said[:80])
 
-    print("== the limit of waiting applications", flush=True)
-    waiting = applications_of(admin)["total"]
-    os.environ["IDP_APPLICATION_LIMIT"] = str(waiting)
+    print("== an operator closes the application page; the number of waiting applications does not", flush=True)
+    waiting = applications_of(admin)
+    check("applications wait and the page is open: no number of them closes it",
+          waiting["total"] >= 1 and waiting["registration"] == {"open": True, "reason": None}, waiting["registration"])
+    handler.handler({"action": "set-applications", "open": False}, None)
     closed = applications_of(admin)
     status, said, _ = Visitor().apply("toolate")
     with run.browser_context(playwright) as context:
@@ -549,13 +551,14 @@ def walk(playwright, handler, endpoint) -> None:  # noqa: PLR0915
         page.goto(f"{LP}/")
         page.wait_for_selector('[data-testid="auth-sso-button"]')
         offered = page.locator('[data-testid="auth-apply-button"]').count()
-    check("at the limit the provider's page closes by itself, says so, and the console stops offering it",
-          closed["registration"] == {"open": False, "reason": "limit reached", "limit": waiting}
+    check("closed by an operator the provider's page says so, takes nothing, and the console stops offering it",
+          closed["registration"] == {"open": False, "reason": "closed by an operator"}
           and status == 0 and "现在不接受新的账户申请" in said and account("toolate") is None and offered == 0,
           {"registration": closed["registration"], "said": said[-60:], "offered": offered})
-    os.environ["IDP_APPLICATION_LIMIT"] = "100"
+    handler.handler({"action": "set-applications", "open": True}, None)
     reopened = applications_of(admin)
-    check("below the limit it opens again", reopened["registration"]["open"] is True)
+    check("the operator opens it again, and the applications that waited still wait",
+          reopened["registration"]["open"] is True and reopened["total"] == waiting["total"])
 
     print("== an account that is disabled, then deleted, in Users", flush=True)
     li = next((item for item in applications_of(admin)["items"] if item["username"] == LI), {})

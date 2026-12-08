@@ -1187,13 +1187,13 @@ def plan_of(number: int, ctx_names: dict[str, str]) -> dict[str, Any]:
                           f"GET {console}/api/auth/oidc/apply and two submissions of the provider's application form",
                           f"GET {console}/api/users/applications, POST …/{{id}}/approve (one), POST …/{{id}}/reject (the other)",
                           "sign-ins and token requests as the applicant that must all be refused",
-                          f"lambda:Invoke {init.removesuffix('-idp-init')}-idp-applications (sweep-applications: what its schedule runs)",
+                          f"lambda:Invoke {init.removesuffix('-idp-init')}-idp-applications (check-applications: what its schedule runs; it deletes nothing)",
                           f"lambda:Invoke {init} (get-user)"])],
             "changes": [f"identity provider account {n['member'].replace('@', '-lock@')}: LOCKED by the wrong passwords (deleted by the teardown)",
                         "ONLY while the provider takes applications: two accounts applied for on the provider's page, "
                         f"{n['member'].split('@')[0]}-ap1 (approved: a console account too; both deleted by the teardown) and "
-                        f"{n['member'].split('@')[0]}-ap2 (rejected, which deletes it); one sweep of applications past the deployment's time limit "
-                        "(it deletes those, as the schedule does every 15 minutes, and nothing else)"],
+                        f"{n['member'].split('@')[0]}-ap2 (rejected, which deletes it); nothing else: "
+                        "the scheduled check the item runs once changes no account"],
         },
         CONCURRENT: {
             "calls": [f"lambda:Invoke {init} (add-user) × {n['concurrent']}", f"{n['concurrent']} sign-ins at once: " + ", ".join(sso)],

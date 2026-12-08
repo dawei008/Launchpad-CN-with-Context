@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import os
 import re
 import sys
 from collections.abc import Callable
@@ -70,8 +71,12 @@ class _Output:
         text = self.redactor.text(json.dumps(result, ensure_ascii=False, indent=1))
         self.stdout.write(text + "\n")
         if save_to is not None:
-            save_to.parent.mkdir(parents=True, exist_ok=True)
-            save_to.write_text(text + "\n", encoding="utf-8")
+            # 快照和结果里有账户里的资源名和公网地址：只有属主能读，不看调用者的 umask
+            save_to.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            descriptor = os.open(str(save_to), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            os.fchmod(descriptor, 0o600)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                handle.write(text + "\n")
 
     def say(self, line: str) -> None:
         self.stderr.write(self.redactor.text(f"{TOOL}: {line}") + "\n")

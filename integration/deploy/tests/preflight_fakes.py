@@ -290,7 +290,18 @@ class World:
             {"AllocationId": HOST_ALLOCATION, "PublicIp": HOST_IP, "AssociationId": "eipassoc-4", "InstanceId": HOST_INSTANCE, "Tags": [{"Key": "Name", "Value": "lpcoa-v3-addresses-launchpad-host"}]},
             {"AllocationId": "eipalloc-0eeeeffff00001111", "PublicIp": "203.0.113.50", "AssociationId": "eipassoc-3", "Tags": [{"Key": "Name", "Value": "coa-dev-entry"}]},
         ]  # fmt: skip
-        self.quotas = {"L-0263D0A3": 20.0, "L-89892494": 10.0, "L-F678F1CE": 5.0}
+        self.quotas = {"L-0263D0A3": 20.0, "L-89892494": 10.0, "L-F678F1CE": 5.0, "L-FE5A380F": 5.0}
+        #: 区域的可用区；账户里有默认子网的可用区（Fn::GetAZs 只列这些）；账户里已有的 NAT 网关和它们的子网
+        self.zones = [{"ZoneName": f"{REGION}{letter}", "State": "available", "ZoneType": "availability-zone"} for letter in "cba"]
+        self.default_subnets: list[dict[str, Any]] = []
+        self.nat_subnets = {
+            "subnet-0aaa1111bbbb2222c": {"SubnetId": "subnet-0aaa1111bbbb2222c", "VpcId": "vpc-1", "AvailabilityZone": f"{REGION}a"},
+            "subnet-0ddd3333eeee4444f": {"SubnetId": "subnet-0ddd3333eeee4444f", "VpcId": "vpc-2", "AvailabilityZone": f"{REGION}b"},
+        }
+        self.nat_gateways = [
+            {"NatGatewayId": "nat-0aaa1111bbbb2222c", "SubnetId": "subnet-0aaa1111bbbb2222c", "State": "available"},
+            {"NatGatewayId": "nat-0ddd3333eeee4444f", "SubnetId": "subnet-0ddd3333eeee4444f", "State": "available"},
+        ]
         # 名字是 CDK 生成的那种形状：栈名去掉分隔符，接构造路径和 8 位哈希（哈希是编的）
         self.logs_policies = [
             {"policyName": "coadevsourcesAuditLogGroupPolicyResourcePolicy0A1B2C3D", "lastUpdatedTime": 1},
@@ -445,8 +456,21 @@ class World:
                 raise FakeClientError("InvalidVpcID.NotFound")
             name = params["Attribute"]
             return {"VpcId": params["VpcId"], name[0].upper() + name[1:]: {"Value": self.vpc_dns[name]}}
+        if key == ("ec2", "describe_availability_zones"):
+            assert params == {}, params
+            return {"AvailabilityZones": self.zones}
+        if key == ("ec2", "describe_nat_gateways"):
+            # 这个操作的过滤参数叫 Filter，不是 Filters：给错了真的接口拒绝
+            assert set(params) == {"Filter"}, params
+            (rule,) = params["Filter"]
+            assert rule["Name"] == "state", rule
+            return {"NatGateways": [row for row in self.nat_gateways if row["State"] in rule["Values"]]}
+        if key == ("ec2", "describe_subnets") and "Filters" in params:
+            assert params == {"Filters": [{"Name": "default-for-az", "Values": ["true"]}]}, params
+            return {"Subnets": self.default_subnets}
         if key == ("ec2", "describe_subnets"):
-            rows = [self.subnets[name] for name in params["SubnetIds"] if name in self.subnets]
+            known = {**self.subnets, **self.nat_subnets}
+            rows = [known[name] for name in params["SubnetIds"] if name in known]
             if len(rows) != len(params["SubnetIds"]):
                 raise FakeClientError("InvalidSubnetID.NotFound")
             return {"Subnets": rows}

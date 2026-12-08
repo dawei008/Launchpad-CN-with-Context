@@ -84,6 +84,8 @@ class FakeKeycloak:
         # user id -> the sessions the realm holds for the account (an application has none).
         self.sessions: dict[str, list[dict[str, Any]]] = {}
         self.log: list[tuple[str, str, Any]] = []
+        # each request's path with its query, for a test that asks what was read
+        self.queries: list[tuple[str, str, dict[str, str]]] = []
         self.token_requests = 0
         self.ready = True
         self.fail_next: tuple[int, str] | None = None
@@ -182,11 +184,46 @@ class FakeKeycloak:
         body = json.loads(raw) if raw else None
         rest = path[len(prefix) :]
         self.log.append((method, rest, body))
+        self.queries.append((method, rest, dict(query)))
         if self.fail_next:
             status, message = self.fail_next
             self.fail_next = None
             return status, {"errorMessage": message}, {}
         return self._admin(method, [p for p in rest.split("/") if p], query, body)
+
+    def _selected_users(self, query: dict[str, str]) -> list[dict[str, Any]]:
+        """The accounts a search of ``/users`` (and ``/users/count``) selects, by login name, as the image answers.
+
+        Probed on 26.8.2: ``username`` and ``email`` match a part of the value unless ``exact``
+        is ``true``; a ``q`` attribute matches the whole value unless ``exact`` is ``false``;
+        both ignore case; an account without the value never matches; ``emailVerified`` is
+        ``true`` or ``false``.
+        """
+
+        def matches(value: Any, wanted: str, *, whole: bool) -> bool:
+            if value is None or value == "":
+                return False
+            have, wanted = str(value).lower(), wanted.lower()
+            return have == wanted if whole else wanted in have
+
+        exact = query.get("exact")
+        selected = []
+        for user in self.users.values():
+            if "username" in query and not matches(user["username"], query["username"], whole=exact == "true"):
+                continue
+            if "email" in query and not matches(user.get("email"), query["email"], whole=exact == "true"):
+                continue
+            if "emailVerified" in query and str(bool(user.get("emailVerified"))).lower() != query["emailVerified"]:
+                continue
+            wanted = [pair.partition(":") for pair in query.get("q", "").split()]
+            attributes = user.get("attributes") or {}
+            if not all(
+                any(matches(value, part, whole=exact != "false") for value in attributes.get(key) or [])
+                for key, _colon, part in wanted
+            ):
+                continue
+            selected.append(user)
+        return sorted(selected, key=lambda user: user["username"])
 
     def _created(self, new_id: str) -> tuple[int, Any, dict[str, str]]:
         return 201, None, {"Location": f"{self.base_url}/admin/realms/x/{new_id}"}
@@ -327,20 +364,19 @@ class FakeKeycloak:
                 members = [
                     self.users[u] for u, groups in self.memberships.items() if tail[1] in groups and u in self.users
                 ]
-                return 200, members[: int(query.get("max", "100"))], {}
+                first, limit = int(query.get("first", 0)), int(query.get("max", 100))
+                return 200, members[first : first + limit], {}
             if method == "GET":
                 return 200, [g for g in self.groups.values() if query.get("search", "") in g["name"]], {}
             new_id = str(uuid.uuid4())
             self.groups[new_id] = {"id": new_id, "name": body["name"], "path": f"/{body['name']}"}
             return self._created(new_id)
         if tail[0] == "users":
+            if tail[1:] == ["count"]:
+                return 200, len(self._selected_users(query)), {}
             if len(tail) == 1 and method == "GET":
-                if "username" in query:
-                    return 200, [u for u in self.users.values() if u["username"] == query["username"]], {}
-                if "email" in query:
-                    return 200, [u for u in self.users.values() if u.get("email") == query.get("email")], {}
                 first, limit = int(query.get("first", 0)), int(query.get("max", 100))
-                return 200, list(self.users.values())[first : first + limit], {}
+                return 200, self._selected_users(query)[first : first + limit], {}
             if len(tail) == 1:
                 if any(u.get("email") == body["email"] for u in self.users.values()):
                     return 409, {"errorMessage": "User exists with same email"}, {}

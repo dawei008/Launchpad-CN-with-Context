@@ -105,6 +105,9 @@ class MySQLAdapter(EngineAdapter):
     # Column names by the server's identifier collation, table names by the file system's rules.
     identifier_comparison: ClassVar[IdentifierComparison] = IdentifierComparison.BY_COLLATION
     resolves_bare_names_by_search_path: ClassVar[bool] = False
+    # MySQL 8.4 reads the stored table in both places, with ``lower_case_table_names`` 0 and 1.
+    reads_a_cte_declared_later: ClassVar[bool] = False
+    reads_a_cte_from_outside_a_branch: ClassVar[bool] = False
     default_port: ClassVar[int] = 3306
 
     async def open_connection(self, creds: DBCredentials) -> ConnHandle:

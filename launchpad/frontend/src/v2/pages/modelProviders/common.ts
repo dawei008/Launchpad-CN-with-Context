@@ -91,6 +91,7 @@ export const CAPABILITY_KEYS = [
   "tools",
   "streaming",
   "vision",
+  "documents",
   "temperature",
   "top_p",
   "default_max_tokens",

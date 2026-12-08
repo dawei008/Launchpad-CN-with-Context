@@ -1,6 +1,6 @@
 [project]
 name = "coa-entry"
-version = "1.0.8"
+version = "1.0.9"
 description = "COA unified entry: one HTTPS origin in front of the web app, the API, the identity provider and AgentCore"
 requires-python = ">=3.12"
 license = {text = "Apache-2.0"}

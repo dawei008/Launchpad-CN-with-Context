@@ -103,9 +103,6 @@ importers:
 
   packages/mcp-proxy:
     dependencies:
-      '@aws-sdk/client-ssm':
-        specifier: ^3.700.0
-        version: 3.1039.0
       tsx:
         specifier: ^4.23.15
         version: 4.23.15

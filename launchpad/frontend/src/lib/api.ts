@@ -3849,17 +3849,36 @@ export interface AccountApplication {
 }
 
 export interface AccountApplicationList {
+  /** one page, by login name */
   items: AccountApplication[];
+  /** how many wait in all (with `q`: how many of those match) */
   total: number;
+  offset: number;
+  limit: number;
   /** groups at the identity provider an approval may add the account to */
   groups: string[];
-  registration: { open: boolean; reason: string | null; limit: number | null };
+  registration: { open: boolean; reason: string | null };
   /** Login names of accounts at the provider that cannot sign in and are **not**
    *  applications (an approval that stopped half-way, an account whose mark went missing):
    *  nothing in the console can act on them, an operator has to. At most 20 are named;
-   *  `unclassified_total` is how many there are. Absent on an older server. */
+   *  `unclassified_total` is how many there are (the provider counts some it cannot name).
+   *  Absent on an older server. */
   unclassified?: string[];
   unclassified_total?: number;
+}
+
+/** An application as a page listed it: rejecting several names each by id and login name. */
+export interface NamedApplication {
+  id: string;
+  username: string;
+}
+
+/** `POST /api/users/applications/reject`: what became of each named application. `refused`:
+ *  the provider kept it (it signed in before, it is not an application any more, …). */
+export interface ApplicationRejections {
+  rejected: NamedApplication[];
+  not_found: NamedApplication[];
+  refused: (NamedApplication & { why: string })[];
 }
 
 /** What an administrator decides when approving an application (`POST
@@ -4560,6 +4579,8 @@ export interface ModelCapabilityFields {
   tools: boolean;
   streaming: boolean;
   vision: boolean;
+  /** takes a PDF as a document; separate from `vision`, a model that reads images may refuse documents */
+  documents: boolean;
   inference_params: ModelInferenceParams;
   default_max_tokens: number;
   max_output_tokens: number | null;
@@ -4569,7 +4590,7 @@ export interface ModelCapabilityFields {
 }
 
 /** Per-field provenance (`capability_sources`), keyed by capability name
- *  (`tools`, `streaming`, `vision`, `temperature`, `top_p`, `default_max_tokens`, …). */
+ *  (`tools`, `streaming`, `vision`, `documents`, `temperature`, `top_p`, `default_max_tokens`, …). */
 export type ModelCapabilitySources = Record<string, ModelCapabilitySource>;
 
 /** `models.probe` — last probe result of a model. */
@@ -5192,7 +5213,20 @@ export const api = {
   userGroups: (id: string) =>
     request<{ known: boolean; groups: string[] }>(`/api/users/${encodeURIComponent(id)}/groups`),
   /** applications for an account that wait at the identity provider (admin) */
-  listAccountApplications: () => request<AccountApplicationList>("/api/users/applications"),
+  listAccountApplications: (params: { offset?: number; limit?: number; q?: string } = {}) => {
+    const sp = new URLSearchParams();
+    if (params.offset) sp.set("offset", String(params.offset));
+    if (params.limit) sp.set("limit", String(params.limit));
+    if (params.q) sp.set("q", params.q);
+    const qs = sp.toString();
+    return request<AccountApplicationList>(`/api/users/applications${qs ? `?${qs}` : ""}`);
+  },
+  /** rejects up to 100 applications in one call (admin) */
+  rejectAccountApplications: (applications: NamedApplication[]) =>
+    request<ApplicationRejections>("/api/users/applications/reject", {
+      method: "POST",
+      body: JSON.stringify({ applications }),
+    }),
   /** `data_grants_revoked`: how many grants the data service still had for the address the
    *  account gets — left by an earlier account of the same login name — taken back before
    *  the applicant was let in (absent where there is no data service to ask) */

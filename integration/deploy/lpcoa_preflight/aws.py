@@ -23,7 +23,7 @@ READ_ONLY_OPERATIONS: dict[str, frozenset[str]] = {
     "ec2": frozenset(
         {
             "DescribeAddresses", "DescribeInstances", "DescribeVpcs", "DescribeVolumes", "DescribeInstanceAttribute",
-            "DescribeVpcAttribute", "DescribeSubnets", "DescribeVpcEndpoints",
+            "DescribeVpcAttribute", "DescribeSubnets", "DescribeVpcEndpoints", "DescribeAvailabilityZones", "DescribeNatGateways",
         }
     ),  # fmt: skip
     "ecs": frozenset({"DescribeServices"}),

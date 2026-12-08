@@ -251,7 +251,10 @@ def _migrate(bind) -> None:
     from sqlalchemy import inspect, text
 
     # One entry per column: (table, column, the statement that adds it).
-    added_columns: tuple[tuple[str, str, str], ...] = ()
+    added_columns: tuple[tuple[str, str, str], ...] = (
+        ("models", "documents",
+         "ALTER TABLE models ADD COLUMN documents BOOLEAN NOT NULL DEFAULT 0"),
+    )
     inspector = inspect(bind)
     for table, column, ddl in added_columns:
         if table in inspector.get_table_names():

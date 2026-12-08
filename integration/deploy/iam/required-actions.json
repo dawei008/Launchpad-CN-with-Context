@@ -859,6 +859,7 @@
     "down"
    ],
    "from": [
+    "docs/deployment-guide/faq.md",
     "platform/network/network.yaml AWS::EC2::InternetGateway"
    ]
   },
@@ -887,6 +888,7 @@
     "down"
    ],
    "from": [
+    "docs/deployment-guide/faq.md",
     "platform/network/network.yaml AWS::EC2::Route"
    ]
   },
@@ -896,6 +898,7 @@
     "down"
    ],
    "from": [
+    "docs/deployment-guide/faq.md",
     "platform/network/network.yaml AWS::EC2::RouteTable"
    ]
   },
@@ -919,6 +922,7 @@
     "down"
    ],
    "from": [
+    "docs/deployment-guide/faq.md",
     "platform/network/network.yaml AWS::EC2::Subnet"
    ]
   },
@@ -963,6 +967,7 @@
     "down"
    ],
    "from": [
+    "docs/deployment-guide/faq.md",
     "platform/network/network.yaml AWS::EC2::VPC"
    ]
   },
@@ -973,6 +978,7 @@
    ],
    "from": [
     "coa/scripts/destroy.sh",
+    "docs/deployment-guide/faq.md",
     "platform/network/network.yaml AWS::EC2::VPCEndpoint"
    ]
   },
@@ -1000,9 +1006,13 @@
   "ec2:DescribeAvailabilityZones": {
    "tasks": [
     "up",
+    "upgrade",
     "down"
    ],
    "from": [
+    "integration/deploy/lpcoa_deploy/up.py",
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/steps.py",
     "platform/network/network.yaml GetAZs",
     "随 elasticloadbalancing:CreateLoadBalancer（真实部署的 CloudTrail）"
    ]
@@ -1138,9 +1148,13 @@
   "ec2:DescribeNatGateways": {
    "tasks": [
     "up",
+    "upgrade",
     "down"
    ],
    "from": [
+    "integration/deploy/lpcoa_deploy/up.py",
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/steps.py",
     "platform/network/network.py",
     "platform/network/network.yaml AWS::EC2::NatGateway"
    ]
@@ -1252,6 +1266,7 @@
    ],
    "from": [
     "coa/scripts/destroy.sh",
+    "integration/deploy/lpcoa_deploy/up.py",
     "integration/deploy/lpcoa_preflight/aws.py",
     "integration/deploy/lpcoa_preflight/steps.py",
     "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::EC2::Instance",
@@ -1273,6 +1288,7 @@
     "down"
    ],
    "from": [
+    "docs/deployment-guide/faq.md",
     "launchpad/infra/ec2/launchpad-host-state.yaml AWS::EC2::Volume"
    ]
   },
@@ -1385,6 +1401,7 @@
     "down"
    ],
    "from": [
+    "docs/deployment-guide/faq.md",
     "platform/network/network.yaml AWS::EC2::VPCGatewayAttachment"
    ]
   },

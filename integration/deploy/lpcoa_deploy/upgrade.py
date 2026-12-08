@@ -15,6 +15,7 @@ import secrets
 import shlex
 import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable
 
 from lpcoa_preflight import guard, snapshot
@@ -259,7 +260,7 @@ def _do_inputs(run: Run, options: Options) -> None:
             raise StepFailed(
                 f"参数库里记着现在部署的已经是 {run.tag}。如果这个环境其实还在更早的版本上，是导入时标签填错了："
                 "用 inputs set 把 LPCOA_RELEASE_TAG 和 SCL_EXPECT_COMMIT 改成现在部署着的那一版。"
-                "如果确实是要把同一个版本再部署一遍，加 --redo（不会再过任何版本的一次性步骤清单）"
+                f"如果确实是要把同一个版本再部署一遍，加 --redo：{REDO_MEANS}"
             )
         # 作业名里带着这一次升级自己的编号：同一次升级换了工作目录，认领的还是主机上那几个作业；
         # 做完之后重新再做一遍同一个标签，是另一个编号，主机上旧的作业不会被当成这一次的结果。
@@ -338,8 +339,28 @@ def _do_inputs(run: Run, options: Options) -> None:
     arm_by_hand(run, options, SPECS)
     run.echo(
         f"部署输入 {len(stored)} 项；现在部署的是 {previous_tag}，要升到 {run.tag}；"
-        f"这次要过的版本清单：{'、'.join(sorted({item.version for item in items})) or '没有条目'}\n"
+        f"{_lists_passed(run.repo, previous_tag, run.tag, items)}\n"
     )
+
+
+#: 带 ``--redo`` 时做什么、不做什么。拒绝时和第 2 步说的是同一句，读的人不会以为两句说的是两回事。
+REDO_MEANS = (
+    "每一步照常重做，各版本清单里的一次性步骤一条都不过（升到这个版本时已经做过），"
+    "每次升级都有的“读过差异”那一条照样要确认"
+)
+
+
+def _lists_passed(repo: Path, previous_tag: str, tag: str, items: list[conditions.Item]) -> str:
+    """第 2 步末尾那一句：这次过哪几个版本的清单、各几条。每次升级都有的读差异那一条另说，不算进任何版本的清单。"""
+    previous, target = _version(previous_tag), _version(tag)
+    if previous == target:
+        return f"同一个版本再部署一遍（--redo）：{REDO_MEANS}"
+    counts = {version: 0 for version in conditions.versions_between(repo, previous, target)}
+    for item in items:
+        if item.id != conditions.DIFF_READ:
+            counts[item.version] = counts.get(item.version, 0) + 1
+    listed = "、".join(f"{version}（{count} 条）" for version, count in counts.items())
+    return f"这次要过的版本清单：{listed}；另有每次升级都有的“读过差异”那一条"
 
 
 def _do_release(run: Run, options: Options) -> None:

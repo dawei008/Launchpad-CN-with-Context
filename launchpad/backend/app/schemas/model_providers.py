@@ -161,6 +161,7 @@ class ModelOut(BaseModel):
     tools: bool
     streaming: bool
     vision: bool
+    documents: bool
     inference_params: InferenceParamsOut
     default_max_tokens: int
     max_output_tokens: int | None
@@ -181,6 +182,7 @@ class ModelCapabilityOverrides(_In):
     tools: bool | None = None
     streaming: bool | None = None
     vision: bool | None = None
+    documents: bool | None = None
     inference_params: InferenceParamsIn | None = None
     default_max_tokens: int | None = Field(default=None, ge=0, le=131072)
     max_output_tokens: int | None = Field(default=None, ge=256, le=1_000_000)

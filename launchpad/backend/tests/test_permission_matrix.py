@@ -194,14 +194,16 @@ def world(app, admin, monkeypatch):
     # Applications for an account live at the identity provider: its function is the seam.
     # Whoever gets as far as these three has passed the authorization the cell is about.
     decisions = applications_router.idp_applications
-    monkeypatch.setattr(decisions, "list_pending", lambda settings: {
+    monkeypatch.setattr(decisions, "list_pending", lambda settings, **page: {
         "items": [], "total": 0, "unclassified": [], "unclassified_total": 0, "groups": [],
-        "registration": {"open": True, "reason": None, "limit": 100}})
+        "registration": {"open": True, "reason": None}})
     monkeypatch.setattr(decisions, "approve",
                         lambda db, application_id, **kw: decisions.Approved(
                             db.get(User, made.applicant_id), None))
     monkeypatch.setattr(decisions, "reject",
                         lambda application_id, **kw: {"ok": True, "rejected": True})
+    monkeypatch.setattr(decisions, "reject_many",
+                        lambda named, **kw: {"rejected": named, "not_found": [], "refused": []})
     yield made
     knowledge_backend.set_backend(None)
 
@@ -465,6 +467,11 @@ KINDS: list[Kind] = [
         "update": _req("POST", "/api/users/applications/{id}/approve", {}),
         "delete": _req("POST", "/api/users/applications/{id}/reject"),
     }),
+    # several applications rejected in one call: the ones selected on a page
+    Kind("account_application_batches", _seed_application, {
+        "delete": lambda w, rid: ("POST", "/api/users/applications/reject",
+                                  {"applications": [{"id": rid, "username": "erin"}]}, None),
+    }),
     Kind("workspace_visibility", _seed_workspace, {
         "get": _get("/api/workspaces/{id}/settings/visibility"),
         "update": lambda w, rid: ("PUT", f"/api/workspaces/{rid}/settings/visibility",
@@ -625,6 +632,7 @@ EXPECTED: dict[str, dict[str, tuple]] = {
     # letting somebody into the console, or deleting their application, is an administrator's:
     # `update` is approve, `delete` is reject
     "account_applications": _admin_only("list", "update", "delete"),
+    "account_application_batches": _admin_only("delete"),
     "workspace_visibility": _admin_only("get", "update"),
     "videos": {**_admin_only("list", "get", "update", "delete"),
                "create": (UNAUTH, 403, 403, 201, 201)},
@@ -732,7 +740,7 @@ def test_anonymous_refusals_carry_the_session_error(world):
 def test_matrix_size_is_what_the_doc_says():
     """``docs/cn/interfaces/testing.md`` quotes the matrix size; keep them in step."""
     cells = sum(len(k.ops) for k in KINDS) * len(ROLES) * len(MODES)
-    assert len(KINDS) == 22 and cells == 770, (len(KINDS), cells)
+    assert len(KINDS) == 23 and cells == 780, (len(KINDS), cells)
 
 
 # Routes of the accounts administration surface that are deliberately no cell of the table,

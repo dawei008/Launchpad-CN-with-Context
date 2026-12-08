@@ -93,7 +93,7 @@ const zhang: AccountApplication = {
   applied_at: "2026-12-01T16:00:00+08:00", source: null, approvable: true, problem: null,
 };
 const applications: AccountApplicationList = {
-  items: [zhang], total: 1, groups: ["launchpad-users"], registration: { open: true, reason: null, limit: 100 },
+  items: [zhang], total: 1, offset: 0, limit: 50, groups: ["launchpad-users"], registration: { open: true, reason: null },
 };
 const approved: string[] = [];
 

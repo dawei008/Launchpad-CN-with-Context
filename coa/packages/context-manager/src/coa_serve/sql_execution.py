@@ -164,7 +164,9 @@ class SqlExecutionService:
             runs_on = (data_source_resolver(sql) if data_source_resolver else "") or data_source_id
             # Where the engine has no search path, a name without a schema is given the
             # one it is registered in. Before the firewall: what it judges is what runs.
-            sql = await named_in_registered_schema(self._query_executor, namespace, sql, data_source_id=runs_on)
+            sql = await named_in_registered_schema(
+                self._query_executor, namespace, sql, profile=profile, data_source_id=runs_on
+            )
             relations = await registered_relations_for(
                 self._query_executor, namespace, profile, sql, data_source_id=runs_on
             )

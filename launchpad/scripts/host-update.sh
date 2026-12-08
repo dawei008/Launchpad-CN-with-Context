@@ -640,7 +640,7 @@ RESERVED_ENV_NAMES="kb"
 require_env_name() {
   local name="$1" word
   if [ -z "$name" ]; then
-    die "LAUNCHPAD_ENV_NAME is empty: that is the frozen default environment. This host must name its environment in $ENV_FILE; there is no default"
+    die "LAUNCHPAD_ENV_NAME is empty: every resource name ends in -<name>, so an empty name is refused. This host must name its environment in $ENV_FILE; there is no default"
   fi
   for word in $FROZEN_ENV_NAMES; do
     [ "$name" != "$word" ] || die "LAUNCHPAD_ENV_NAME '$name' is a frozen environment"

@@ -169,8 +169,13 @@ def test_doing_the_same_tag_again_after_it_finished_runs_everything_again(deploy
     # 一份新的状态文件、同一个标签：要明说是重做；主机上上一次的作业不算这一次的结果
     code, out, _ = deploy("upgrade", *LOCATION, "--tag", release.tag, "--work", tmp_path / "refused")
     assert code == 1 and "--redo" in out and len(account.ran("deploy.sh")) == 2
+    # 拒绝时说的 --redo 做什么，和带上它之后第 2 步说的是同一句，不会读成两回事
+    means = "每一步照常重做，各版本清单里的一次性步骤一条都不过（升到这个版本时已经做过），每次升级都有的“读过差异”那一条照样要确认"
+    assert f"加 --redo：{means}" in out
     code, out, _ = deploy("upgrade", *LOCATION, "--tag", release.tag, "--work", tmp_path / "again", "--redo")
     assert code == 0, out
+    (summary,) = [line for line in out.splitlines() if "现在部署的是" in line]
+    assert summary.endswith(f"要升到 {release.tag}；同一个版本再部署一遍（--redo）：{means}")
     assert account.record()["run_id"] != first
     assert len(account.ran("deploy.sh")) == 4 and len(account.ran("host-update.sh")) == 4
     # 标签没变：没有版本清单要过

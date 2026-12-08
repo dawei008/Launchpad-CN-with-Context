@@ -49,7 +49,7 @@
  *
  * Security properties:
  *   - No secrets: the bundle carries no .env / token / secret. The proxy reads its
- *     settings from the environment (SSM only for what is unset) and does browser PKCE.
+ *     settings from the environment and does browser PKCE.
  *   - Integrity: a SHA-256 is emitted next to the zip so a corrupted or
  *     partial download is detectable; the MCP page shows it for the user to
  *     check. It covers the zip, which holds the source and the pinned direct

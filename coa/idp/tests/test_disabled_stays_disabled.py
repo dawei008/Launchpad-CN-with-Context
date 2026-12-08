@@ -7,15 +7,13 @@ The rule: an account somebody disabled may sign in again only after an explicit 
 is about letting a person in - ``enable-user`` for the account itself, or, once the account
 was deleted, opening another one (an operator's ``add-user``, an administrator's approval of
 a new application, the deployment naming its first administrator). Nothing that is about
-something else - a password, a group, an address, a deployment, a sweep - is such an act.
+something else - a password, a group, an address, a deployment, the scheduled check - is such an act.
 
 ``test_user_actions.py``, ``test_idp_init.py`` and ``test_applications.py`` hold the rule action
 by action; these walk the paths on which an account could come back.
 """
 
 from __future__ import annotations
-
-import time
 
 import idp_init
 import pytest
@@ -72,7 +70,7 @@ class TestNoActionAboutSomethingElseEnables:
         realm.handler({"action": "remove-from-group", "username": LOGIN, "group": "Admin"}, None)
         realm.handler({"action": "get-user", "username": LOGIN}, None)
         realm.directory_handler({"action": "get-user", "username": LOGIN}, None)
-        realm.applications_handler({"action": "sweep-applications"}, None)
+        realm.applications_handler({"action": "check-applications"}, None)
         realm.applications_handler({"action": "list-applications"}, None)
         realm.handler({"action": "set-applications", "open": True}, None)
 
@@ -111,10 +109,10 @@ class TestADeletedAccountIsAnotherAccount:
         # It is an application: no role, no address. The sign-in flow refuses such an account.
         assert second != first
         assert keycloak.approved("zhangsan") is False and not keycloak.users[second].get("email")
-        # Nothing but a decision lets it in: not a deployment, not the sweep, and an operator's
-        # add-user does not take the name over either.
+        # Nothing but a decision lets it in: not a deployment, not the scheduled check, and an
+        # operator's add-user does not take the name over either.
         realm.handler({"action": "initialize"}, None)
-        realm.applications_handler({"action": "sweep-applications"}, None)
+        realm.applications_handler({"action": "check-applications"}, None)
         with pytest.raises(ValueError, match="never approved"):
             realm.handler({"action": "add-user", "username": "zhangsan", "resetPassword": True}, None)
         assert keycloak.approved("zhangsan") is False and not keycloak.users[second].get("email")
@@ -125,15 +123,10 @@ class TestADeletedAccountIsAnotherAccount:
         realm.applications_handler({"action": "approve-application", "id": second, "username": "zhangsan"}, None)
         assert keycloak.approved("zhangsan") is True
 
-    @pytest.mark.parametrize("how", ["rejected", "swept"])
-    def test_a_disabled_application_that_is_removed_frees_the_name_for_another_application(self, realm, keycloak, how):
-        old = int((time.time() - 30 * 86400) * 1000)
-        applicant = keycloak.register("lisi", created_ms=old)
+    def test_a_disabled_application_that_is_rejected_frees_the_name_for_another_application(self, realm, keycloak):
+        applicant = keycloak.register("lisi")
         keycloak.users[applicant]["enabled"] = False
-        if how == "rejected":
-            realm.applications_handler({"action": "reject-application", "id": applicant, "username": "lisi"}, None)
-        else:
-            assert realm.applications_handler({"action": "sweep-applications"}, None)["expired"] == 1
+        realm.applications_handler({"action": "reject-application", "id": applicant, "username": "lisi"}, None)
         assert _named(keycloak, "lisi") == []
 
         again = keycloak.register("lisi")
@@ -148,7 +141,7 @@ class TestADeletedAccountIsAnotherAccount:
         realm.handler({"action": "delete-user", "username": LOGIN}, None)
         # Deleted is not enabled: there is nothing to sign in to, and nothing that runs by itself makes it again.
         realm.handler({"action": "initialize"}, None)
-        realm.applications_handler({"action": "sweep-applications"}, None)
+        realm.applications_handler({"action": "check-applications"}, None)
         assert _named(keycloak, LOGIN) == []
         assert realm.handler({"action": "enable-user", "username": LOGIN}, None)["found"] is False
 

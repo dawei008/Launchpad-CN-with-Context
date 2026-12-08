@@ -24,7 +24,7 @@ class Directory:
     function: str
     user_secret_prefix: str  # <前缀>-<环境>-idp/users/
     initial_admin_secret: str  # <前缀>-<环境>-idp/initial-admin-password
-    #: "申请"那个函数 ``<前缀>-<环境>-idp-applications``：控制台主机能调的窄函数，这里只让它做一次定时清理
+    #: "申请"那个函数 ``<前缀>-<环境>-idp-applications``：控制台主机能调的窄函数，这里只让它做一次定时做的检查
     applications_function: str = ""
 
     def _invoke(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -76,9 +76,9 @@ class Directory:
     def delete_account(self, login: str) -> dict[str, Any]:
         return self._invoke({"action": "delete-user", "username": login})
 
-    def sweep_applications(self) -> dict[str, Any]:
-        """让"申请"那个函数做一次它定时做的清理（删掉超过期限没人处理的申请），返回它的答复。"""
-        answer = self.lambda_.invoke(FunctionName=self.applications_function, Payload=json.dumps({"action": "sweep-applications"}).encode("utf-8"))
+    def check_applications(self) -> dict[str, Any]:
+        """让"申请"那个函数做一次它定时做的检查（按规矩开合申请页；不动任何账号），返回它的答复。"""
+        answer = self.lambda_.invoke(FunctionName=self.applications_function, Payload=json.dumps({"action": "check-applications"}).encode("utf-8"))
         body = answer["Payload"].read()
         try:
             result = json.loads(body)
@@ -86,7 +86,7 @@ class Directory:
             result = None
         if answer.get("FunctionError") or not isinstance(result, dict):
             shown = body[:300].decode("utf-8", "replace") if isinstance(body, bytes) else str(body)[:300]
-            raise AwsError(f"{self.applications_function} 没有做成 sweep-applications：{shown}")
+            raise AwsError(f"{self.applications_function} 没有做成 check-applications：{shown}")
         return result
 
     def secret(self, name: str) -> str:

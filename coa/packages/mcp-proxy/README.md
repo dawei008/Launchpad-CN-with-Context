@@ -107,31 +107,7 @@ alone is not enough: it covers this Node process, not the bridge it starts.
 | `SCL_RUNTIME_URL` | The MCP address of the entry | none |
 | `SCL_CA_FILE` | Path of a CA certificate (PEM) to trust in addition to the public roots | none |
 
-With the first three set the proxy looks nothing up in SSM and never contacts AWS.
-
-### Discovery from SSM (not for a deployment of this distribution)
-
-The code keeps a second way to find its configuration, from the stock deployment this distribution derives
-from: when `SCL_CLIENT_ID`, `SCL_ISSUER`, or both of `SCL_RUNTIME_ARN` and `SCL_RUNTIME_URL` are missing, it
-reads the missing ones from SSM with the caller's AWS credentials (`/<RESOURCE_PREFIX>/mcp-client-id`,
-`/<RESOURCE_PREFIX>/issuer`, `/<RESOURCE_PREFIX>/mcp/runtime-arn`) and, given only an ARN, calls the runtime at
-its AgentCore address with the bearer token.
-
-That way serves a deployment whose MCP runtime accepts a bearer token directly. **A deployment of this
-distribution does not**: its runtime accepts only calls signed with AWS credentials, which the entry makes
-after it has verified the token, so a proxy configured this way finds the parameters and is then refused by
-the runtime. Use the four variables above.
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `AWS_REGION` | AWS region of the SSM lookup and of the runtime address built from an ARN | `us-east-1` |
-| `AWS_PROFILE` | AWS profile for the SSM lookup | default credential chain |
-| `RESOURCE_PREFIX` | Resource prefix of the deployment; builds the SSM prefix | none (required for discovery) |
-| `SCL_PREFIX` | SSM parameter prefix | `/<RESOURCE_PREFIX>` |
-| `SCL_RUNTIME_ARN` | Runtime ARN, instead of the SSM lookup | from SSM |
-
-`RESOURCE_PREFIX` and `SCL_PREFIX` have no default: the proxy stops rather than read another deployment's
-parameters.
+The proxy stops at start when one of the first three is missing. It reads no other setting and never contacts AWS.
 
 ### First Run
 

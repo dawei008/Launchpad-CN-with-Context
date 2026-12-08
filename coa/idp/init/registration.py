@@ -10,14 +10,14 @@ account without it. An administrator of the console approves the application (th
 applications function, ``applications.py``), which is what grants the role.
 
 **What an application is** is decided by what the account carries, never by what it lacks
-alone (:func:`not_an_application`, :func:`unapproved_accounts`). The role being absent says
+alone (:func:`not_an_application`, :func:`accounts_apart`). The role being absent says
 only "this account cannot sign in"; it also is absent when the role was deleted, when the
 account was opened before the role existed, or for the moment between creating the role
 and handing it out. An application is an account that, all at once, has no role, has **no
 e-mail address** (only an administrator can write one: every account an operator opens has
 one), carries the **contact address** the registration page always leaves and no operator
 path ever writes, and is in **no group**. Every other account without the role is reported
-to the operator and is never listed, approved, rejected or cleared out as an application.
+to the operator and is never listed, approved or rejected as an application.
 
 What holds an unapproved account back:
 
@@ -41,6 +41,11 @@ and, between runs, every time the applications function opens or closes the regi
 page (its schedule: every 15 minutes): a gate that is not intact closes the page, and the
 scheduled run reports it (:func:`gate_problem`).
 
+That an administrator has to approve is the only rule. Nothing counts the applications that
+wait and nothing deletes one for its age: an application waits until an administrator
+approves or rejects it. The page is closed by an operator (``set-applications``), never by
+a number.
+
 Everything here goes through the Admin REST API with authenticators Keycloak ships; there is
 no custom provider and nothing is added to the image. Standard library only, and no import
 of ``idp_init`` (which imports this module): every function takes the Admin client and the
@@ -55,6 +60,7 @@ vendor; the local gate checks that the form has the password fields.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import Any
 
 # The realm role an account needs to finish signing in. Granted when an operator opens the
@@ -117,7 +123,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         # sentence (``SIGN_IN_REFUSED``).
         **dict.fromkeys(
             SIGN_IN_REFUSED,
-            "登录名或密码不正确。如果你申请过账户但登录不了，申请可能没有通过或已经过期：请联系管理员确认，也可以重新申请。",
+            "登录名或密码不正确。如果你申请过账户但登录不了，申请可能没有通过：请联系管理员确认，也可以重新申请。",
         ),
         # It is a login name on every page (the built-in texts say 用户名).
         "missingUsernameMessage": "请输入登录名。",
@@ -151,7 +157,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         **dict.fromkeys(
             SIGN_IN_REFUSED,
             "The login name or the password is not correct. If you applied for an account and cannot sign in, "
-            "the application may have been declined or may have expired: ask an administrator, or apply again.",
+            "the application may have been declined: ask an administrator, or apply again.",
         ),
         "missingUsernameMessage": "Enter the login name.",
         "invalidUsernameMessage": "The login name is not correct.",
@@ -227,14 +233,17 @@ ATTRIBUTE_ENABLED = "platform.applications.enabled"
 #   an operator's switch (set-applications): closed until an operator opens it again.
 ATTRIBUTE_CLOSED = "platform.applications.closed"
 
-# How many applications may wait at a time. At the limit the form closes by itself and
-# opens again once the number is below it (rejections, approvals, expiry).
-DEFAULT_PENDING_LIMIT = 100
-# An application nobody decided is deleted after this long.
-DEFAULT_TTL_DAYS = 14
-
 _PAGE = 200
-_EVENT_SCAN = 1000
+
+# What the Admin API is asked for (its answers measured on the image, 26.8.2). With ``exact=false``
+# the values of ``email``, ``username`` and of a ``q`` attribute match as a part of the stored
+# value, case-insensitively; without it a ``q`` attribute has to match whole.
+#   the accounts shaped like an application: no verified address, and a contact address (the
+#   realm's profile takes nothing but an e-mail address there, so it always has an "@");
+APPLICATION_SHAPED = {"emailVerified": "false", "q": f"{CONTACT_ATTRIBUTE}:@", "exact": "false"}
+#   the accounts with an address, and those with one marked verified: only an administrator's
+#   path writes either, so they are as many as the accounts that may sign in.
+WITH_ADDRESS = ({"email": "@", "exact": "false"}, {"emailVerified": "true"})
 
 
 def login_name_problem(name: Any) -> str | None:
@@ -304,23 +313,32 @@ def grant_approved(admin: Any, realm: str, user_id: str) -> None:
     admin.request("POST", f"/{realm}/users/{user_id}/role-mappings/realm", [_role_reference(admin, realm)])
 
 
-def approved_user_ids(admin: Any, realm: str) -> set[str]:
-    """The ids of every account that holds the role; nobody, when the realm has no such role."""
-    found: set[str] = set()
+def _every(admin: Any, path: str, query: dict[str, str]) -> list[dict[str, Any]]:
+    """Every entry of a listing the Admin API answers in pages."""
+    found: list[dict[str, Any]] = []
     first = 0
     while True:
-        status, _h, page = admin.request(
-            "GET",
-            f"/{realm}/roles/{APPROVED_ROLE}/users",
-            query={"first": str(first), "max": str(_PAGE)},
-            allow=(404,),
-        )
-        if status == 404:
-            return set()
-        found.update(str(user["id"]) for user in page or [])
+        _s, _h, page = admin.request("GET", path, query={**query, "first": str(first), "max": str(_PAGE)})
+        found.extend(page or [])
         if len(page or []) < _PAGE:
             return found
         first += _PAGE
+
+
+def approved_user_ids(admin: Any, realm: str) -> set[str]:
+    """The ids of every account that holds the role; nobody, when the realm has no such role."""
+    status, _h, _role = admin.request("GET", f"/{realm}/roles/{APPROVED_ROLE}", allow=(404,))
+    if status == 404:
+        return set()
+    return {str(user["id"]) for user in _every(admin, f"/{realm}/roles/{APPROVED_ROLE}/users", {})}
+
+
+def anybody_approved(admin: Any, realm: str) -> bool:
+    """Whether at least one account holds the role: one entry is read, however many hold it."""
+    status, _h, page = admin.request(
+        "GET", f"/{realm}/roles/{APPROVED_ROLE}/users", query={"first": "0", "max": "1"}, allow=(404,)
+    )
+    return status != 404 and bool(page)
 
 
 def is_service_account(user: dict[str, Any]) -> bool:
@@ -351,7 +369,7 @@ def not_an_application(user: dict[str, Any]) -> str | None:
     account takes signing in, which is what an application cannot do. Faking them on
     somebody else's account takes the Admin API, which can delete the account outright.
 
-    This does not look at the role or at groups; :func:`unapproved_accounts` does.
+    This does not look at the role or at groups; :func:`accounts_apart` does.
     """
     if is_service_account(user):
         return "a client's service account"
@@ -368,53 +386,108 @@ def group_names_of(admin: Any, realm: str, user_id: str) -> list[str]:
     return sorted(str(group.get("name") or "") for group in groups or [])
 
 
-def _every_account(admin: Any, realm: str) -> list[dict[str, Any]]:
-    accounts: list[dict[str, Any]] = []
-    first = 0
-    while True:
-        _s, _h, page = admin.request(
-            "GET",
-            f"/{realm}/users",
-            query={"first": str(first), "max": str(_PAGE), "briefRepresentation": "false"},
-        )
-        accounts.extend(page or [])
-        if len(page or []) < _PAGE:
-            return accounts
-        first += _PAGE
+def shaped_like_an_application(user: dict[str, Any]) -> bool:
+    """Whether :data:`APPLICATION_SHAPED` selects the account: no verified address, and a contact address."""
+    return not user.get("emailVerified") and "@" in contact_of(user)
 
 
-def unapproved_accounts(admin: Any, realm: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """The accounts without the role, in two lists: the applications, and every other one.
+def _count(admin: Any, realm: str, query: dict[str, str]) -> int:
+    _s, _h, count = admin.request("GET", f"/{realm}/users/count", query=query)
+    return int(count or 0)
 
-    The applications, oldest first, are the accounts :func:`not_an_application` has nothing
-    against and that are in no group. The others come as ``{"id", "username", "why"}``: an
-    account that cannot sign in and is not an application is something an operator has to
-    look at (``add-user`` gives an account with an address its role back; so does the next
-    run of the initializer when the address is verified), and nothing here touches it.
+
+def application_page(
+    admin: Any, realm: str, *, first: int, size: int, search: str | None
+) -> tuple[list[dict[str, Any]], int]:
+    """One page of the accounts :data:`APPLICATION_SHAPED` selects, by login name, and how many it selects in all.
+
+    Two requests, however many accounts the realm holds: the realm counts and pages them
+    itself. *search* keeps the login names that contain it. Shaped like an application is
+    not yet one: the role, and :func:`accounts_apart`, say which of them are not.
     """
-    approved = approved_user_ids(admin, realm)
-    applications: list[dict[str, Any]] = []
-    others: list[dict[str, Any]] = []
-    for user in _every_account(admin, realm):
-        if str(user["id"]) in approved or is_service_account(user):
+    query = {**APPLICATION_SHAPED, **({"username": search} if search else {})}
+    _s, _h, page = admin.request(
+        "GET",
+        f"/{realm}/users",
+        query={**query, "first": str(first), "max": str(size), "briefRepresentation": "false"},
+    )
+    return list(page or []), _count(admin, realm, query)
+
+
+@dataclass(frozen=True)
+class Apart:
+    """The accounts without the role that are not applications (:func:`accounts_apart`).
+
+    Attributes:
+        named: ``{"id", "username", "why"}`` each, by login name.
+        unnamed: How many more there are that cannot be named without reading every account.
+        shaped: The accounts of *named* that :data:`APPLICATION_SHAPED` selects all the same.
+    """
+
+    named: list[dict[str, Any]]
+    unnamed: int
+    shaped: list[dict[str, Any]]
+
+
+def accounts_apart(admin: Any, realm: str, approved: set[str]) -> Apart:
+    """The accounts without the role (*approved* holds the ids of those with it) that are not applications.
+
+    An operator has to look at each of them (``add-user`` gives an account with an address its
+    role back; so does the next run of the initializer when the address is verified), and
+    nothing here touches one. They are read from what only an administrator's path makes, so
+    that the cost follows the number of accounts that may sign in, never the number of
+    applications:
+
+    * every account with an address, or with one marked verified: an application has neither;
+    * every member of a group: an application is in none;
+    * counted and not named: the accounts with neither an address nor a contact address.
+      Naming them would take reading every account; the realm counts them.
+    """
+    named: dict[str, tuple[dict[str, Any], str]] = {}
+    for query in WITH_ADDRESS:
+        for user in _every(admin, f"/{realm}/users", {**query, "briefRepresentation": "false"}):
+            user_id = str(user["id"])
+            why = not_an_application(user)
+            if user_id not in approved and user_id not in named and not is_service_account(user) and why:
+                named[user_id] = (user, why)
+    in_groups: dict[str, tuple[dict[str, Any], list[str]]] = {}
+    _s, _h, groups = admin.request("GET", f"/{realm}/groups", query={"max": "1000"})
+    for group in groups or []:
+        for user in _every(admin, f"/{realm}/groups/{group['id']}/members", {"briefRepresentation": "false"}):
+            entry = in_groups.setdefault(str(user["id"]), (user, []))
+            entry[1].append(str(group.get("name") or ""))
+    for user_id, (user, names) in in_groups.items():
+        if user_id in approved or user_id in named or is_service_account(user):
             continue
-        why = not_an_application(user)
-        if why is None:
-            groups = group_names_of(admin, realm, str(user["id"]))
-            if groups:
-                why = f"it is in a group ({', '.join(groups)}), where only an operator or an approval puts an account"
-        if why is None:
-            applications.append(user)
-        else:
-            others.append({"id": str(user["id"]), "username": str(user.get("username") or ""), "why": why})
-    applications.sort(key=lambda user: (int(user.get("createdTimestamp") or 0), str(user.get("username"))))
-    others.sort(key=lambda entry: entry["username"])
-    return applications, others
-
-
-def pending_accounts(admin: Any, realm: str) -> list[dict[str, Any]]:
-    """The applications nobody decided yet, oldest first (the first list of :func:`unapproved_accounts`)."""
-    return unapproved_accounts(admin, realm)[0]
+        listed = ", ".join(sorted(names))
+        why = not_an_application(user) or (
+            f"it is in a group ({listed}), where only an operator or an approval puts an account"
+        )
+        named[user_id] = (user, why)
+    # Neither an address nor a contact address: every account, less those with an address, less
+    # those with a contact address and none (both queries hold the accounts with both).
+    address, contact = {"email": "@", "exact": "false"}, {"q": f"{CONTACT_ATTRIBUTE}:@", "exact": "false"}
+    neither = (
+        _count(admin, realm, {})
+        - _count(admin, realm, address)
+        - _count(admin, realm, contact)
+        + _count(admin, realm, {**address, **contact})
+    )
+    neither -= sum(
+        1 for user, _why in named.values() if not str(user.get("email") or "").strip() and not contact_of(user)
+    )
+    listed_apart = sorted(
+        (
+            {"id": user_id, "username": str(user.get("username") or ""), "why": why}
+            for user_id, (user, why) in named.items()
+        ),
+        key=lambda entry: entry["username"],
+    )
+    return Apart(
+        named=listed_apart,
+        unnamed=max(neither, 0),
+        shaped=[user for user, _why in named.values() if shaped_like_an_application(user)],
+    )
 
 
 def gate_bound(admin: Any, realm: str) -> bool:
@@ -478,7 +551,7 @@ def approve_vouched_accounts(admin: Any, realm: str) -> list[str]:
     """
     approved = approved_user_ids(admin, realm)
     granted: list[str] = []
-    for user in _every_account(admin, realm):
+    for user in _every(admin, f"/{realm}/users", {"emailVerified": "true", "briefRepresentation": "false"}):
         if str(user["id"]) in approved or is_service_account(user):
             continue
         if not user.get("emailVerified") or not str(user.get("email") or "").strip():
@@ -794,15 +867,14 @@ def set_realm_attributes(admin: Any, realm: str, changes: dict[str, str]) -> Non
         admin.request("PUT", f"/{realm}", {"attributes": merged})
 
 
-def apply_registration_switch(admin: Any, realm: str, *, limit: int, pending: int | None = None) -> dict[str, Any]:
+def apply_registration_switch(admin: Any, realm: str) -> dict[str, Any]:
     """Open or close the registration form according to the rule, and say which and why.
 
     Open only when the gate is intact (:func:`gate_problem`), the deployment has a console
-    to decide applications in, no operator closed it, and fewer applications are waiting
-    than *limit*. ``problem`` says what is wrong with the gate when that is the reason.
+    to decide applications in, and no operator closed it. How many applications wait is not
+    part of the rule. ``problem`` says what is wrong with the gate when that is the reason.
     """
     representation, attributes = _realm_attributes(admin, realm)
-    waiting = len(pending_accounts(admin, realm)) if pending is None else pending
     problem = gate_problem(admin, realm)
     if problem:
         reason = "gate changed"
@@ -810,14 +882,12 @@ def apply_registration_switch(admin: Any, realm: str, *, limit: int, pending: in
         reason = "no console"
     elif attributes.get(ATTRIBUTE_CLOSED) == "true":
         reason = "closed by an operator"
-    elif waiting >= limit:
-        reason = "limit reached"
     else:
         reason = ""
     is_open = not reason
     if bool(representation.get("registrationAllowed")) != is_open:
         admin.request("PUT", f"/{realm}", {"registrationAllowed": is_open})
-    answer = {"open": is_open, "reason": reason or None, "pending": waiting, "limit": limit}
+    answer = {"open": is_open, "reason": reason or None}
     return {**answer, "problem": problem} if problem else answer
 
 
@@ -834,16 +904,12 @@ def has_signed_in(admin: Any, realm: str, user_id: str) -> bool:
     return bool(events)
 
 
-def registration_sources(admin: Any, realm: str) -> dict[str, str]:
-    """Where each account was registered from: user id → the address the entry saw.
+def registration_source(admin: Any, realm: str, user_id: str) -> str | None:
+    """The address the entry saw when the account was registered; ``None`` when the realm no longer knows.
 
-    Read from the realm's own REGISTER events (kept for a month). An account without such
-    an event - older than that, or not created by the form - has no entry.
+    Read from the realm's own REGISTER event of the account (kept for a month). An account
+    without one - older than that, or not created by the form - has no source.
     """
-    _s, _h, events = admin.request("GET", f"/{realm}/events", query={"type": "REGISTER", "max": str(_EVENT_SCAN)})
-    sources: dict[str, str] = {}
-    for event in events or []:
-        user_id, address = str(event.get("userId") or ""), str(event.get("ipAddress") or "")
-        if user_id and address and user_id not in sources:
-            sources[user_id] = address
-    return sources
+    _s, _h, events = admin.request("GET", f"/{realm}/events", query={"type": "REGISTER", "user": user_id, "max": "1"})
+    address = str((events or [{}])[0].get("ipAddress") or "")
+    return address or None

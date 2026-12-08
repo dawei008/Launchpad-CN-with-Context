@@ -52,6 +52,19 @@ def test_the_steps_are_numbered_without_a_gap_in_both_plans(fresh: Any, release:
             assert int(number) in numbers, number
 
 
+def test_the_first_step_asks_for_the_agents_only(fresh: Any, release: Any, write_input: Any) -> None:  # noqa: F811
+    # 工具目录的登记存在控制台主机的数据卷上，随主机状态栈那一步删掉：方案不让人去停用它
+    for out in (_plan(release, fresh), _plan(release, fresh, "--input", write_input(**GIVEN))):
+        first = _steps(out)[1]
+        assert first.startswith("人：在控制台里删掉所有 Agent。") and "工具目录" not in out
+
+
+def test_the_model_key_parameter_is_deleted_only_when_no_other_environment_reads_it(fresh: Any, release: Any) -> None:  # noqa: F811
+    out = _plan(release, fresh)
+    kept = out[out.index("不要动的：") :]
+    assert "删之前看账户里别的环境的部署输入 LPCOA_MODEL_KEY_PARAMETER 有没有指着它" in kept
+
+
 def test_the_vpc_stack_goes_after_everything_that_lives_in_its_vpc(fresh: Any, release: Any) -> None:  # noqa: F811
     out = _plan(release, fresh)
     data, host, destroy, vpc, addresses = (

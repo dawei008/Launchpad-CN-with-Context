@@ -1235,7 +1235,13 @@ class NLtoSQLStrategy:
         raise AccessDeniedError(unregistered)
 
     async def _named_in_registered_schemas(
-        self, sql: str, namespace: str, runs_on: str, placed: NLtoSQLResult | None, handed_with: str
+        self,
+        sql: str,
+        namespace: str,
+        runs_on: str,
+        placed: NLtoSQLResult | None,
+        handed_with: str,
+        profile: dict | None,
     ) -> str:
         """``sql`` with each table name written without a schema given the schema it is registered in.
 
@@ -1257,17 +1263,19 @@ class NLtoSQLStrategy:
         """
         executor = self._query_executor
         if runs_on or placed is None or not table_sources_need_preparation(placed.table_sources):
-            return await named_in_registered_schema(executor, namespace, sql, data_source_id=runs_on)
+            return await named_in_registered_schema(executor, namespace, sql, profile=profile, data_source_id=runs_on)
         routing = sql_table_routing(sql, placed.table_sources, placed.table_candidates)
         bare_names: dict[str, set[str]] = {}
         for name, entry in routing.items():
             if entry.get("datasourceId") and not entry.get("sourceSchema"):
                 bare_names.setdefault(entry["datasourceId"], set()).add(name)
         if len(distinct_datasources(routing)) < 2:
-            return await named_in_registered_schema(executor, namespace, sql, data_source_id=handed_with)
+            return await named_in_registered_schema(
+                executor, namespace, sql, profile=profile, data_source_id=handed_with
+            )
         for source_id in sorted(bare_names):
             sql = await named_in_registered_schema(
-                executor, namespace, sql, data_source_id=source_id, names=bare_names[source_id]
+                executor, namespace, sql, profile=profile, data_source_id=source_id, names=bare_names[source_id]
             )
         return sql
 
@@ -1350,7 +1358,7 @@ class NLtoSQLStrategy:
             # in, where the engine would not find it or would pick among several schemas.
             # Before the firewall: the text it authorizes (``authorized_sql``) is the text
             # that runs, and the catalogs added later (`_prepare_sql`) keep its schemas.
-            sql = await self._named_in_registered_schemas(sql, namespace, runs_on, placed, handed_with)
+            sql = await self._named_in_registered_schemas(sql, namespace, runs_on, placed, handed_with, profile)
             # And which of the relations it names the data domain registered: such a
             # caller reads no other.
             relations = await registered_relations_for(

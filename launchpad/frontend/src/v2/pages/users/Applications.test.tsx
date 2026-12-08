@@ -4,7 +4,14 @@ import i18next from "i18next";
 import { initReactI18next } from "react-i18next";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { type AccountApplication, type AccountApplicationList, type AccountApprovalBody, ApiError } from "../../../lib/api";
+import {
+  type AccountApplication,
+  type AccountApplicationList,
+  type AccountApprovalBody,
+  ApiError,
+  type ApplicationRejections,
+  type NamedApplication,
+} from "../../../lib/api";
 import en from "../../../locales/en/common.json";
 import zh from "../../../locales/zh-CN/common.json";
 import { ToastContext } from "../../hooks";
@@ -18,9 +25,13 @@ import { printedCodes } from "./printedCodes.testing";
  * something is ticked) and the provider's groups to join, and rejecting asks first.
  */
 
-let answer: AccountApplicationList | ApiError;
+type ListParams = { offset?: number; limit?: number; q?: string };
+let answer: AccountApplicationList | ApiError | ((params: ListParams) => AccountApplicationList);
+const asked: ListParams[] = [];
 const approved: Array<{ id: string; body: AccountApprovalBody }> = [];
 const rejected: string[] = [];
+const rejectedTogether: NamedApplication[][] = [];
+let rejections: ApplicationRejections | null = null;
 // what an approval answers: the console account, and how many grants an earlier
 // account of the login name had left in the data service (taken back first)
 let approval: { id?: string; data_grants_revoked?: number } | ApiError = {};
@@ -32,9 +43,15 @@ vi.mock("../../../lib/api", async (importOriginal) => {
     ...actual,
     api: {
       ...actual.api,
-      listAccountApplications: () => {
+      listAccountApplications: (params: ListParams = {}) => {
         lists += 1;
-        return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+        asked.push(params);
+        if (answer instanceof Error) return Promise.reject(answer);
+        return Promise.resolve(typeof answer === "function" ? answer(params) : answer);
+      },
+      rejectAccountApplications: (named: NamedApplication[]) => {
+        rejectedTogether.push(named);
+        return Promise.resolve(rejections ?? { rejected: named, not_found: [], refused: [] });
       },
       approveAccountApplication: (id: string, body: AccountApprovalBody) => {
         approved.push({ id, body });
@@ -70,8 +87,18 @@ const reserved: AccountApplication = {
   approvable: false, problem: "this login name is reserved",
 };
 const listOf = (...items: AccountApplication[]): AccountApplicationList => ({
-  items, total: items.length, groups: ["launchpad-users"], registration: { open: true, reason: null, limit: 100 },
+  items, total: items.length, offset: 0, limit: 50, groups: ["launchpad-users"], registration: { open: true, reason: null },
 });
+/** `count` applications in all, answered a page at a time as the provider pages them */
+const waiting = (count: number) => {
+  const all = Array.from({ length: count }, (_, i) => ({
+    ...zhang, id: `id-${i}`, username: `applicant${String(i).padStart(4, "0")}`,
+  }));
+  return ({ offset = 0, limit = 50, q }: ListParams): AccountApplicationList => {
+    const kept = all.filter((a) => !q || a.username.includes(q));
+    return { ...listOf(...kept.slice(offset, offset + limit)), total: kept.length, offset, limit };
+  };
+};
 
 const toasts: Array<[string, string]> = [];
 const decided = vi.fn();
@@ -95,6 +122,9 @@ beforeEach(() => {
   approval = {};
   approved.length = 0;
   rejected.length = 0;
+  rejectedTogether.length = 0;
+  rejections = null;
+  asked.length = 0;
   toasts.length = 0;
   lists = 0;
   decided.mockClear();
@@ -168,10 +198,47 @@ describe("the list", () => {
     expect(screen.queryByTestId("v2-applications-unclassified")).toBeNull();
   });
 
-  it("says when the provider's page closed itself at the limit", async () => {
-    answer = { ...listOf(zhang), registration: { open: false, reason: "limit reached", limit: 100 } };
+  // "limit reached" is what an identity function older than the console still answers
+  it.each(["closed by an operator", "limit reached"])(
+    "says that the provider's page is closed (%s), and names no number of applications",
+    async (reason) => {
+      answer = { ...listOf(zhang), registration: { open: false, reason } };
+      mount();
+      const notice = (await screen.findByTestId("v2-applications-closed")).textContent ?? "";
+      expect(notice).toBe(en.usersPage.applications.closed);
+      expect(notice).not.toMatch(/\d/);
+    },
+  );
+
+  it("many applications are one page at a time with how many wait in all, not a closed page", async () => {
+    answer = waiting(120);
     mount();
-    expect((await screen.findByTestId("v2-applications-closed")).textContent).toContain("100");
+    const table = await screen.findByTestId("v2-applications-table");
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(50);
+    expect(screen.getByTestId("v2-applications").textContent).toContain("Account applications (120)");
+    expect(screen.queryByTestId("v2-applications-closed")).toBeNull();
+    expect(asked).toEqual([{ offset: 0, limit: 50, q: undefined }]);
+
+    fireEvent.click(screen.getByTestId("v2-applications-pager-next"));
+    await waitFor(() => expect(screen.getByTestId("v2-applications-table").textContent).toContain("applicant0050"));
+    expect(asked.at(-1)).toEqual({ offset: 50, limit: 50, q: undefined });
+    expect(screen.getByTestId("v2-applications-pager").textContent).toContain("2 / 3");
+  });
+
+  it("a search asks the provider for the login names with that part, from the first page", async () => {
+    answer = waiting(120);
+    mount();
+    await screen.findByTestId("v2-applications-table");
+    fireEvent.click(screen.getByTestId("v2-applications-pager-next"));
+    await waitFor(() => expect(asked.at(-1)?.offset).toBe(50));
+
+    fireEvent.change(screen.getByTestId("v2-applications-search"), { target: { value: " Applicant011" } });
+
+    await waitFor(() => expect(asked.at(-1)).toEqual({ offset: 0, limit: 50, q: "applicant011" }));
+    await waitFor(() => expect(screen.getByTestId("v2-applications-table").querySelectorAll("tbody tr")).toHaveLength(10));
+    // the count in the title stays how many wait in all
+    expect(screen.getByTestId("v2-applications").textContent).toContain("Account applications (120)");
+    expect(screen.queryByTestId("v2-applications-pager")).toBeNull();
   });
 
   it("a login name that can only be rejected has no usable approve", async () => {
@@ -300,6 +367,56 @@ describe("approving", () => {
     fireEvent.click(within(dialog).getByTestId("v2-applications-approve-cancel"));
     expect(approved).toEqual([]);
     expect(decided).not.toHaveBeenCalled();
+  });
+});
+
+describe("rejecting several", () => {
+  const confirmReject = () => {
+    const buttons = [...document.querySelectorAll("button")].filter((b) => b.textContent === en.v2.users.action.reject);
+    fireEvent.click(buttons.at(-1) as HTMLButtonElement);
+  };
+
+  it("selecting the page and confirming rejects every application on it in one call", async () => {
+    answer = waiting(120);
+    mount();
+    await screen.findByTestId("v2-applications-table");
+    expect(screen.queryByTestId("v2-applications-reject-selected")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("v2-applications-select-page"));
+    fireEvent.click(screen.getByTestId("v2-applications-reject-selected"));
+    expect(rejectedTogether).toEqual([]);
+    expect(document.body.textContent).toContain("Reject the 50 selected applications?");
+    confirmReject();
+
+    await waitFor(() => expect(rejectedTogether).toHaveLength(1));
+    expect(rejectedTogether[0]).toHaveLength(50);
+    expect(rejectedTogether[0][0]).toEqual({ id: "id-0", username: "applicant0000" });
+    await waitFor(() => expect(decided).toHaveBeenCalledTimes(1));
+    expect(toasts).toContainEqual(["success", "50 application(s) rejected."]);
+    // the list is read again, and nothing stays selected
+    await waitFor(() => expect(lists).toBe(2));
+    expect(screen.queryByTestId("v2-applications-reject-selected")).toBeNull();
+  });
+
+  it("rejects only the ones ticked, and says which the provider kept and why", async () => {
+    const li = { ...zhang, id: "5f0c0f6e-0003", username: "lisi" };
+    answer = listOf(zhang, li, reserved);
+    rejections = {
+      rejected: [{ id: zhang.id, username: "zhangsan" }],
+      not_found: [],
+      refused: [{ id: li.id, username: "lisi", why: "it has signed in before" }],
+    };
+    mount();
+    fireEvent.click(await screen.findByTestId(`v2-applications-select-${zhang.id}`));
+    fireEvent.click(screen.getByTestId(`v2-applications-select-${li.id}`));
+    fireEvent.click(screen.getByTestId("v2-applications-reject-selected"));
+    confirmReject();
+
+    await waitFor(() => expect(rejectedTogether).toEqual([[
+      { id: zhang.id, username: "zhangsan" }, { id: li.id, username: "lisi" },
+    ]]));
+    await waitFor(() => expect(toasts).toContainEqual(["error", "1 application(s) not rejected (lisi): it has signed in before"]));
+    expect(toasts).toContainEqual(["success", "1 application(s) rejected."]);
   });
 });
 

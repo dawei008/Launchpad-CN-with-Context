@@ -59,20 +59,22 @@ def test_every_kind_of_manifest_is_found():
             "launchpad/backend/pyproject.toml", "launchpad/infra/pyproject.toml", "launchpad/frontend/package.json"} <= relative
 
 
-def test_the_badge_on_the_front_page_is_a_copy():
-    """首页写着版本号的只有页首的徽章，它等于 VERSION；正文里不抄。
+def test_the_badge_on_the_front_page_reads_the_latest_public_release():
+    """首页的版本徽章读公开仓库最新的发布，不写死版本号：公开之前显示上一版，公开之后自己变成新版，私有和公开两个首页都对。
 
-    “版本和验证范围”一节写着部署做法适用于哪一版起的标签。它不随版本号走，
-    里面的号会和徽章相同，所以数之前先去掉这一节。
+    所以 README 不是 VERSION 的副本，sync 不写它。正文里也不抄版本号；“版本和验证范围”一节写着部署做法适用于
+    哪一版起的标签、这一版做过什么，数之前先去掉这一节。
     """
     readme = REPO / "README.md"
-    assert readme in V.product_manifests()
-    version = V.read_version()
-    assert V.declared_version(readme) == version
+    assert readme not in V.product_manifests()
     text = readme.read_text(encoding="utf-8")
+    badge = "https://img.shields.io/github/v/release/dawei008/Launchpad-CN-with-Context?"
+    assert f"[![版本]({badge}" in text.split("\n## ", 1)[0], "页首的徽章读公开仓库最新的发布"
+    assert "(https://github.com/dawei008/Launchpad-CN-with-Context/releases)" in text.split("\n## ", 1)[0]
+    assert "img.shields.io/badge/版本-" not in text, "不再有写死版本号的徽章"
     record = re.search(r"^## 版本和验证范围\n.*?(?=^## )", text, flags=re.MULTILINE | re.DOTALL)
     assert record, "首页要有“版本和验证范围”一节"
-    assert text.replace(record.group(0), "").count(version) == 1, "版本号在首页只出现一次：徽章里"
+    assert V.read_version() not in text.replace(record.group(0), ""), "版本号不写在首页别处"
 
 
 def test_generated_and_vendored_trees_are_never_copies():
@@ -205,31 +207,14 @@ def test_a_manifest_that_drifted_is_reported_and_sync_fixes_it(repo):
     assert V.problems(repo) == []
 
 
-def test_the_front_page_badge_that_drifted_is_reported_and_sync_changes_only_the_number(repo):
+def test_the_front_page_is_not_a_copy(repo):
+    """一次性仓库的首页里写着一个旧版本号的徽章：不报，sync 也不碰它。"""
     readme = repo / "README.md"
     before = readme.read_text(encoding="utf-8")
     readme.write_text(before.replace("版本-1.4.2-", "版本-1.4.1-"), encoding="utf-8")
-    found = V.problems(repo)
-    assert len(found) == 1 and "README.md 写的是 1.4.1" in found[0]
-    assert V.sync(repo) == ["README.md"]
-    assert readme.read_text(encoding="utf-8") == before, "别的徽章和正文里别的版本号不动"
-    assert V.problems(repo) == []
-
-
-def test_a_front_page_without_the_badge_is_reported(repo):
-    readme = repo / "README.md"
-    readme.write_text(readme.read_text(encoding="utf-8").replace("badge/版本-", "badge/release-"), encoding="utf-8")
-    found = V.problems(repo)
-    assert len(found) == 1 and "README.md 里没有找到版本徽章" in found[0]
-    (repo / "README.md").unlink()
-    assert any("README.md 里没有找到版本徽章" in line for line in V.problems(repo))
-
-
-def test_only_the_front_page_is_read_for_a_badge(repo):
-    _write(repo, "coa/README.md", "![版本](https://img.shields.io/badge/版本-0.3.11-2563eb)\n")
-    _track(repo)
     assert V.problems(repo) == []
     assert V.sync(repo) == []
+    assert "版本-1.4.1-" in readme.read_text(encoding="utf-8")
 
 
 def test_a_lock_entry_that_drifted_is_reported_and_sync_fixes_it(repo):

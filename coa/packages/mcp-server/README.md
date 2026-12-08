@@ -27,6 +27,14 @@ Needs DynamoDB (role resolution), Lambda invoke (discovery), and HTTPS egress (t
 | `rag_retrieval` | Execution | Retrieve semantically similar document chunks |
 | `graph_traversal` | Execution | Traverse the semantic graph for entity relationships |
 
+Every tool is published with the MCP tool annotations `readOnlyHint: true` and `openWorldHint: false`
+(`coa_mcp.tools.READ_ONLY`; a service runtime's `list_data_domains` too): each one reads, and its domain is the
+namespace's own data. Clients use `readOnlyHint` to decide whether a call needs a person's confirmation; a tool
+without it is treated as one that writes. What the service records about a call (the audit line, the query trace
+history, a service runtime's call counters) is not a change the tool makes. `destructiveHint` and
+`idempotentHint` mean something only for a tool that is not read-only, so they are not set. A tool added here
+that writes anything must not carry `READ_ONLY`.
+
 ## Running Locally
 
 ```bash

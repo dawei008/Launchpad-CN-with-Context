@@ -10,26 +10,15 @@
 export const CA_FILE_PLACEHOLDER = "/absolute/path/to/coa-entry-ca.pem";
 
 /**
- * Stock deployments: the region and the SSM prefix; the proxy discovers the rest
- * from SSM with the user's AWS credentials.
- *
- * Deployments reached through a self-built entry (`mcpEndpoint` set): the three
- * addresses and the CA certificate file. Users there need no AWS credentials, and
- * the entry's certificate is not publicly trusted.
+ * The three addresses of the entry and, when the entry's certificate comes from
+ * the deployment's own CA, the CA certificate file. Users need no AWS credentials.
  */
-export function buildProxyEnv(
-  ctx: {
-    region: string;
-    clientId: string;
-    authority: string;
-    mcpEndpoint?: string;
-    entryCaCertificateUrl?: string;
-  },
-  ssmResourcePrefix: string,
-): Record<string, string> {
-  if (!ctx.mcpEndpoint) {
-    return { AWS_REGION: ctx.region, RESOURCE_PREFIX: ssmResourcePrefix };
-  }
+export function buildProxyEnv(ctx: {
+  clientId: string;
+  authority: string;
+  mcpEndpoint: string;
+  entryCaCertificateUrl?: string;
+}): Record<string, string> {
   return {
     SCL_CLIENT_ID: ctx.clientId,
     SCL_ISSUER: ctx.authority,

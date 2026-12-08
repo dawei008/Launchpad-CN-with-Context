@@ -338,15 +338,27 @@ def bound_cte(table: exp.Table, *, on_any_engine: bool = False) -> exp.CTE | Non
 
 
 def read_two_ways(table: exp.Table) -> str | None:
-    """Why the engines read ``table`` two ways, a CTE for some and a stored table for others; None when they agree.
+    """Why the engines read ``table`` two ways; None when they agree.
 
-    Worded for whoever wrote the statement: which kind of reference it is and
-    how to write it so that every engine reads the CTE.
+    A CTE for some and a stored table for others, or one CTE for some and
+    another CTE for others (``WITH t AS (...) SELECT ... FROM (WITH T AS (...)
+    SELECT ... FROM t)``: the outer one where names are compared by case, the
+    inner one where they are not). Worded for whoever wrote the statement: which
+    kind of reference it is and how to write it so that every engine reads the
+    same relation.
     """
-    if bound_cte(table) is not None or bound_cte(table, on_any_engine=True) is None:
-        return None
+    strict = bound_cte(table)
     name = table.name
-    if _bound(table, any_spelling=True, later_siblings=False, past_a_branch=False) is not None:
+    if strict is not None:
+        if all(cte is strict for cte in _every_reading(table)):
+            return None
+        return (
+            f"'{name}' is the name of more than one common table expression of the statement, and the engines "
+            "differ on which of them it reads here: give each of them a name of its own"
+        )
+    if bound_cte(table, on_any_engine=True) is None:
+        return None
+    if may_read_a_cte(table, declared_later=False, outside_a_branch=False):
         return (
             f"'{name}' differs from a name of the WITH clause only in capital letters or quotes: "
             "spell it exactly as the WITH clause does"
@@ -367,6 +379,37 @@ def read_two_ways(table: exp.Table) -> str | None:
         "outside a branch of a set operation that has a WITH clause of its own: spell it exactly as the WITH "
         "clause does, and declare it before, and in the same branch as, the query that reads it"
     )
+
+
+def may_read_a_cte(table: exp.Table, *, declared_later: bool, outside_a_branch: bool) -> bool:
+    """Whether an engine may bind ``table`` to a CTE where the strict rule reads a stored table.
+
+    The engine is described by where it looks for a CTE (``EngineAdapter``
+    states both for its engine): ``declared_later``, among the CTEs declared
+    after the query that reads the name under ``WITH RECURSIVE``;
+    ``outside_a_branch``, outside a branch of a set operation that has a
+    ``WITH`` of its own. Names are compared without case and quotes whatever
+    the engine: Trino, and PostgreSQL and Redshift for names without quotes,
+    read the two spellings as one name; SQL Server by the collation of the
+    database (without case unless the database was created otherwise) and MySQL
+    by ``lower_case_table_names`` (by case on Linux unless the server was
+    initialized otherwise), and neither setting is known to the service.
+    """
+    return (
+        bound_cte(table) is None
+        and _bound(table, any_spelling=True, later_siblings=declared_later, past_a_branch=outside_a_branch) is not None
+    )
+
+
+def _every_reading(table: exp.Table) -> list[exp.CTE | None]:
+    """The CTE ``table`` names under each combination of the differences between the engines."""
+    switches = (False, True)
+    return [
+        _bound(table, any_spelling=spelling, later_siblings=later, past_a_branch=branch)
+        for spelling in switches
+        for later in switches
+        for branch in switches
+    ]
 
 
 def _bound(table: exp.Table, *, any_spelling: bool, later_siblings: bool, past_a_branch: bool) -> exp.CTE | None:

@@ -47,7 +47,7 @@ vi.mock("../../../lib/api", async (importOriginal) => {
         registered_last_7d: 0, active_last_7d: 0, registrations: [], top_domains: [],
       }),
       listAccountApplications: () =>
-        Promise.resolve({ items: [], total: 0, groups: [], registration: { open: true, reason: null, limit: 100 } }),
+        Promise.resolve({ items: [], total: 0, groups: [], registration: { open: true, reason: null } }),
       listWorkspaceGrants: () =>
         Promise.resolve({
           workspace_id: "default", users: [granted(admin), granted(zhang)], total: 2, granted_total: 2,

@@ -5,8 +5,8 @@
 /**
  * MCP page (route /mcp): how to connect an MCP client to this deployment's MCP
  * server through packages/mcp-proxy, which signs in with a browser PKCE login and
- * discovers the runtime ARN, client id and issuer from SSM. When mcpRuntimeArn is
- * absent the page shows the same "not configured" guidance as the Playground.
+ * connects to the MCP address of the entry. When runtime-config.json names no
+ * mcpEndpoint the page shows "not configured" guidance.
  */
 import React, { useContext, useState } from "react";
 import Box from "@cloudscape-design/components/box";
@@ -21,7 +21,6 @@ import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import Table from "@cloudscape-design/components/table";
 import Tabs from "@cloudscape-design/components/tabs";
 import { RuntimeConfigContext, useCurrentNamespace } from "@components";
-import { buildMcpEndpoint } from "@utils/build-mcp-endpoint";
 import type { AppMessage } from "../i18n/appMessages";
 import { useAppI18n } from "../i18n/LocaleProvider";
 import { buildProxyEnv } from "./mcp-proxy-env";
@@ -66,12 +65,6 @@ const MCP_TOOLS: readonly { name: string; description: AppMessage }[] = [
   },
 ];
 
-/** The SSM prefix this deployment publishes MCP config under. The proxy reads
- * `${prefix}/mcp-client-id`, `${prefix}/issuer`, and `${prefix}/mcp/runtime-arn`
- * (see packages/mcp-proxy/src/config.ts); default aligns with the proxy's own
- * default so a reader who leaves it unset still resolves. */
-const SSM_RESOURCE_PREFIX = "coa";
-
 /** A labelled, copy-enabled code block. Mirrors ChatBubble's CodeBlock styling
  * (Box variant="code" + .coa-code-block) plus a copy button, so code surfaces
  * look the same across the console. */
@@ -109,8 +102,7 @@ function CopyableCode({
 
 /**
  * The proxy command every client runs. The proxy is not published, so it runs
- * from a checkout. AWS_PROFILE is deliberately unset: the proxy uses the default
- * credential chain, and a placeholder profile breaks default credentials.
+ * from a copy the user built.
  */
 const PROXY_COMMAND = "node";
 const PROXY_ARGS = ["/absolute/path/to/mcp-proxy/dist/index.js"];
@@ -204,7 +196,7 @@ export const McpPage: React.FC = () => {
   const { t, rich } = useAppI18n();
   const runtimeContext = useContext(RuntimeConfigContext);
   const { namespaceId, current } = useCurrentNamespace();
-  const endpoint = buildMcpEndpoint(runtimeContext);
+  const endpoint = runtimeContext?.mcpEndpoint;
 
   if (!endpoint) {
     return (
@@ -212,7 +204,7 @@ export const McpPage: React.FC = () => {
         <Container>
           <StatusIndicator type="warning">
             {t(
-              "MCP endpoint not configured. Deploy the MCP stack and ensure mcpRuntimeArn is present in runtime-config.json.",
+              "MCP endpoint not configured. Deploy the MCP stack and ensure mcpEndpoint is present in runtime-config.json.",
             )}
           </StatusIndicator>
         </Container>
@@ -220,12 +212,8 @@ export const McpPage: React.FC = () => {
     );
   }
 
-  // A deployment reached through a self-built entry names its MCP URL in
-  // runtime-config.json; the proxy is then configured with addresses and a CA
-  // file instead of AWS credentials and SSM discovery.
-  const viaEntry = Boolean(runtimeContext!.mcpEndpoint);
   const caCertificateUrl = runtimeContext!.entryCaCertificateUrl;
-  const proxyEnv = buildProxyEnv(runtimeContext!, SSM_RESOURCE_PREFIX);
+  const proxyEnv = buildProxyEnv({ ...runtimeContext!, mcpEndpoint: endpoint });
   const jsonConfig = buildJsonConfig(proxyEnv);
   const claudeCodeCmd = buildClaudeCodeCommand(proxyEnv);
 
@@ -244,11 +232,9 @@ export const McpPage: React.FC = () => {
         "List the metrics you can see. (Open a namespace first so the agent has an id to scope to.)",
       );
 
-  const addClientDescription: AppMessage = !viaEntry
-    ? "Pick your client, point command at your built proxy path, and paste. Region and SSM prefix are pre-filled for this deployment; everything else is auto-discovered."
-    : caCertificateUrl
-      ? "Pick your client, point command at your built proxy path, and paste. The addresses are pre-filled for this deployment; set SCL_CA_FILE to where you saved the CA certificate."
-      : "Pick your client, point command at your built proxy path, and paste. The addresses are pre-filled for this deployment.";
+  const addClientDescription: AppMessage = caCertificateUrl
+    ? "Pick your client, point command at your built proxy path, and paste. The addresses are pre-filled for this deployment; set SCL_CA_FILE to where you saved the CA certificate."
+    : "Pick your client, point command at your built proxy path, and paste. The addresses are pre-filled for this deployment.";
 
   const code = (text: string) => <Box variant="code">{text}</Box>;
   const source = <strong>{t("source")}</strong>;
@@ -270,6 +256,11 @@ export const McpPage: React.FC = () => {
         <Box variant="p">
           {t(
             "Each request is signed in with your own browser login at the identity source (OpenID Connect with PKCE). The bundled proxy opens a browser the first time, then keeps you signed in for 30 days — no passwords stored, and your access and the audit log reflect you, not a shared account.",
+          )}
+        </Box>
+        <Box variant="p">
+          {t(
+            "MCP clients that run in a cloud service, such as Amazon Quick's cloud connectors, cannot connect to this environment for now: the entry's certificate is issued by this environment's own CA, and the entry accepts only the ID token of the proxy's sign-in. Clients that run on your own computer connect through the proxy below.",
           )}
         </Box>
 
@@ -299,49 +290,41 @@ export const McpPage: React.FC = () => {
                 },
               )}
             </li>
-            {viaEntry ? (
-              <li>
-                {t(
-                  "No AWS credentials are needed: the proxy signs in through this site.",
-                )}
-                {caCertificateUrl && (
-                  <SpaceBetween size="xs">
-                    <Box variant="p">
-                      {rich(
-                        "This site uses a certificate from its own certificate authority. Save the CA certificate and point {variable} at it in the config below:",
-                        { variable: code("SCL_CA_FILE") },
-                      )}
-                    </Box>
-                    <Box variant="p">
-                      <Button
-                        iconName="download"
-                        href={caCertificateUrl}
-                        download="coa-entry-ca.pem"
-                        target="_blank"
-                      >
-                        {t("Download CA certificate (.pem)")}
-                      </Button>
-                    </Box>
-                    <Box variant="p" color="text-body-secondary">
-                      {rich(
-                        "Before using it, compare its fingerprint with the one your administrator gives you: {command}. The proxy never disables certificate verification.",
-                        {
-                          command: code(
-                            "openssl x509 -in coa-entry-ca.pem -noout -fingerprint -sha256",
-                          ),
-                        },
-                      )}
-                    </Box>
-                  </SpaceBetween>
-                )}
-              </li>
-            ) : (
-              <li>
-                {t(
-                  "AWS credentials for this account on your default profile (any read-only role that can read SSM). The proxy uses your default credential chain — no profile name to configure.",
-                )}
-              </li>
-            )}
+            <li>
+              {t(
+                "No AWS credentials are needed: the proxy signs in through this site.",
+              )}
+              {caCertificateUrl && (
+                <SpaceBetween size="xs">
+                  <Box variant="p">
+                    {rich(
+                      "This site uses a certificate from its own certificate authority. Save the CA certificate and point {variable} at it in the config below:",
+                      { variable: code("SCL_CA_FILE") },
+                    )}
+                  </Box>
+                  <Box variant="p">
+                    <Button
+                      iconName="download"
+                      href={caCertificateUrl}
+                      download="coa-entry-ca.pem"
+                      target="_blank"
+                    >
+                      {t("Download CA certificate (.pem)")}
+                    </Button>
+                  </Box>
+                  <Box variant="p" color="text-body-secondary">
+                    {rich(
+                      "Before using it, compare its fingerprint with the one your administrator gives you: {command}. The proxy never disables certificate verification.",
+                      {
+                        command: code(
+                          "openssl x509 -in coa-entry-ca.pem -noout -fingerprint -sha256",
+                        ),
+                      },
+                    )}
+                  </Box>
+                </SpaceBetween>
+              )}
+            </li>
             <li>
               {rich(
                 "A built copy of the proxy. You do not need repo access — download the proxy {source} and build it locally:",
@@ -537,29 +520,13 @@ export const McpPage: React.FC = () => {
           headerDescription={t("The three failures people actually hit.")}
         >
           <SpaceBetween size="s">
-            {viaEntry ? (
-              caCertificateUrl && (
-                <Box variant="p">
-                  {rich(
-                    "{title} The proxy only trusts this site through the CA certificate in {variable}. Check that the path is absolute and that the file is the CA certificate of this deployment (a re-issued CA needs a new download).",
-                    {
-                      title: <strong>{t("Certificate errors.")}</strong>,
-                      variable: code("SCL_CA_FILE"),
-                    },
-                  )}
-                </Box>
-              )
-            ) : (
+            {caCertificateUrl && (
               <Box variant="p">
                 {rich(
-                  "{title} The proxy uses your default AWS credential chain. Don't set an AWS_PROFILE you don't have; run {command} to confirm your default credentials resolve for this account.",
+                  "{title} The proxy only trusts this site through the CA certificate in {variable}. Check that the path is absolute and that the file is the CA certificate of this deployment (a re-issued CA needs a new download).",
                   {
-                    title: (
-                      <strong>
-                        {t('"profile not found" / credential errors.')}
-                      </strong>
-                    ),
-                    command: code("aws sts get-caller-identity"),
+                    title: <strong>{t("Certificate errors.")}</strong>,
+                    variable: code("SCL_CA_FILE"),
                   },
                 )}
               </Box>
@@ -591,31 +558,16 @@ export const McpPage: React.FC = () => {
         <ExpandableSection
           variant="container"
           headerText={t("Connection details")}
-          headerDescription={
-            viaEntry
-              ? t(
-                  "Reference values. Expand only if you are hand-assembling a request.",
-                )
-              : t(
-                  "Reference values — the proxy discovers these from SSM automatically. Expand only if you are hand-assembling a request or overriding discovery.",
-                )
-          }
+          headerDescription={t(
+            "Reference values. Expand only if you are hand-assembling a request.",
+          )}
         >
           <SpaceBetween size="s">
-            {viaEntry ? (
-              <Box variant="p">
-                {t(
-                  "The MCP server is an AgentCore Runtime behind this site's entry, invoked over streamable-http (POST). The proxy sends each request with your ID token (Authorization: Bearer <IdToken>) obtained via the browser PKCE login; the entry verifies it and calls the runtime on your behalf.",
-                )}
-              </Box>
-            ) : (
-              <Box variant="p">
-                {rich(
-                  "The MCP server is exposed as an AgentCore Runtime, invoked over streamable-http. The proxy signs each request with the bearer token of your own sign-in (Authorization: Bearer <IdToken>) obtained via the browser PKCE login. It auto-discovers the runtime ARN, MCP client id, and issuer from SSM under {path}.",
-                  { path: code(`/${SSM_RESOURCE_PREFIX}`) },
-                )}
-              </Box>
-            )}
+            <Box variant="p">
+              {t(
+                "The MCP server is an AgentCore Runtime behind this site's entry, invoked over streamable-http (POST). The proxy sends each request with your ID token (Authorization: Bearer <IdToken>) obtained via the browser PKCE login; the entry verifies it and calls the runtime on your behalf.",
+              )}
+            </Box>
             <Box variant="awsui-key-label">{t("Endpoint")}</Box>
             <CopyableCode
               code={endpoint}

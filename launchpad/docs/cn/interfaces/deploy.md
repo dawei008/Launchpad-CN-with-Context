@@ -1319,6 +1319,11 @@ nothing was executed. No flag relaxes it. The rule for every other update is unc
 applied with `--current-template`, the same rows are a replacement of the instance and
 are never executed.
 
+On a stack that holds its own Elastic IP, the executed step also updates `ElasticIp` in
+place, and neither reading lists it: the resource loses its `DependsOn` on the gateway
+attachment, which has left the stack. The stack's events show the update (1.4 s on the one
+such stack it ran on); the address, its allocation and its association stay the same.
+
 `plan` prints every row of both readings and deletes the change set. `apply`, when
 nothing is refused:
 

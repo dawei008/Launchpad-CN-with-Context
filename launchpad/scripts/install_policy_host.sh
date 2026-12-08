@@ -24,7 +24,7 @@ RESERVED_ENV_NAMES="kb"
 HOST_ENV_FILE="${LAUNCHPAD_ENV_FILE:-/etc/launchpad/env}"
 HOST_ENV_NAME="$(sed -n 's/^LAUNCHPAD_ENV_NAME=//p' "$HOST_ENV_FILE" 2>/dev/null | tail -n 1 || true)"
 if [ -z "$HOST_ENV_NAME" ]; then
-  echo "install refused: LAUNCHPAD_ENV_NAME is empty in $HOST_ENV_FILE: that is the frozen default environment; there is no default" >&2
+  echo "install refused: LAUNCHPAD_ENV_NAME is empty in $HOST_ENV_FILE: every resource name ends in -<name>, so an empty name is refused; there is no default" >&2
   exit 2
 fi
 for word in $FROZEN_ENV_NAMES $RESERVED_ENV_NAMES; do

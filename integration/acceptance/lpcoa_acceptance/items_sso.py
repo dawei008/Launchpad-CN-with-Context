@@ -187,8 +187,8 @@ def token_mixing(ctx: Context) -> None:
 #
 # * 申请页关着：登录页上没有申请入口，申请地址不给表单。
 # * 申请页开着：登录页有"申请账户"；申请出来的账号在管理员批准之前什么都拿不到——登录被拒，哪个客户端都不给授权码
-#   和令牌，控制台和入口都不认；管理员在控制台批准之后才登得进来；被拒绝的申请随即删掉；清理过期申请的那个动作不碰
-#   能登录的账号。规则见 coa/docs/cn/interfaces/idp.md §8a 和 launchpad/docs/cn/interfaces/users-and-ownership.md
+#   和令牌，控制台和入口都不认；管理员在控制台批准之后才登得进来；被拒绝的申请随即删掉；定时做的那一次检查不删任何
+#   账号——等着的申请不限条数、不因为等得久被删。规则见 coa/docs/cn/interfaces/idp.md §8a 和 launchpad/docs/cn/interfaces/users-and-ownership.md
 #   里申请的那几条接口。
 #
 # 开关的状态取身份源自己在发现文档里说的（``prompt=create``），不取页面上有没有链接：页面是被判定的那一方。
@@ -311,6 +311,22 @@ def held_nothing(got: dict[str, Any]) -> bool:
             and got[_ENTRY] in (401, 403))
 
 
+def _waiting(admin: Any) -> set[str] | None:
+    """管理员的申请列表里现在等着的每一条申请的编号（一页一页读完）；有一页读不出来是 ``None``。"""
+    found: set[str] = set()
+    while True:
+        listed = admin.applications(offset=len(found))
+        document = listed.json() if listed.status == 200 else None
+        rows = document.get("items") if isinstance(document, dict) else None
+        total = document.get("total") if isinstance(document, dict) else None
+        if not isinstance(rows, list) or not isinstance(total, int):
+            return None
+        page = {str(row.get("id")) for row in rows if isinstance(row, dict)}
+        if not page - found or len(found | page) >= total:
+            return found | page
+        found |= page
+
+
 def _applications(ctx: Context, it: Any, visitor: Any, link: str | None, discovery: dict[str, Any], operators: idp.Account) -> None:
     """申请页开着时的那一半。``operators`` 是这一轮由运维开的一个账号（还没有登录过）。"""
     it.check("applications.entry_on_the_providers_sign_in_page", link is not None)
@@ -380,15 +396,22 @@ def _applications(ctx: Context, it: Any, visitor: Any, link: str | None, discove
     after = _held(ctx, unwanted, discovery)
     it.check("rejected_applicant.holds_nothing", held_nothing(after), after)
 
-    # 清理过期申请的那个动作（定时每 15 分钟一次）：刚提交的申请没到期，能登录的账号一个不碰
-    swept = ctx.directory.sweep_applications()
+    # 定时做的那一次检查（每 15 分钟一次）：只按规矩开合申请页。等着的申请——这一轮的和别人早先提交的——一条不少，
+    # 能登录的账号一个不碰；申请页开着，这个环境的登录流程是装好的那个
+    waited = _waiting(admin)
+    checked = ctx.directory.check_applications()
+    still = _waiting(admin)
     survivors = {"the application that still waits": admin.application_of(first) is not None,
+                 "every application that waited before it, other people's included": waited is not None and still is not None and waited <= still,
                  "the account an operator opened, never signed in to": ctx.directory.get_user(operators.login).get("exists") is True}
     first_admin = (ctx.deps.environ.get(ADMIN_USER_VARIABLE) or "").strip()
     if first_admin:
         survivors["the first administrator"] = ctx.directory.get_account(first_admin).get("exists") is True
-    it.check("sweep.deletes_nothing_but_overdue_applications", "skipped" not in swept and isinstance(swept.get("expired"), int) and all(survivors.values()),
-             {**survivors, "the sweep's answer": {key: swept[key] for key in ("expired", "due", "kept", "remaining", "unclassified", "skipped") if key in swept}})
+    state = checked.get("registration")
+    it.check("scheduled_check.deletes_no_account",
+             set(checked) == {"unclassified", "registration"} and isinstance(state, dict) and state.get("open") is True and all(survivors.values()),
+             {**survivors, "applications that waited before it": None if waited is None else len(waited),
+              "of them gone after it": None if waited is None or still is None else len(waited - still), "the check's answer": checked})
 
     # 管理员批准之后才登得进来；同样的请求这时拿得到东西，说明上面的"拿不到"量的是批准，不是量法
     approved = admin.approve_application(str(waiting["id"]), ctx.args.console_workspace)
@@ -406,8 +429,8 @@ def _applications(ctx: Context, it: Any, visitor: Any, link: str | None, discove
     it.check("approved_applicant.is_an_ordinary_member_of_the_console", member is not None and member.get("role") == "member" and member.get("status") == "active",
              None if member is None else {"role": member.get("role"), "status": member.get("status")})
     it.check("approved_application.no_longer_waits", admin.application_of(first) is None)
-    it.highlight("not covered here", "an application nobody decides being deleted when its time is up: the deployment's limit is days, so none of "
-                 "this run's was overdue (the sweep ran and deleted " + str(swept.get("expired")) + " of other people's)")
+    it.highlight("not covered here", "an application that has waited for weeks: this run's are minutes old. The scheduled check ran once and no "
+                 "application that waited before it was gone afterwards; that none is deleted for its age is unit-tested (coa/idp/tests)")
 
 
 # ---- 36 多人同时登录 -----------------------------------------------------------------------

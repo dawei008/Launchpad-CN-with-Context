@@ -39,17 +39,6 @@ const entryCtx: RuntimeContext = {
   entryCaCertificateUrl: `${origin}/downloads/coa-entry-ca.pem`,
   oidcConfig: { authority: `${origin}/idp/realms/coa`, clientId: "coa-web" },
 };
-const stockCtx: RuntimeContext = {
-  region: "us-east-1",
-  authority: "https://issuer.example.com",
-  clientId: "client-abc",
-  mcpRuntimeArn:
-    "arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/coa-mcp-abc123",
-  oidcConfig: {
-    authority: "https://issuer.example.com",
-    clientId: "client-abc",
-  },
-};
 
 function renderPage(ctx: RuntimeContext | undefined) {
   return render(
@@ -121,16 +110,6 @@ describe("McpPage in the Chinese console", () => {
     for (const english of ENGLISH_COPY) {
       expect(text, english).not.toContain(english);
     }
-  });
-
-  it("does the same for a deployment that discovers its settings from SSM", () => {
-    renderPage(stockCtx);
-    const text = document.body.textContent ?? "";
-    for (const english of ENGLISH_COPY) {
-      expect(text, english).not.toContain(english);
-    }
-    expect(text).toContain("默认配置文件中有此账户的 AWS 凭证");
-    expect(text).toContain("“profile not found”或凭证错误。");
   });
 
   it("keeps commands, file names and the proxy configuration as typed", () => {
@@ -205,7 +184,7 @@ describe("McpPage in the Chinese console", () => {
     expect(screen.getByText(/不能证明发布者是谁/)).toBeInTheDocument();
     unmount();
 
-    renderPage({ ...stockCtx, mcpRuntimeArn: undefined });
+    renderPage({ ...entryCtx, mcpEndpoint: undefined });
     expect(screen.getByText(/未配置 MCP 端点/)).toBeInTheDocument();
   });
 });

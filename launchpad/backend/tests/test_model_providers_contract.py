@@ -34,7 +34,7 @@ PROVIDER_PROBE = {"state", "latency_ms", "models_seen", "error", "checked_at"}
 # `ModelRowOut` (= `ModelCapabilityFields` + identity); `provider` (name) is backend-additive.
 MODEL_OUT = {
     "id", "provider_id", "model_id", "api_model_name", "label", "kind", "enabled", "is_default",
-    "tools", "streaming", "vision", "inference_params", "default_max_tokens",
+    "tools", "streaming", "vision", "documents", "inference_params", "default_max_tokens",
     "max_output_tokens", "default_judge_max_tokens", "embedding_dimension",
     "embedding_max_chars", "source", "capability_sources", "probe", "sort_order",
     "created_by", "created_at", "updated_by", "updated_at",
@@ -42,7 +42,7 @@ MODEL_OUT = {
 }
 INFERENCE_PARAMS = {"temperature", "top_p"}
 CAPABILITY_SOURCE_KEYS = {
-    "tools", "streaming", "vision", "temperature", "top_p", "default_max_tokens",
+    "tools", "streaming", "vision", "documents", "temperature", "top_p", "default_max_tokens",
     "max_output_tokens", "default_judge_max_tokens", "embedding_dimension",
 }
 MODEL_PROBE_RECORD = {"checked_at", "latency_ms", "findings", "errors", "raw_hint"}
@@ -68,7 +68,7 @@ CONSOLE_PROVIDER_UPDATE_PAYLOAD = {
     "credential_ssm_parameter": "launchpad-litellm-t1-api-key", "enabled": False,
 }
 CREATE_MODEL = {"api_model_name", "kind", "label", "probe", "overrides", "enabled"}
-CAPABILITY_FIELDS_BODY = {"tools", "streaming", "vision", "inference_params",
+CAPABILITY_FIELDS_BODY = {"tools", "streaming", "vision", "documents", "inference_params",
                           "default_max_tokens", "max_output_tokens", "default_judge_max_tokens",
                           "embedding_dimension", "embedding_max_chars"}
 PATCH_MODEL = CAPABILITY_FIELDS_BODY | {"label", "enabled", "is_default", "sort_order"}

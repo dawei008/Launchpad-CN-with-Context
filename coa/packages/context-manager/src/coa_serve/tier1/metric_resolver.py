@@ -37,7 +37,7 @@ from coa_common.constants import URN_PREFIX as _URN_PREFIX
 from coa_common.sql_safety import select_tier1_sql_expression
 
 from coa_serve.query_utils import get_graph_uri_template, is_unspaced_script_letter, iter_word_tokens
-from coa_serve.tier1.stopwords import RESIDUAL_STOP_WORDS, SAFE_PARTICLE_RUNS
+from coa_serve.tier1.stopwords import HAN_SCAFFOLDING, RESIDUAL_STOP_WORDS, SAFE_PARTICLE_RUNS
 
 if TYPE_CHECKING:
     from coa_serve.clients.neptune import NeptuneGraphClient
@@ -355,6 +355,11 @@ _RESIDUAL_STOP_WORDS = RESIDUAL_STOP_WORDS
 # katakana runs are content words and must never enter the decomposition below.
 _HIRAGANA_RUN_RE = re.compile(r"[\u3041-\u309f]+")
 
+# CJK unified ideographs (extension A, the main block, compatibility ideographs).
+# Chinese grammar and content share this script, so a Han run is decomposed
+# against the Chinese entries only (``HAN_SCAFFOLDING``).
+_HAN_RUN_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+")
+
 # Ceiling on the hiragana run the decomposition below will attempt. The DP is
 # O(n²) over a token the caller controls (`serve.smithy` puts no @length on the
 # query), so an unbounded run is a CPU sink on one serve worker. A constant, not
@@ -385,13 +390,31 @@ def _is_stop_scaffolding(token: str) -> bool:
     whole entry of ``SAFE_PARTICLE_RUNS``, which the decomposition treats as a
     multi-scalar fragment. Other hiragana content words fail decomposition and
     trip the gate — the safe direction.
+
+    A HAN-ONLY token passes when it splits entirely into the Chinese entries
+    (``HAN_SCAFFOLDING``), under the same one-scalar rule. Chinese writes its
+    grammar in the same script as its content (「月度收入是多少」 leaves the one
+    run 是多少), so here the split itself is what keeps a qualifier visible: a
+    run holding any unlisted character (北京的, 上个月的, 的平均值) survives
+    whole, and two one-character particles in a row (有的, "some") prove nothing.
     """
     if token in _RESIDUAL_STOP_WORDS or token in SAFE_PARTICLE_RUNS:
         return True
-    if not _HIRAGANA_RUN_RE.fullmatch(token):
-        return False
     if len(token) > _MAX_SCAFFOLDING_RUN:
         return False
+    if _HIRAGANA_RUN_RE.fullmatch(token):
+        return _splits_into(token, _RESIDUAL_STOP_WORDS, SAFE_PARTICLE_RUNS)
+    if _HAN_RUN_RE.fullmatch(token):
+        return _splits_into(token, HAN_SCAFFOLDING, frozenset())
+    return False
+
+
+def _splits_into(token: str, pieces: frozenset[str], pairs: frozenset[str]) -> bool:
+    """Return whether ``token`` splits entirely into ``pieces`` and ``pairs``.
+
+    A one-scalar piece may not follow another one-scalar piece; ``pairs`` are
+    reviewed two-scalar runs accepted as one multi-scalar fragment.
+    """
     # DP over prefix positions with the length of the last step as state:
     # after_multi[i] — token[:i] decomposes and its last fragment is longer than
     # one scalar (or i == 0); after_single[i] — it decomposes and its last
@@ -407,9 +430,9 @@ def _is_stop_scaffolding(token: str) -> bool:
         for j in range(i + 1, n + 1):
             piece = token[i:j]
             if j - i == 1:
-                if after_multi[i] and piece in _RESIDUAL_STOP_WORDS:
+                if after_multi[i] and piece in pieces:
                     after_single[j] = True
-            elif piece in _RESIDUAL_STOP_WORDS or piece in SAFE_PARTICLE_RUNS:
+            elif piece in pieces or piece in pairs:
                 after_multi[j] = True
     return after_multi[n] or after_single[n]
 

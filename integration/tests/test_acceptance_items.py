@@ -81,7 +81,7 @@ def _applying(target: str, name: str, value: object):
 
 #: 第 35 项在申请页开着时的检查名
 WAITS = "applicant.holds_nothing_until_approved"
-SWEEP = "sweep.deletes_nothing_but_overdue_applications"
+SCHEDULED_CHECK = "scheduled_check.deletes_no_account"
 
 #: （缺陷，哪一项，必须没过的检查，额外的参数）
 DEFECTS = [
@@ -180,9 +180,9 @@ DEFECTS = [
     (_applying("idp", "password_grant_clients", {"launchpad-web"}), I.IDP_SURFACE, {WAITS}, []),
     (_applying("env", "entry_trusts", "bearer"), I.IDP_SURFACE, {WAITS, "rejected_applicant.holds_nothing"}, []),
     (_applying("idp", "reject_deletes", False), I.IDP_SURFACE, {"rejected_application.is_deleted"}, []),
-    (_applying("idp", "sweep_takes", "every application"), I.IDP_SURFACE, {SWEEP}, []),
-    (_applying("idp", "sweep_takes", "accounts nobody signed in to"), I.IDP_SURFACE, {SWEEP}, []),
-    (_applying("idp", "sweep_skips", True), I.IDP_SURFACE, {SWEEP}, []),
+    (_applying("idp", "check_deletes", "every application"), I.IDP_SURFACE, {SCHEDULED_CHECK}, []),
+    (_applying("idp", "check_deletes", "accounts nobody signed in to"), I.IDP_SURFACE, {SCHEDULED_CHECK}, []),
+    (_applying("idp", "check_finds_the_gate_changed", True), I.IDP_SURFACE, {SCHEDULED_CHECK}, []),
     (_applying("idp", "approve_lets_in", False), I.IDP_SURFACE,
      {"approved_applicant.signs_in_with_the_password_they_chose", "approved_application.no_longer_waits"}, []),
     (_applying("console", "approved_applicants_role", "admin"), I.IDP_SURFACE, {"approved_applicant.is_an_ordinary_member_of_the_console"}, []),
@@ -370,7 +370,7 @@ APPLICATION_CHECKS = {
     "application.the_form_takes_it", "application.does_not_sign_the_applicant_in", "application.waits_in_the_administrators_list",
     "application.is_an_account_without_an_address_or_a_group", WAITS,
     "second_application.the_form_takes_it", "second_application.waits_in_the_administrators_list", "rejected_application.is_deleted",
-    "rejected_applicant.holds_nothing", SWEEP, "approval.done_by_an_administrator_in_the_console",
+    "rejected_applicant.holds_nothing", SCHEDULED_CHECK, "approval.done_by_an_administrator_in_the_console",
     "approved_applicant.signs_in_with_the_password_they_chose", "approved_applicant.is_an_ordinary_member_of_the_console",
     "approved_application.no_longer_waits",
 }
@@ -406,7 +406,7 @@ def test_with_the_application_page_open_an_applicant_gets_in_only_after_an_admin
     assert approved["approved"] and approved["email"] == "lpcoa-acc-r1-ap1@platform.invalid" and env.idp.find("lpcoa-acc-r1-ap2") is None
     assert [row["role"] for row in env.console.users.values() if row["username"] == "lpcoa-acc-r1-ap1"] == ["member"]
     assert ("applications.approve", "lpcoa-acc-r1-ap1") in env.changes and ("applications.reject", "lpcoa-acc-r1-ap2") in env.changes
-    assert env.aws.count(("lambda:Invoke", f"{fakes.APPLICATIONS_FUNCTION} sweep-applications")) == 1
+    assert env.aws.count(("lambda:Invoke", f"{fakes.APPLICATIONS_FUNCTION} check-applications")) == 1
     # 什么都没拿到的那一格：每个客户端都问过，直接递密码的八个都被拒
     held = next(check for check in result["checks"] if check["name"] == WAITS)["detail"]
     assert held["the console's unified sign-in"] == "idp-refused" and held["an authorization code for coa-mcp-cli"] == "refused"
@@ -444,11 +444,11 @@ def test_the_teardown_deletes_the_accounts_this_run_applied_for_and_nobody_elses
 
 
 def test_an_application_left_waiting_by_a_run_that_stopped_is_rejected_by_the_teardown(env, files, accept):
-    """做到一半停下（这里：清理那个函数说它什么都没做）：第一条申请还在等，清理时经控制台拒绝掉。"""
+    """做到一半停下（这里：定时的那次检查说登录流程被改过）：第一条申请还在等，清理时经控制台拒绝掉。"""
     env.ready_first_admin()
-    env.idp.registration_open, env.idp.sweep_skips = True, True
+    env.idp.registration_open, env.idp.check_finds_the_gate_changed = True, True
     code, _, result = _surface(accept, files)
-    assert code == 1 and SWEEP in failed(result)
+    assert code == 1 and SCHEDULED_CHECK in failed(result)
     env.idp.approve_lets_in = False  # 批准没有生效的那种停法：两条里还有一条在等
     env.idp.apply_for("lpcoa-acc-r1-ap2", "Chosen-by-the-run-0002", "lpcoa-acc-r1-ap2@example.com")
     assert [user["login"] for user in env.idp.applications()] == ["lpcoa-acc-r1-ap2"]
@@ -473,16 +473,29 @@ def test_the_teardown_leaves_an_account_of_that_name_which_is_not_an_application
     assert "NOT deleted" in json.dumps(summary["steps"]) and any("lpcoa-acc-r1-ap1" in name for name in summary["left_behind"]), out
 
 
-def test_an_overdue_application_of_somebody_else_is_swept_and_the_item_still_passes(env, files, accept):
-    """清理就是定时做的那一次：别人过期的申请被删是它该做的，写进结果，不算这一项的毛病。"""
+def test_an_application_somebody_else_made_long_ago_still_waits_after_the_scheduled_check(env, files, accept):
+    """申请不因为等得久被删：别人十五天前、一年前提交的申请，定时的那次检查之后都还在，这一项照样通过。"""
     env.ready_first_admin()
     env.idp.registration_open = True
-    env.idp.apply_for("forgotten", "Chosen-by-somebody-0001", "forgotten@example.com", days_ago=fakes.APPLICATION_TTL_DAYS + 1)
-    env.idp.apply_for("recent", "Chosen-by-somebody-0002", "recent@example.com", days_ago=1)
+    env.idp.apply_for("forgotten", "Chosen-by-somebody-0001", "forgotten@example.com", days_ago=15)
+    env.idp.apply_for("last-year", "Chosen-by-somebody-0002", "last-year@example.com", days_ago=365)
     code, out, result = _surface(accept, files)
     assert code == 0, out
-    assert env.idp.find("forgotten") is None and env.idp.find("recent") is not None
-    assert next(check for check in result["checks"] if check["name"] == SWEEP)["detail"]["the sweep's answer"]["expired"] == 1
+    assert env.idp.find("forgotten") is not None and env.idp.find("last-year") is not None
+    detail = next(check for check in result["checks"] if check["name"] == SCHEDULED_CHECK)["detail"]
+    assert (detail["applications that waited before it"], detail["of them gone after it"]) == (3, 0)  # 那两条，和这一轮还在等的一条
+    assert detail["the check's answer"] == {"unclassified": 0, "registration": {"open": True, "reason": None}}
+
+
+def test_a_scheduled_run_that_still_deletes_applications_for_their_age_fails_the_item(env, files, accept):
+    """从前的做法（等了十四天的申请被定时删掉）要是还在：被删的是别人的申请，这一项要说出来。"""
+    env.ready_first_admin()
+    env.idp.registration_open, env.idp.check_deletes = True, "applications past fourteen days"
+    env.idp.apply_for("forgotten", "Chosen-by-somebody-0001", "forgotten@example.com", days_ago=15)
+    code, _, result = _surface(accept, files)
+    assert code == 1 and failed(result) == [SCHEDULED_CHECK]
+    detail = next(check for check in result["checks"] if check["name"] == SCHEDULED_CHECK)["detail"]
+    assert detail["of them gone after it"] == 1 and detail["the application that still waits"] is True
 
 
 def test_a_run_id_too_long_for_a_login_name_stops_the_item_before_anything_is_applied_for(env, files, accept):
@@ -536,7 +549,7 @@ def test_holding_nothing_needs_every_kind_of_place_to_have_been_asked(missing):
 def test_the_rehearsal_of_the_surface_item_names_the_applications_it_would_make(env, files, accept):
     code, out, _ = accept("--items", str(I.IDP_SURFACE), "--run-id", "r1", deps=False)
     assert code == 0, out
-    assert "lpcoa-acc-r1-ap1" in out and "lpcoa-acc-r1-ap2" in out and "sweep-applications" in out and fakes.APPLICATIONS_FUNCTION in out
+    assert "lpcoa-acc-r1-ap1" in out and "lpcoa-acc-r1-ap2" in out and "check-applications" in out and fakes.APPLICATIONS_FUNCTION in out
 
 
 def test_a_failed_deployment_keeps_the_job_log_and_the_agent(env, files, accept):

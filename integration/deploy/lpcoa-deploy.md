@@ -127,7 +127,7 @@ $D status --work <工作目录> --tag v<版本>
 
 | 段 | 步骤 | 说明 |
 |---|---|---|
-| 开始之前 | `tag`、`inputs`、`bootstrap`、`gate-start`、`engine-artifact` | 只读，加一次本机的编译。`inputs` 一次查完：输入、冻结名单、两样密钥、撞名、本机的工具和 boto3、新建 VPC 时网段与已有的 VPC 重不重叠、VPC 的配额够不够一个；然后拿环境锁。策略引擎制品先编出来 |
+| 开始之前 | `tag`、`inputs`、`bootstrap`、`gate-start`、`engine-artifact` | 只读，加一次本机的编译。`inputs` 一次查完：输入、冻结名单、两样密钥、撞名、本机的工具和 boto3、新建 VPC 时网段与已有的 VPC 重不重叠、VPC 的配额够不够一个、NAT 网关要落的那个可用区（区域列出的第一个）放不放得下一个；然后拿环境锁。策略引擎制品先编出来 |
 | 账号里的前置 | `release-bucket`、`snapshot-before`、`post-p`、`store-inputs` | 发布桶没有就建；配额和引导栈查完，才把部署记录和输入写进参数库（查不过不留下记录） |
 | 地址栈 | `pre-1`、`addresses`、`post-1` | `deploy`（不先跑 `plan`）、`verify`、`vars`；八个值写进参数库 |
 | 网络 | `pre-1n`、`network`、`post-1n` | 环境的 VPC。新建：`network.py` 的 `deploy`、`verify`、`vars`。装进已有的 VPC：只跑 `given`，它只读核对那个 VPC，一条不满足就停下，什么都不建。两种都把同一组值写进参数库（VPC、网段、两个可用区、四个子网、出网地址、execute-api 端点、S3 的前缀列表；新建的另有私有路由表），之后每一步只读这一组 |

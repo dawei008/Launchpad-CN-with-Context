@@ -136,6 +136,8 @@ class Model(Base):
     tools: Mapped[bool] = mapped_column(Boolean, default=True)
     streaming: Mapped[bool] = mapped_column(Boolean, default=True)
     vision: Mapped[bool] = mapped_column(Boolean, default=False)
+    # takes a PDF as a document content block; a model that reads images may not
+    documents: Mapped[bool] = mapped_column(Boolean, default=False)
     # {temperature: bool, top_p: bool}
     inference_params: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     default_max_tokens: Mapped[int] = mapped_column(Integer, default=4096)

@@ -1211,7 +1211,11 @@ class Orchestrator:
             # two schemas of the source answer to ends the request (400) with the reason.
             # Before the firewall: the statement it authorizes is the one that runs.
             metric_sql = await named_in_registered_schema(
-                self._query_executor, namespace, metric_sql, data_source_id=metric_match.data_source_id
+                self._query_executor,
+                namespace,
+                metric_sql,
+                profile=profile,
+                data_source_id=metric_match.data_source_id,
             )
             fw_start = time.perf_counter()
             try:
@@ -1447,7 +1451,7 @@ class Orchestrator:
         except ValueError:
             return _MSG_METRIC_NOT_JUDGED
         statement = await named_in_registered_schema(
-            self._query_executor, namespace, statement, data_source_id=data_source_id
+            self._query_executor, namespace, statement, profile=profile, data_source_id=data_source_id
         )
         try:
             judged = await self._judge_metric_statement(statement, data_source_id, profile, namespace)

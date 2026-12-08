@@ -10,7 +10,7 @@ from coa_common.sql_parse_limits import install as _install_sql_parse_limits
 # the parser more than a set number of steps (coa_common.sql_parse_limits).
 _install_sql_parse_limits()
 
-__version__ = "1.0.8"
+__version__ = "1.0.9"
 
 # Every statement the service reads goes through sqlglot: a decimal literal must be read with
 # the type of its digits before the first of them is (see the module).

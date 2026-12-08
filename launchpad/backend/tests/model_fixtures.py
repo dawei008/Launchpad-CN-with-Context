@@ -143,7 +143,7 @@ def seed_suite_registry(db=None, actor: str = "system") -> bool:
                 provider_id=provider.id, model_id=mrow.model_id,
                 api_model_name=mrow.api_model_name, label=mrow.label, kind=mrow.kind,
                 enabled=True, is_default=mrow.default, tools=mrow.tools,
-                streaming=mrow.streaming, vision=mrow.vision,
+                streaming=mrow.streaming, vision=mrow.vision, documents=mrow.documents,
                 inference_params={"temperature": mrow.temperature, "top_p": mrow.top_p},
                 default_max_tokens=mrow.default_max_tokens,
                 max_output_tokens=mrow.max_output_tokens,
