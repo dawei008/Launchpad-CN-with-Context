@@ -2,7 +2,7 @@
 against every place that carries a copy.
 
 * ``BUILTIN_RUNTIME_TOOLS`` (the Harness render map) keys == ``caps("harness").builtin_tools``
-* the schema-level method constants (``KB_METHODS``, ``TOOL_AUTH_METHODS``,
+* the schema-level method constants (``TOOL_AUTH_METHODS``,
   ``A2A_CONSUMER_METHODS``, ``SUPPORTED_ACTING_MODES``) agree with the declarations
 * ``tests/fixtures/method_capabilities.json`` is the frozen wire form the frontend vitest
   reads (``frontend/src/lib/agent-spec.test.ts``): a declaration change must re-freeze it
@@ -44,7 +44,6 @@ def test_harness_builtin_render_map_equals_the_declaration():
 
 def test_schema_method_constants_agree_with_the_declarations():
     by_name = {name: method_capabilities(name) for name in registered_methods()}
-    assert {n for n, c in by_name.items() if c.knowledge_bases} == set(schema.KB_METHODS)
     assert {n for n, c in by_name.items() if c.tool_auth_modes} == set(schema.TOOL_AUTH_METHODS)
     assert ({n for n, c in by_name.items() if "a2a" in c.tool_types}
             == set(schema.A2A_CONSUMER_METHODS))
@@ -81,8 +80,6 @@ def test_reserved_placeholder_is_refused_everywhere_but_env():
         ("tools[0].config.tools[0]", {"tools": [{"type": "gateway", "name": "g",
                                                  "config": {"record_id": "r", "gateway_id": "gw",
                                                             "tools": ["g___a__LAUNCHPAD_Z__"]}}]}),
-        ("knowledge_bases[0].name",
-         {"knowledge_bases": [{"kb_id": "KB1", "name": "__LAUNCHPAD_"}]}),
         ("tool_description_overrides.__LAUNCHPAD_K",
          {"tool_description_overrides": {"__LAUNCHPAD_K": "v"}}),
     ]:

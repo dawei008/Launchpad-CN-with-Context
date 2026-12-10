@@ -1,8 +1,8 @@
 """Column types for failure text kept for people: stored and answered without the secret
 values this process knows.
 
-`Job.log`, an agent's or a run's `error`, a canary's failed action, a knowledge base's
-`failure_reasons` — every member who can see the row reads them, and the text is often not
+`Job.log`, an agent's or a run's `error`, a canary's failed action, a run's
+`scenario_failures` — every member who can see the row reads them, and the text is often not
 this backend's own: an exception's words, a build tool's output, a worker's `tool_error`.
 Declaring the column `MaskedText` (`MaskedString(n)`; or `MaskedJSON`, for a JSON value that
 holds such text and nothing code acts on) is the one thing a model does; the mask

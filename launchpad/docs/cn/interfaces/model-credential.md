@@ -38,7 +38,7 @@ an **empty** catalog.
 
 Embeddings are registry rows of kind `embedding` on the same kind of provider; the active
 one is the `embedding` model role. No embedding model is built in either: long-term memory
-and knowledge bases are refused at the request boundary (`embedding.none_registered`) until
+is refused at the request boundary (`embedding.none_registered`) until
 one is registered.
 
 ## Environment variables
@@ -46,7 +46,7 @@ one is registered.
 |---|---|---|
 | `LAUNCHPAD_<PROVIDER>_API_KEY` | optional: the operator's shell / the hub's env file, for a workspace-scope provider | the bootstrap's environment pass (`ensure_provider_credentials`) and the hub's own calls (`aws_clients.provider_api_key`) — a fallback beside the key registered from SSM or typed in the console |
 | `LAUNCHPAD_MODEL_DESCRIPTOR` | `deployer/byoc.py` (BYOC only): JSON `{model_id: descriptor}` for the spec's allowed models | BYOC code (`samples/byoc`) — endpoint, upstream model name and credential provider of each model |
-| `LAUNCHPAD_MEMORY_EMBEDDING` | `deployer/environment.py`: the active embedding row's descriptor, when the agent has the memory substrate or a knowledge base and a row exists | the rendered memory library (`memory_runtime.py.tmpl`) |
+| `LAUNCHPAD_MEMORY_EMBEDDING` | `deployer/environment.py`: the active embedding row's descriptor, when the agent has the memory substrate and a row exists | the rendered memory library (`memory_runtime.py.tmpl`) |
 | `LAUNCHPAD_WORKLOAD_NAME` | `deployer/environment.py` from the second deploy on (= runtime id = workload identity name) | templates' self-mint fallback `GetWorkloadAccessToken` |
 
 The host template (`infra/ec2/launchpad-cn-ec2.yaml`) has no provider-key parameter and the
@@ -123,7 +123,7 @@ accepts them).
 - Tests: `backend/tests/test_tool_schema_normalizer.py` (on the captured code_interpreter
   schema, `tests/fixtures/code_interpreter_input_schema.json`) and
   `backend/tests/test_tool_schema_runtime_wiring.py`. The second renders a Harness agent with
-  code-interpreter, KB, gateway and skills, builds its Agent offline on real strands, and
+  code-interpreter, gateway and skills, builds its Agent offline on real strands, and
   asserts on the ConverseStream `toolConfig`.
 
 ## IAM (per-agent role, `agent_iam._model_credential_statements`, unconditional)
@@ -185,11 +185,11 @@ never a hub decision (`model-registry.md` §8.2).
   `infra/tests/test_memory_stack.py::test_extractor_may_read_the_credential_provider_at_the_token_vault_level`.
   Rotation needs no Lambda redeploy; a 401/403 from the endpoint drops the cached entry and
   re-resolves once.
-- **Runtime-side memory library** (`memory_runtime.py.tmpl`): embeds recall and KB queries
+- **Runtime-side memory library** (`memory_runtime.py.tmpl`): embeds recall queries
   with `OpenAICompatibleEmbedder` built from `LAUNCHPAD_MEMORY_EMBEDDING` (the key through the
   template's `_resolve_api_key`, one re-resolve on 401 / 403) and stamps its `memory_extract`
   messages with the same descriptor. Baked in at deploy: an agent deployed while no embedding
-  model was registered has no descriptor — its recall / KB tools answer with a line saying so
+  model was registered has no descriptor — its recall answers with a line saying so
   and the agent must be **redeployed** after one is registered.
 - **Same vectors behind another row.** The reindex guard
   (`embedding_guard.vectors_compatible`) lets the active embedding row change with documents

@@ -4,7 +4,7 @@ words, then the records nearest in meaning.
 The local registry's own search is literal (`registry_local.search_records`: FTS5 prefix
 match, `LIKE` beside it) — a query that paraphrases a description finds nothing, and a run
 of Chinese characters is one token. This module adds the second half on the embedding model
-the platform already has (`embedding_backend`, the row memory and knowledge bases use): the
+the platform already has (`embedding_backend`, the row long-term memory uses): the
 query and every record's text are embedded and the records are ordered by cosine similarity.
 
 * The literal hits come first, marked ``match: "keyword"``; then at most `SEMANTIC_TOP_K`

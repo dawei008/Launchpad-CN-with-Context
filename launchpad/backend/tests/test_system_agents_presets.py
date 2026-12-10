@@ -34,7 +34,7 @@ def test_build_spec_takes_the_preset_and_nothing_else():
     spec = presets.build_spec(EVAL_WORKER)
     assert spec.method == "zip_runtime" and spec.name == EVAL_WORKER.name
     assert spec.skills == [] and spec.tools == [] and spec.allowed_tools is None
-    assert spec.knowledge_bases == [] and spec.max_tokens is None
+    assert spec.max_tokens is None
     assert spec.memory.short_term is False and spec.memory.long_term is False
     assert spec.model_id == EVAL_WORKER.resolved_model_id()  # the agent_default role
     assert (spec.system_prompt, spec.max_iterations, spec.timeout_seconds) == (

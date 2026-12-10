@@ -179,8 +179,9 @@ def _peer_ids(db: Any, agent: Agent) -> list[str]:
 def with_coa(claims: dict[str, Any], delegation: Any | None) -> dict[str, Any]:
     """``claims`` with the ``coa`` claim of this turn's delegation (contract amendment 18;
     ``coa_delegation.Delegation.claim``): the person's COA token sealed for exactly these
-    claims, or the reason there is none — unchanged for a turn without a delegation, off the
-    sealed path, or of a system principal. A sealed token that would make the principal
+    claims, or the reason there is none (a gateway without its interceptor included) —
+    unchanged for a turn without a delegation or of a system principal. A sealed token that
+    would make the principal
     token longer than its wire limit is NOT carried: the claim then says ``token_too_large``
     and the call of the COA target is refused with that reason — the token is never sent to
     the runtime instead."""
@@ -204,8 +205,8 @@ def mint_for_turn(
 ) -> str | None:
     """The principal token of this turn, or ``None`` (see the module docstring). Never
     raises: any failure is a token-less turn and one WARN naming the code. ``delegation`` is
-    the turn's COA delegation (``coa_delegation.for_turn``): on the sealed path the person's
-    token rides in this token (``with_coa``)."""
+    the turn's COA delegation (``coa_delegation.for_turn``): the person's token rides
+    sealed in this token, or the reason there is none (``with_coa``)."""
     try:
         return _mint_for_turn(agent, principal, session_id=session_id, channel=channel,
                               delegation=delegation)
@@ -311,7 +312,7 @@ def renew_for_turn(token: str, delegation: Any | None = None) -> tuple[str, int]
     """``(the token that replaces ``token`` for its running turn, its lifetime in seconds)``
     — ``principal_token.renewed_claims`` signed. Raises ``RenewalRefused`` when the
     principal may not act any more, ``PrincipalTokenUnavailable`` when the token cannot be
-    signed right now (the caller tries again). On the sealed path (``delegation.sealed``)
+    signed right now (the caller tries again). With a ``delegation``
     the renewed token carries a COA token traded NOW (``Delegation.refreshed`` — whose
     refusals, the provider turning the person away, are raised as they are) and lives no
     longer than that token does."""
@@ -325,7 +326,7 @@ def renew_for_turn(token: str, delegation: Any | None = None) -> tuple[str, int]
         raise RenewalRefused(str((claims.get("p") or {}).get("kind") or "principal"))
     renewed = principal_token.renewed_claims(claims)
     lifetime = int(renewed["exp"]) - int(renewed["iat"])
-    if delegation is not None and delegation.sealed:
+    if delegation is not None:
         fresh = delegation.refreshed()
         renewed = with_coa(renewed, fresh)
         if fresh.token and fresh.expires_in:
@@ -335,21 +336,19 @@ def renew_for_turn(token: str, delegation: Any | None = None) -> tuple[str, int]
 
 def renewable(agent: Agent, token: str | None, delegation: Any | None = None) -> Any:
     """The turn's principal token as a credential ``turn_credentials.kept_fresh`` renews —
-    ``None`` for a turn without one, or one whose runtime cannot take a renewal. On the
-    sealed path it is the turn's ONE credential: each renewal seals a freshly traded COA
-    token into the new principal token, and it is due when the first of the two runs out."""
+    ``None`` for a turn without one, or one whose runtime cannot take a renewal. It is the
+    turn's ONE credential: each renewal seals a freshly traded COA token into the new
+    principal token, and it is due when the first of the two runs out."""
     from app.services import turn_credentials
 
     if not token or not turn_renewable(agent):
         return None
     _header, claims = codec.decode_unverified(token)
     carried = {"token": token}
-    sealed = delegation is not None and delegation.sealed
 
     def renew() -> tuple[str, float] | None:
         try:
-            carried["token"], lifetime = renew_for_turn(carried["token"],
-                                                        delegation if sealed else None)
+            carried["token"], lifetime = renew_for_turn(carried["token"], delegation)
         except RenewalRefused as exc:
             raise turn_credentials.Refused(f"the {exc} may not act any more") from None
         except principal_token.PrincipalTokenUnavailable:
@@ -361,7 +360,7 @@ def renewable(agent: Agent, token: str | None, delegation: Any | None = None) ->
         return carried["token"], float(lifetime)
 
     expires_in = int(claims["exp"]) - int(claims["iat"])
-    if sealed and delegation.token and delegation.expires_in:
+    if delegation is not None and delegation.token and delegation.expires_in:
         expires_in = min(expires_in, int(delegation.expires_in))
     return turn_credentials.Credential(
         name=RENEW_NAME, label="principal token", expires_in=float(expires_in), renew=renew)

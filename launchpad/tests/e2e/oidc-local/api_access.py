@@ -730,8 +730,7 @@ def walk(v: dict[str, str], state: Path, out_dir: Path, coa: Any,  # noqa: PLR09
                 page = context.new_page()
                 # the address the program opens, in a browser that is not signed in
                 page.goto(str(opened["verification_uri_complete"]))
-                page.get_by_test_id("auth-sso-button").click()
-                page.wait_for_load_state("networkidle")
+                walk_helpers.reach_provider(page)
                 walk_helpers.keycloak_login(page, "alice@example.com")
                 details = page.get_by_test_id("v2-api-pair-details")
                 details.wait_for()

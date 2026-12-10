@@ -19,7 +19,7 @@ from app.services.strands_eval import engine_core
 from app.services.strands_eval import insights as insights_lib
 from app.services.strands_eval.results import aggregate_scores
 from tests.conftest import ws_ctx
-from tests.evaluation.fakes import FakeJudge, FakeLogs
+from tests.evaluation.fakes import FakeJudge, FakeLogs, PassingCodeLambda
 
 FIXTURE = json.loads(
     (Path(__file__).resolve().parent / "fixtures" / "spans_session.json").read_text()
@@ -384,23 +384,13 @@ def test_code_evaluators_invoke_the_injected_lambda_when_enabled(ws, monkeypatch
                                  lambda_timeout_s=30))
             db.commit()
 
-        class FakeLambda:
-            calls: list = []
+        code_lambda = PassingCodeLambda()
 
-            def invoke(self, **kwargs):
-                self.calls.append(kwargs)
-
-                class _P:
-                    def read(self):
-                        return json.dumps({"label": "pass", "value": 1.0,
-                                           "explanation": "ok"}).encode()
-                return {"StatusCode": 200, "Payload": _P()}
-
-        records = evaluate(engine_with(lambda_client=FakeLambda()), ws,
+        records = evaluate(engine_with(lambda_client=code_lambda), ws,
                            evaluator_ids=["cust_code"])
         assert records[0]["score"] == 1.0 and records[0]["label"] == "pass"
-        assert FakeLambda.calls[0]["FunctionName"].endswith(":function:f")
-        payload = json.loads(FakeLambda.calls[0]["Payload"])
+        assert code_lambda.calls[0]["FunctionName"].endswith(":function:f")
+        payload = json.loads(code_lambda.calls[0]["Payload"])
         assert payload["evaluationInput"]["actual_trajectory"] == ["hr_lookup"]
     finally:
         get_settings.cache_clear()

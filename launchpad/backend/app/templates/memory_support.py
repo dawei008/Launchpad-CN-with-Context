@@ -24,11 +24,10 @@ ENV_MEMORY_QUEUE_URL = "LAUNCHPAD_MEMORY_QUEUE_URL"
 # row for the role) or unparseable → the message omits the block and the Lambda refuses it
 ENV_MEMORY_EXTRACT_MODEL = "LAUNCHPAD_MEMORY_EXTRACT_MODEL"
 # Compact JSON of `embedding_backend.message_block()`, the registry's ACTIVE embedding row —
-# the rendered library embeds (recall, KB search) and stamps its `memory_extract` messages
+# the rendered library embeds (recall) and stamps its `memory_extract` messages
 # with that row. Not written while no embedding model is registered.
 ENV_MEMORY_EMBEDDING = "LAUNCHPAD_MEMORY_EMBEDDING"
 ENV_MEMORY_LONG_TERM = "LAUNCHPAD_MEMORY_LONG_TERM"
-ENV_KB_OS_ENDPOINT = "LAUNCHPAD_KB_OS_ENDPOINT"
 
 
 def render_memory_source() -> str:

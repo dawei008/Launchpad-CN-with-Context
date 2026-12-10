@@ -24,7 +24,7 @@ Roles: ``anon`` (no session), ``member`` (the creator of the seeded row), ``memb
 (the ``LAUNCHPAD_AUTH_USERNAME`` operator — an administrator with no ``users`` row).
 
 Every mutation that would reach AWS is replaced at the handler's seam (deploy start, agent
-teardown, runtime session stop, the KB / memory backends, the canary stage
+teardown, runtime session stop, the memory backend, the canary stage
 check) so a cell proves the AUTHORIZATION outcome; where no hermetic execution exists the
 cell is a probe whose 409 / 422 proves the gate was passed (the pattern of
 ``test_member_permissions.py``). A cell where the code and the spec disagree is kept as the
@@ -62,13 +62,12 @@ from app.models.ledger import (
     ApiCredential,
     ChatMessage,
     ChatSession,
-    KnowledgeBase,
     ManagedMemory,
     User,
 )
 from app.optimization import canary_routers
 from app.optimization.models import RuntimeCanary
-from app.services import aws_clients, knowledge_backend, memory_backend, visibility
+from app.services import aws_clients, memory_backend, visibility
 from tests.conftest import set_default_resources
 from tests.eval_plan_fixtures import CATALOG as PLAN_CATALOG
 from tests.eval_plan_fixtures import VALID_SOURCE
@@ -79,7 +78,6 @@ from tests.test_videos import CONTENT as VIDEO
 from tests.test_visibility import (  # noqa: F401 — fixtures by name
     PEER,
     _add,
-    _FakeKnowledgeBackend,
     _isolate,
     _member,
     admin,
@@ -174,7 +172,6 @@ def world(app, admin, monkeypatch):
                         lambda *a: "not now")
     monkeypatch.setattr(aws_clients, "client", lambda service, ctx, **kw: FakeS3())
     monkeypatch.setattr(aws_clients, "get_session", lambda *a, **k: pytest.fail("session"))
-    knowledge_backend.set_backend(_FakeKnowledgeBackend())
     monkeypatch.setattr(memory_backend, "get_backend", lambda: _FakeMemoryBackend())
     set_default_resources({"memory_id": MEM_DEFAULT,
                            "artifacts_bucket": "launchpad-artifacts-test"})
@@ -205,7 +202,6 @@ def world(app, admin, monkeypatch):
     monkeypatch.setattr(decisions, "reject_many",
                         lambda named, **kw: {"rejected": named, "not_found": [], "refused": []})
     yield made
-    knowledge_backend.set_backend(None)
 
 
 # ─── kinds: seed + request builders (every seed is unique per cell: `w.cell`) ──
@@ -286,12 +282,6 @@ def _seed_online_config(w) -> str:
         evaluators=["Builtin.Helpfulness"], sampling_percentage=5.0,
         session_timeout_minutes=15, created_by=w.ada_id, created_by_name="ada"))
     return config_id
-
-
-def _seed_kb(w) -> str:
-    kb_id = f"KBADA{w.cell:04d}"
-    return _add(KnowledgeBase(kb_id=kb_id, name=kb_id, status="ACTIVE",
-                              created_by=w.ada_id, created_by_name="ada"))
 
 
 def _seed_memory(w) -> str:
@@ -440,14 +430,6 @@ KINDS: list[Kind] = [
     Kind("online_configs_resume", _seed_online_config, {
         "update": _req("POST", "/api/eval/online/{id}/resume"),
     }),
-    Kind("knowledge_bases", _seed_kb, {
-        "list": _get("/api/knowledge-bases"),
-        "get": _get("/api/knowledge-bases/{id}"),
-        "create": lambda w, rid: ("POST", "/api/knowledge-bases", {"name": f"kbnew{w.cell}"},
-                                  None),
-        "update": _req("PATCH", "/api/knowledge-bases/{id}", {"description": "x"}),
-        "delete": _req("DELETE", "/api/knowledge-bases/{id}"),
-    }, _ids("items", "kb_id")),
     Kind("memories", _seed_memory, {
         "list": _get("/api/memory/resources"),
         "get": _get("/api/memory/resources/{id}"),
@@ -516,7 +498,7 @@ BY_NAME = {k.name: k for k in KINDS}
 UNAUTH = 401
 HIDDEN = (200, 404)  # visible under shared, the kind's not-found under isolated
 
-# a workspace-visibility kind with no creator gate on its mutations (KBs, memories):
+# a workspace-visibility kind with no creator gate on its mutations (memories):
 # everyone with a session may act on what they can see. Datasets, evaluators and canary
 # actions are creator-or-admin (users-and-ownership §8) — see their rows.
 VISIBLE_RW = {
@@ -617,14 +599,6 @@ EXPECTED: dict[str, dict[str, tuple]] = {
     },
     "online_configs_pause": {"update": (UNAUTH, 200, 404, 200, 200)},
     "online_configs_resume": {"update": (UNAUTH, 403, 403, 200, 200)},
-    # creator-or-admin (§8): a stranger is 403 auth.forbidden on PATCH / DELETE
-    # (shared) or 404 once hidden; query and incremental sync stay open to every viewer
-    "knowledge_bases": {
-        **_only(VISIBLE_RW, "list", "get"),
-        "create": (UNAUTH, 202, 202, 202, 202),
-        "update": (UNAUTH, 200, (403, 404), 200, 200),
-        "delete": (UNAUTH, 200, (403, 404), 200, 200),
-    },
     "memories": {**VISIBLE_RW, "create": (UNAUTH, 201, 201, 201, 201)},  # perm:memory.manage
     # no `create`: an account only comes into being by signing in through the identity
     # provider (a pending row an administrator approves) — there is no route that makes one
@@ -655,7 +629,7 @@ OWN_ONLY = {"member": True, "member-other": False, "admin": True, "config-admin"
 ISOLATABLE = {"member": True, "member-other": (True, False), "admin": True, "config-admin": True}
 LISTED: dict[str, dict[str, bool | tuple[bool, bool]]] = {
     "agents": ISOLATABLE, "datasets": ISOLATABLE, "evaluators": ISOLATABLE,
-    "knowledge_bases": ISOLATABLE, "memories": ISOLATABLE,
+    "memories": ISOLATABLE,
     "chat_sessions": OWN_ONLY, "eval_plan_sources": OWN_ONLY,
     # §7.6: `scope=all` lists what the caller may open, in both modes
     "runs": OWN_ONLY, "canaries": OWN_ONLY, "online_configs": OWN_ONLY,
@@ -740,7 +714,7 @@ def test_anonymous_refusals_carry_the_session_error(world):
 def test_matrix_size_is_what_the_doc_says():
     """``docs/cn/interfaces/testing.md`` quotes the matrix size; keep them in step."""
     cells = sum(len(k.ops) for k in KINDS) * len(ROLES) * len(MODES)
-    assert len(KINDS) == 23 and cells == 780, (len(KINDS), cells)
+    assert len(KINDS) == 22 and cells == 730, (len(KINDS), cells)
 
 
 # Routes of the accounts administration surface that are deliberately no cell of the table,

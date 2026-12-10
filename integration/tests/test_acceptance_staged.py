@@ -195,6 +195,7 @@ def test_without_the_end_user_step_item_27_runs_its_first_half_and_is_not_run(en
     """接线做完了、最终用户身份那一步还没做：没有人读得到数据（专用服务只按一次调用所替的那个人读）。这一项只验
     “不带用户令牌的调用被拒”，带数据的调用和"替谁做的"不执行，整项 not-run。"""
     reason = "the gateway has no interceptor yet; runbook step 5o is scheduled separately"
+    env.wiring.interceptor_attached = False
     code, out, _ = accept("--items", str(I.COA_TOOLS), "--expect", str(I.COA_TOOLS), "--run-id", "r1", *EXECUTE, "--without-end-user-identity", reason, environ={})
     result = result_of(files, "r1", I.COA_TOOLS)
     names = {check["name"] for check in result["checks"]}

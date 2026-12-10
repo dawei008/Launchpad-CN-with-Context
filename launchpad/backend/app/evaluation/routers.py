@@ -2599,9 +2599,9 @@ def accept_run_recommendation(
         prompt = reviewed
     previous_version = agent.version
     current = AgentSpec(**(agent.spec or {}))
-    # the recommendation revised the LIVE prompt, which already carries the
-    # KB section the deployer appends — keep only the operator-owned part
-    spec = current.model_copy(update={"system_prompt": strip_generated_prompt(current, prompt)})
+    # the recommendation revised the LIVE prompt, which may still carry the knowledge-base
+    # section a 1.0.9 deployer appended — keep only the operator-owned part
+    spec = current.model_copy(update={"system_prompt": strip_generated_prompt(prompt)})
     spec = AgentSpec(**spec.model_dump())
     # every spec re-publish passes the owner-or-admin gate (403 agent.forbidden)
     accepting = require_identity(request)
@@ -2695,7 +2695,7 @@ def revise_run_recommendation(
             status_code=409,
         )
     current = AgentSpec(**(agent.spec or {}))
-    spec = current.model_copy(update={"system_prompt": strip_generated_prompt(current, reviewed)})
+    spec = current.model_copy(update={"system_prompt": strip_generated_prompt(reviewed)})
     spec = AgentSpec(**spec.model_dump())
     editing = require_identity(request)
     result = republish_agent(

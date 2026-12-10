@@ -3,7 +3,7 @@
 `Job.log`, `Job.error` and `Agent.error` are read by every member
 (`GET /api/jobs/{id}`, the agent's page), and their text is often somebody else's: a tool's
 output, an AWS error, a library's exception. The deploy pipeline, the workspace bootstrap,
-the knowledge-base cleanup, the delete job and the evaluation pipeline's jobs all write
+the delete job and the evaluation pipeline's jobs all write
 these columns. The mask is a property of the columns (`core/masked_columns.py`; the whole
 list: `tests/test_masked_columns.py`), so a job kind cannot forget it; the stage details
 those jobs keep in JSON are masked by their writers.
@@ -86,15 +86,6 @@ def test_the_workspace_bootstrap_job():
     assert SECRET not in job.log and "[redacted]" in job.log
     assert job.error == MASKED
     assert SECRET not in str(job.payload) and "[redacted]" in str(job.payload)
-
-
-def test_the_knowledge_base_cleanup_job():
-    from app.services import kb_cleanup
-
-    job_id = _job("kb_cleanup")
-    kb_cleanup._job_update(job_id, status="failed", message=SAID, level="error", error=SAID)
-    job = _read(job_id)
-    assert SECRET not in job.log and "[redacted]" in job.log and job.error == MASKED
 
 
 def test_the_evaluation_pipelines_from_sessions_job():
@@ -575,18 +566,19 @@ def test_a_bulk_update_that_matches_nothing_changes_nothing_loaded():
 def test_every_way_of_writing_a_bulk_update_leaves_the_loaded_object_masked(shape):
     from sqlalchemy import update
 
-    from app.models.ledger import KnowledgeBase
+    from app.evaluation.models import EvalRun
 
     db = SessionLocal()
     try:
         if shape == "json column":
-            row = KnowledgeBase(kb_id="k" * 32, workspace_id=DEFAULT_WORKSPACE_ID,
-                                name="kb-probe", failure_reasons=[])
+            row = EvalRun(agent_id="a-probe", agent_name="probe", status="failed",
+                          mode="evaluators", evaluators=[], scenario_failures=[],
+                          workspace_id=DEFAULT_WORKSPACE_ID)
             db.add(row)
             db.commit()
-            db.execute(update(KnowledgeBase).where(KnowledgeBase.kb_id == row.kb_id)
-                       .values(failure_reasons=[{"reason": SAID}]))
-            assert row.failure_reasons == [{"reason": MASKED}]
+            db.execute(update(EvalRun).where(EvalRun.id == row.id)
+                       .values(scenario_failures=[{"reason": SAID}]))
+            assert row.scenario_failures == [{"reason": MASKED}]
             return
         job = Job(type="probe", status="running", error="earlier")
         db.add(job)

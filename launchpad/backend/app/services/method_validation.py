@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.deployer.pipeline import method_capabilities
-from app.models.ledger import Agent, KnowledgeBase, RegistryRecord
+from app.models.ledger import Agent, RegistryRecord
 from app.schemas import skill_path
 from app.schemas.agent import (
     GATEWAY_TOOL_UNBOUND_CODE,
@@ -230,12 +230,10 @@ def require_approved_skills(db: Session, workspace: Any, spec: AgentSpec, *,
 
 
 def require_known_references(db: Session, workspace: Any, spec: AgentSpec) -> None:
-    """Every ``knowledge_bases[].kb_id`` names a knowledge base of THIS workspace
-    (a ledger row — the CN KB is self-hosted); a bogus id would deploy ACTIVE and fail at
-    the first search. 422 ``agent.reference_missing {field, value, kind, how_to_fix}``.
-    The same answer for a ``skills[]`` path outside this workspace's artifacts bucket or
-    one no Registry skill record names; a record that is not APPROVED is 422
-    ``agent.skill_not_approved`` (``require_approved_skills``).
+    """A ``skills[]`` path outside this workspace's artifacts bucket or one no Registry
+    skill record names is 422 ``agent.reference_missing {field, value, kind, how_to_fix}``;
+    a record that is not APPROVED is 422 ``agent.skill_not_approved``
+    (``require_approved_skills``).
     Visibility (isolated mode) is ``agent_access.check_pins``' job and answers 404 first."""
     if spec.memory.long_term:
         # long-term records are written by the extraction model: without one every turn's
@@ -246,24 +244,6 @@ def require_known_references(db: Session, workspace: Any, spec: AgentSpec) -> No
     _require_a2a_peers(db, workspace, spec)
     _require_workspace_skills(workspace, spec)
     require_approved_skills(db, workspace, spec)
-    wanted = [ref.kb_id for ref in spec.knowledge_bases]
-    if not wanted:
-        return
-    known = {
-        row[0] for row in db.query(KnowledgeBase.kb_id)
-        .filter(KnowledgeBase.workspace_id == workspace.id, KnowledgeBase.kb_id.in_(wanted))
-        .all()
-    }
-    for kb_id in wanted:
-        if kb_id not in known:
-            raise AppError(
-                REFERENCE_MISSING_CODE,
-                f"knowledge_bases: {kb_id!r} is not a knowledge base of this workspace",
-                {"field": "knowledge_bases", "value": kb_id, "kind": "knowledge_base",
-                 "how_to_fix": "pick a knowledge base from GET /api/knowledge-bases/attachable, "
-                               "or create it first"},
-                status_code=422,
-            )
 
 
 A2A_PEER_KIND = "a2a_peer"

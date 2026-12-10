@@ -717,7 +717,7 @@ register_method(
         tool_auth_modes=frozenset({"as_agent", "as_user"}),
         native_tools=frozenset(),
         protocols=frozenset({"http"}),
-        memory=True, knowledge_bases=False,
+        memory=True,
         byoc_kinds=frozenset({"code_zip", "container_source", "container_image"}),
         requires=frozenset({"artifacts_bucket"}),
     ),

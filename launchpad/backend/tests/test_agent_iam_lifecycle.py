@@ -112,6 +112,9 @@ def _agent(name="probe", agent_id="abcdef1234") -> Agent:
         id=agent_id, name=name, method="zip_runtime", spec={}, version="1")
 
 
+CODE_INTERPRETER = {"type": "builtin", "name": "code-interpreter"}
+
+
 def _spec(**over) -> AgentSpec:
     base = {"name": "probe", "method": "zip_runtime", "system_prompt": "p"}
     return AgentSpec(**{**base, **over})
@@ -242,8 +245,8 @@ class TestEnsureRole:
         agent = _agent()
         agent_iam.ensure_role(iam, agent, _spec(), CTX)
         agent_iam.ensure_role(iam, agent, _spec(), CTX)  # identical → no write
-        # a knowledge base adds a statement → written; mounts live in the fs policy
-        agent_iam.ensure_role(iam, agent, _spec(knowledge_bases=[{"kb_id": "KB1"}]), CTX)
+        # a code interpreter adds a statement → written; mounts live in the fs policy
+        agent_iam.ensure_role(iam, agent, _spec(tools=[CODE_INTERPRETER]), CTX)
         caps = agent_iam.capability_policy_name(agent.name)
         assert iam.calls.count(f"put_policy:{caps}") == 2
 
@@ -305,14 +308,16 @@ class TestMountPolicyOnTheAgentsOwnRole:
         assert agent_iam.fs_policy_name(agent.name) not in iam.roles[name]["policies"]
 
     def test_a_shrinking_capability_set_is_reflected(self):
-        """A re-publish that dropped knowledge bases must not leave the grant."""
+        """A re-publish that dropped a tool must not leave its grant."""
         iam = StubIam()
         agent = _agent()
-        agent_iam.ensure_role(iam, agent, _spec(knowledge_bases=[{"kb_id": "KB1"}]), CTX)
-        agent_iam.ensure_role(iam, agent, _spec(), CTX)
+        agent_iam.ensure_role(iam, agent, _spec(tools=[CODE_INTERPRETER]), CTX)
         name = agent_iam.role_name_for(agent.name, agent.id)
         doc = iam.roles[name]["policies"][agent_iam.capability_policy_name(agent.name)]
-        assert "ManagedKbRetrieval" not in {s["Sid"] for s in doc["Statement"]}
+        assert "AgentCoreCodeInterpreter" in {s["Sid"] for s in doc["Statement"]}
+        agent_iam.ensure_role(iam, agent, _spec(), CTX)
+        doc = iam.roles[name]["policies"][agent_iam.capability_policy_name(agent.name)]
+        assert "AgentCoreCodeInterpreter" not in {s["Sid"] for s in doc["Statement"]}
 
 
 class TestDeleteRole:

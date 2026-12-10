@@ -1,7 +1,7 @@
 # Interface: features & capabilities
 
 ## Feature enum (`backend/app/core/features.py`)
-`FEATURES = ("agents", "chat", "registry", "memory", "knowledge_bases", "identity", "gateway", "observability", "workspaces", "users", "videos", "evaluation", "optimization", "policy")` — closed set; `Settings.features` must be a subset (validator). Default = all fourteen.
+`FEATURES = ("agents", "chat", "registry", "memory", "identity", "gateway", "observability", "workspaces", "users", "videos", "evaluation", "optimization", "policy")` — closed set; `Settings.features` must be a subset (validator). Default = all thirteen.
 
 **Evaluation and optimization.** `evaluation` (datasets, evaluators, runs, online evaluation, pipelines, insights — `/api/eval/**`) and `optimization` (runtime canaries — `/api/runtime-canaries/**`). Their routers are mounted in `app/main.py` only when the feature is on (a hidden module answers 404), the frontend nav groups carry `feature: "evaluation" | "optimization"`, and `PATH_FEATURE["eval"] = PATH_FEATURE["evaluation"] = "evaluation"`.
 
@@ -18,13 +18,16 @@ least one gateway attached and at least one ACTIVE policy;
 
 ## Settings (`backend/app/core/config.py`)
 - `region: str = "cn-northwest-1"` — where AgentCore and workspace resources live
-- `features: list[str]` — env `LAUNCHPAD_FEATURES='["agents","chat"]'` or yaml `features: [...]`
+- `features: list[str]` — env `LAUNCHPAD_FEATURES='["agents","chat"]'` or yaml `features: [...]`.
+  A name of `core/features.RETIRED_FEATURES` (`knowledge_bases`, removed in 1.0.10) is
+  dropped with one warning on logger `launchpad.config`; any other name not in `FEATURES`
+  is refused and the backend does not start.
 
 ## GET /api/capabilities (MEMBER)
 ```json
-{"features": ["agents","chat","registry","memory","knowledge_bases","identity","gateway","observability","workspaces","users","videos","evaluation","optimization","policy"],
+{"features": ["agents","chat","registry","memory","identity","gateway","observability","workspaces","users","videos","evaluation","optimization","policy"],
  "methods": {"harness": {"builtin_tools": ["browser","code-interpreter"], "tool_types": ["a2a","builtin","gateway","mcp"], "tool_auth_modes": [],
-                         "native_tools": ["file_operations","shell"], "protocols": ["http"], "memory": true, "knowledge_bases": true,
+                         "native_tools": ["file_operations","shell"], "protocols": ["http"], "memory": true,
                          "byoc_kinds": [], "requires": ["artifacts_bucket"]},
              "zip_runtime": {"...": "..."}, "byoc": {"...": "..."}}}
 ```
@@ -35,14 +38,13 @@ wizard disables what the current method does not list, `POST /api/agents` refuse
 `backend/tests/fixtures/method_capabilities.json` (`docs/cn/interfaces/testing.md` §6).
 
 ## Frontend (`frontend/src/lib/capabilities.ts`)
-`useFeatures()` loads once per page load; `hasFeature(set, f)` is `true` while loading; `featureForPath(pathname)` maps the first segment after an optional `/v2` (`governance → gateway`, `connections → identity`, `knowledge-bases → knowledge_bases`, `create → agents`, `eval → evaluation`, `video-management → videos`); a path whose first segment is not in the map is never gated. The navigation entries (`v2/nav.ts`) carry `feature`; `layout/FeatureGate.tsx` renders NotFound for a hidden module's URL.
+`useFeatures()` loads once per page load; `hasFeature(set, f)` is `true` while loading; `featureForPath(pathname)` maps the first segment after an optional `/v2` (`governance → gateway`, `connections → identity`, `create → agents`, `eval → evaluation`, `video-management → videos`); a path whose first segment is not in the map is never gated. The navigation entries (`v2/nav.ts`) carry `feature`; `layout/FeatureGate.tsx` renders NotFound for a hidden module's URL.
 
 ## Backend boundaries (503 `feature.unavailable` until registered)
 | feature | module | registration |
 |---|---|---|
 | memory | `app/services/memory_backend.py` (`MemoryBackend`) | `memory_backend.set_backend(impl)` in `app/main.py` |
 | registry | `app/services/registry_backend.py` (`RegistryBackend`) | `registry_backend.set_backend(impl)` |
-| knowledge_bases | `app/services/knowledge_backend.py` (`KnowledgeBackend`) | `knowledge_backend.set_backend(impl)` |
 | policy | `app/services/policy_backend.py` (`PolicyEngine`) | `policy_backend.set_backend(CedarEngine())` in `app/main.py`; routers 503 `feature.unavailable {"feature": "policy"}` until then; the decision audit sink `policy_audit.install(CloudWatchDecisionSink.from_settings())` rides along when `policy_audit_enabled` |
 | harness method | `deployer.pipeline.register_method("harness", …)` | `deployer/harness_local.py` |
 | evaluation (engine) | `app/evaluation/engine.py` (`EvaluationEngine`) | `engine.set_engine(impl)` in `app/main.py`; routers 503 `feature.unavailable {"feature": "evaluation"}` until then |
@@ -53,10 +55,10 @@ Unregistered → `AppError("feature.unavailable", "...", {"feature": "<name>"}, 
 ## Protocol method lists
 
 The three `Protocol` class bodies below follow
-`backend/app/services/{memory,registry,knowledge}_backend.py` so the
+`backend/app/services/{memory,registry}_backend.py` so the
 signatures can be read from this one file; the source files are authoritative for the
 signatures, and a docstring here names the callers the method has. See `docs/cn/interfaces/memory-backend.md`,
-`registry-backend.md` and `knowledge-backend.md` for the fuller contract (call sites,
+`registry-backend.md` for the fuller contract (call sites,
 error/status semantics, and the contract notes).
 
 ### `MemoryBackend` (`app/services/memory_backend.py`)
@@ -299,112 +301,6 @@ class RegistryBackend(Protocol):
         self, workspace: WorkspaceContext, query: str, max_results: int = 20,
     ) -> list[dict[str, Any]]:
         """``GET /api/registry/records/search?q=`` — full-text search over records."""
-        ...
-```
-
-### `KnowledgeBackend` (`app/services/knowledge_backend.py`)
-
-```python
-class KnowledgeBackend(Protocol):
-    """What a knowledge-base backend must provide (routers/knowledge.py + deployer)."""
-
-    def list_kbs(self, workspace: WorkspaceContext) -> list[dict[str, Any]]:
-        """``GET /api/knowledge-bases`` — ``[{kb_id, name, description, status, …}]``;
-        also the Create-Agent picker (``?status=ACTIVE``)."""
-        ...
-
-    def get_kb_detail(self, workspace: WorkspaceContext, kb_id: str) -> dict[str, Any]:
-        """``GET /api/knowledge-bases/{kb_id}`` — detail incl. data sources and recent jobs."""
-        ...
-
-    def create_kb(
-        self, workspace: WorkspaceContext, name: str, description: str, source: dict[str, Any],
-        *, creator: Any = None,
-    ) -> dict[str, Any]:
-        """``POST /api/knowledge-bases`` (202) — ``source`` is ``{mode, bucket, prefix}``;
-        ``creator`` (``services.creators.Creator`` | None) is stamped on the KB's ledger
-        row and echoed as ``created_by`` / ``created_by_name`` on every list / detail."""
-        ...
-
-    def update_description(
-        self, workspace: WorkspaceContext, kb_id: str, description: str,
-    ) -> dict[str, Any]:
-        """``PATCH /api/knowledge-bases/{kb_id}``."""
-        ...
-
-    def delete_kb(
-        self, workspace: WorkspaceContext, kb_id: str, force: bool = False,
-    ) -> dict[str, Any]:
-        """``DELETE /api/knowledge-bases/{kb_id}`` — raises ``KBAttachedError`` (409) when
-        agents still mount the KB and ``force`` is false."""
-        ...
-
-    def upload_files(
-        self, workspace: WorkspaceContext, kb_id: str, files: list[tuple[str, bytes]],
-    ) -> dict[str, Any]:
-        """``POST /api/knowledge-bases/{kb_id}/files`` — ``{"keys": [...], "job": {...} | None}``:
-        the stored object keys, plus the ingestion sync a successful upload starts on the
-        upload-mode data source. ``job`` is ``{job_id, status, coalesced,
-        covers_upload}``: ``coalesced`` when a job of that source was already running and no
-        second one was enqueued; ``covers_upload: false`` when that running job may have
-        listed the prefix before these puts landed (a sync started before this upload may not
-        cover it; the next upload or a manual sync does). ``None`` when the upload succeeded
-        but the sync could not be started — the caller syncs by hand.
-        `sync_error` (exception type only) accompanies `job: None` when the sync step failed.
-        """
-        ...
-
-    def add_data_source(
-        self, workspace: WorkspaceContext, kb_id: str, source: dict[str, Any],
-    ) -> dict[str, Any]:
-        """``POST /api/knowledge-bases/{kb_id}/data-sources`` — the source plus ``created``:
-        201 ``created: true`` for a new one; mode ``upload`` is idempotent per KB, so a KB
-        that already has an upload-mode source answers 200 with it and ``created: false``.
-        Mode ``existing`` always appends."""
-        ...
-
-    def delete_data_source(
-        self, workspace: WorkspaceContext, kb_id: str, ds_id: str,
-    ) -> dict[str, Any]:
-        """``DELETE /api/knowledge-bases/{kb_id}/data-sources/{ds_id}``."""
-        ...
-
-    def start_sync(
-        self, workspace: WorkspaceContext, kb_id: str, ds_id: str, *, full: bool = False,
-    ) -> dict[str, Any]:
-        """``POST /api/knowledge-bases/{kb_id}/data-sources/{ds_id}/sync``. ``full`` (body
-        ``{"full": true}``) forces a complete rebuild — every document re-chunked
-        and re-embedded; the default sync is incremental."""
-        ...
-
-    def list_ingestion_jobs(
-        self, workspace: WorkspaceContext, kb_id: str, ds_id: str,
-    ) -> list[dict[str, Any]]:
-        """``GET /api/knowledge-bases/{kb_id}/data-sources/{ds_id}/ingestion-jobs``."""
-        ...
-
-    def list_documents(
-        self, workspace: WorkspaceContext, kb_id: str, ds_id: str, *,
-        page_size: int = 50, token: str | None = None,
-    ) -> dict[str, Any]:
-        """``GET /api/knowledge-bases/{kb_id}/data-sources/{ds_id}/documents`` — a page
-        ``{items, next_token}``."""
-        ...
-
-    def query(
-        self, workspace: WorkspaceContext, kb_id: str, text: str, number_of_results: int = 8,
-    ) -> list[dict[str, Any]]:
-        """``POST /api/knowledge-bases/{kb_id}/query`` — the retrieval playground."""
-        ...
-
-    # ledger-side guards the deployer and uninstall use
-    def attached_agents(self, workspace: WorkspaceContext, kb_id: str) -> list[str]:
-        """Names of live agents whose spec mounts ``kb_id`` (delete guard)."""
-        ...
-
-    def refuse_if_attached_to_system_agent(self, workspace: WorkspaceContext, kb_id: str) -> None:
-        """Raise 409 ``kb.attached_to_system_agent`` when a system-managed preset mounts
-        ``kb_id`` (the delete guard)."""
         ...
 ```
 

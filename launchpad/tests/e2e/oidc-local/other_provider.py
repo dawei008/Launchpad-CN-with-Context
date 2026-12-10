@@ -34,11 +34,10 @@ def at_dex(page: Page) -> bool:
 
 
 def sign_in_at_dex(page: Page, path: str = "/") -> bool:
-    """Click the console's sign-in button; fill Dex's form when it shows one. True when
-    Dex asked for the password."""
+    """Open the console, which goes on to Dex by itself (or shows its own page, whose button
+    does); fill Dex's form when it shows one. True when Dex asked for the password."""
     page.goto(f"{LP}{path}")
-    page.get_by_test_id("auth-sso-button").click()
-    page.wait_for_load_state("networkidle")
+    run.reach_provider(page, at_dex)
     asked = at_dex(page)
     if asked:
         page.fill('input[name="login"]', ALICE)
@@ -75,6 +74,11 @@ def main() -> int:
 
     with sync_playwright() as playwright, run.browser_context(playwright) as context:
         page = context.new_page()
+        page.goto(f"{LP}/")
+        page.wait_for_selector('input[name="password"]')
+        check("a console opened without a session goes straight to the other provider's own "
+              "sign-in page (no button of the console's first, no applying through the console)",
+              at_dex(page) and page.locator('input[name="login"]').count() == 1, page.url.split("?")[0])
         asked = sign_in_at_dex(page)
         page.wait_for_selector('[data-testid="auth-sso-pending"]')
         pending = run.console_user(admin, ALICE)

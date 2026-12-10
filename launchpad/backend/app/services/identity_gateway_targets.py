@@ -451,7 +451,7 @@ def delete_target(control: Any, resources: dict[str, Any], target_id: str) -> No
     _refuse_reserved(detail.get("name"))  # whatever it is bound to
     if _binding(detail)["connection"] is None:
         # this surface manages Connection-bound targets only; others belong to
-        # the surface that created them (Registry, KB mounts, bootstrap)
+        # the surface that created them (Registry, bootstrap)
         raise AppError(
             "identity.target_unbound",
             f"target {detail.get('name')!r} is not bound to a connection",

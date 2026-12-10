@@ -193,21 +193,6 @@ def test_graft_rejects_agent_assignment_with_other_statements_on_line(replacemen
         hc.graft_config_bundle(source)
 
 
-def test_direct_kb_graft_registers_both_tools_idempotently():
-    grafted = hc.graft_direct_kb_tools(MAIN_PY)
-    assert "from launchpad_kb_tools import kb_deep_search, kb_search" in grafted
-    assert "tools.extend([kb_search, kb_deep_search])" in grafted
-    assert grafted.index("tools = []") < grafted.index(
-        "tools.extend([kb_search, kb_deep_search])"
-    )
-    assert hc.graft_direct_kb_tools(grafted) == grafted
-
-
-def test_direct_kb_graft_fails_without_tools_collection_anchor():
-    with pytest.raises(hc.ConversionError, match=r"tools = \[\] collection"):
-        hc.graft_direct_kb_tools(MAIN_PY.replace("tools = []", "tools = [shell]"))
-
-
 # ─── gateway soft-fail graft ─────────────────────────────────────────────────
 def test_gateway_softfail_graft_wraps_the_module_scope_call():
     """The export builds its gateway clients at import,

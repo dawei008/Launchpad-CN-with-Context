@@ -203,8 +203,8 @@ def hidden_ledger_ids(
 ) -> set[str]:
     """The ids of a ledger-backed kind hidden from `viewer` — `~clause` over the
     kind's own `created_by` column, for kinds whose list is produced by a backend
-    (KBs through the `KnowledgeBackend` Protocol, managed memories through the
-    memory backend) rather than by a ledger query. No query when unfiltered."""
+    (managed memories through the memory backend) rather than by a ledger query. No
+    query when unfiltered."""
     if not viewer.filters:
         return set()
     rows = db.execute(

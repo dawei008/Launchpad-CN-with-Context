@@ -2,8 +2,8 @@
 
 The alternative is one shared `launchpad-agent-execution-role` that every agent assumes,
 with statements that are mostly account-wide. Under it *any* agent can mount *any other
-agent's* file systems, read every agent's skill bundles, retrieve from every knowledge
-base, and rewrite gateway routing: one prompt-injected agent has every other agent's reach.
+agent's* file systems, read every agent's skill bundles, and rewrite gateway routing: one
+prompt-injected agent has every other agent's reach.
 
 So the goal here is **isolation between agents**, with individual actions narrowed
 only where that is cheap and provably correct. The discipline matters because an
@@ -62,7 +62,7 @@ class RoleContext:
     # --- CN memory/KB ---
     # The workspace's self-hosted memory substrate, from its resource map (written by
     # the `memory` bootstrap stage). All empty when the substrate does not exist, in
-    # which case no memory/KB statement is emitted.
+    # which case no memory statement is emitted.
     memory_store_id: str = ""
     memory_bucket: str = ""
     memory_prefix: str = "memory"
@@ -208,9 +208,6 @@ def _uses_gateway(spec: AgentSpec) -> bool:
     gets the family-wide grant, so a redeploy does not change a deployed agent's
     outbound auth.
     """
-    if spec.knowledge_bases:
-        # KBs ride the direct retrieval tools; the family-wide grant stays for compatibility
-        return True
     for tool in spec.tools:
         if tool.type == "gateway":
             return True
@@ -468,21 +465,6 @@ def _memory_statements(spec: AgentSpec, ctx: RoleContext) -> list[dict[str, Any]
         "Resource": [f"{ctx.memory_domain_arn}/{naming.memory_index()}/*"],
     })
     return statements
-
-
-def _knowledge_statements(spec: AgentSpec, ctx: RoleContext) -> list[dict[str, Any]]:
-    """Read-only k-NN access to exactly the mounted knowledge bases' indices."""
-    if not spec.knowledge_bases or not ctx.memory_domain_arn:
-        return []
-    return [{
-        "Sid": "KnowledgeSearch",
-        "Effect": "Allow",
-        "Action": ["es:ESHttpGet", "es:ESHttpPost"],
-        "Resource": [
-            f"{ctx.memory_domain_arn}/{naming.kb_index(kb.kb_id)}/*"
-            for kb in spec.knowledge_bases
-        ],
-    }]
 # --- end CN memory/KB ---
 
 
@@ -521,7 +503,6 @@ def policy_document(
 
     # ---- CN memory/KB: self-hosted substrate, only when the workspace has it ----
     statements.extend(_memory_statements(spec, ctx))
-    statements.extend(_knowledge_statements(spec, ctx))
 
     # ---- identity / workload tokens ----
     # Tool-level outbound auth: exact per-Connection grants, additive to (and

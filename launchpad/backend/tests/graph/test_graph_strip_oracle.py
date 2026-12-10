@@ -5,9 +5,6 @@ class of defect where a delete leaves a dangling pointer).
 Every scenario is the contract's own sentence turned into a check on what the delete leaves
 behind — never a threshold copied from code:
 
-* KB `?force=true` (api.md Console Knowledge Bases API): "strips it from every mounted agent's
-  spec first" — every mounting agent: the creator's active one, another member's, a `deploying`
-  one (a member's force is 403 `auth.forbidden`);
 * memory store delete (api.md Console Memory API): `409 memory.in_use` while a live agent pins it;
   once no live agent does, 200 and "the managed registration is dropped" (the id reads
   `404 memory.not_managed` afterwards);
@@ -26,13 +23,11 @@ import uuid
 from app.core.db import SessionLocal
 from app.evaluation.models import EvalRun, OnlineEvalConfig
 from app.models.ledger import Agent
-from app.services import aws_clients, knowledge_backend, memory_backend
-from tests.conftest import set_default_resources, ws_ctx
-from tests.graph.test_graph_crossgraph import kbmem_fakes  # noqa: F401 — fixture by name
+from app.services import aws_clients, memory_backend
+from tests.conftest import set_default_resources
+from tests.graph.test_graph_crossgraph import mem_fakes  # noqa: F401 — fixture by name
 from tests.memory_fakes import FakeEmbedder, FakeOpenSearch, FakeS3, FakeSQS  # noqa: F401
-from tests.skill_records import unversioned, version_prefix
-from tests.test_memory_selfhosted import SUBSTRATE
-from tests.test_registry_manage import FakeS3 as RegistryFakeS3
+from tests.skill_records import SkillBucketS3, unversioned, version_prefix
 from tests.test_visibility import (  # noqa: F401 — fixtures + helpers by name
     _active_agent,
     _add,
@@ -66,64 +61,11 @@ def _spec(agent_id: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# knowledge base force
-# ---------------------------------------------------------------------------
-
-
-def test_kb_force_strips_every_mounting_agent(admin, ada, bob, kbmem_fakes):
-    """api.md: `force=true` strips the KB from EVERY mounted agent's spec — the creator's active
-    agent, another member's, a `deploying` one — before the row goes; the ledger scan's
-    "pins knowledge base that no longer exists" never fires."""
-    ada_id, ada_client = ada
-    bob_id, bob_client = bob
-    tag = uuid.uuid4().hex[:6]
-    ws = ws_ctx(SUBSTRATE, region="cn-northwest-1", id="default")
-    kb = knowledge_backend.get_backend().create_kb(ws, f"s-kb-{tag}", "", {"mode": "upload"})
-    kb_id = kb["kb_id"]
-    mounts = {}
-    for who, creator, status in (("ada", ada_id, "active"), ("bob", bob_id, "active"),
-                                 ("dep", ada_id, "deploying")):
-        aid = _active_agent(f"s-kb-{who}-{tag}", created_by=creator)
-        spec = _spec(aid)
-        spec["knowledge_bases"] = [{"kb_id": kb_id}]
-        _set(Agent, aid, spec=spec, status=status)
-        mounts[who] = aid
-    # a member's force is the administrator's override
-    res = ada_client.delete(f"/api/knowledge-bases/{kb_id}?force=true")
-    assert (res.status_code, res.json()["code"]) == (403, "auth.forbidden"), res.text
-    # the plain delete 409s while agents mount it
-    res = admin.delete(f"/api/knowledge-bases/{kb_id}")
-    assert (res.status_code, res.json()["code"]) == (409, "kb.has_attached_agents"), res.text
-    # api.md: "A mounting agent whose deploy job is queued / running refuses the force as a
-    # whole with 409 agent.deploy_in_progress … and nothing is written" (agents.md §1)
-    from tests.graph.executor import ledger_digest
-
-    before = ledger_digest()
-    res = admin.delete(f"/api/knowledge-bases/{kb_id}?force=true")
-    assert (res.status_code, res.json()["code"]) == (409, "agent.deploy_in_progress"), res.text
-    assert [a["id"] for a in res.json()["detail"]["agents"]] == [mounts["dep"]], res.text
-    assert ledger_digest() == before, "the refused force wrote something"
-    for who, aid in mounts.items():
-        assert [k["kb_id"] for k in _spec(aid).get("knowledge_bases", [])] == [kb_id], who
-    _set(Agent, mounts["dep"], status="active")  # the job ended: the force may proceed
-    res = admin.delete(f"/api/knowledge-bases/{kb_id}?force=true")
-    assert res.status_code == 200 and res.json()["deleted"] is True, res.text
-    assert {a["id"] for a in res.json()["stripped_agents"]} == set(mounts.values()), res.json()
-    for who, aid in mounts.items():
-        assert [k["kb_id"] for k in _spec(aid).get("knowledge_bases", [])] == [], (who, _spec(aid))
-    from tests.property.ledger_invariants import scan_ledger
-
-    own = [v for v in scan_ledger(SessionLocal) if any(a in v for a in mounts.values())]
-    assert own == [], own
-    assert admin.get(f"/api/knowledge-bases/{kb_id}").status_code == 404
-
-
-# ---------------------------------------------------------------------------
 # memory store delete
 # ---------------------------------------------------------------------------
 
 
-def test_memory_store_delete_unlinks_only_after_the_last_live_pin(admin, ada, kbmem_fakes):
+def test_memory_store_delete_unlinks_only_after_the_last_live_pin(admin, ada, mem_fakes):
     """api.md Console Memory API: `409 memory.in_use` while a live agent's spec pins it; once the
     agent is deleted the delete is 200, the managed registration is dropped and the id reads
     `404 memory.not_managed` (api.md Ownership) — the store never outlives its registration."""
@@ -160,7 +102,7 @@ def test_registry_skill_record_delete_removes_its_objects(client, monkeypatch):
     rule applied to the artifacts bucket): the route sweeps the
     `skills/<name>/` prefix after the row delete when nothing else references it."""
     set_default_resources({"artifacts_bucket": "bkt", "registry_id": "local-default"})
-    fake = RegistryFakeS3()
+    fake = SkillBucketS3()
     monkeypatch.setattr(aws_clients, "client", lambda *a, **k: fake)
     name = f"strip-skill-{uuid.uuid4().hex[:6]}"
     res = client.post("/api/registry/records", json={

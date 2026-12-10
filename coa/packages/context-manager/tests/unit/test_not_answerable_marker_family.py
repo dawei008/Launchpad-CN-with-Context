@@ -158,7 +158,10 @@ class TestTheFinalAnswerIsASentence:
         assert not result.result_rows
         assert "columns" not in result.metadata
         assert result.synthesized_answer == plain_answers.not_answerable(kind, reason, QUESTION)
-        assert reason in result.synthesized_answer
+        # The question is in Chinese: a reason the writer wrote in Chinese is quoted as written,
+        # one in English is not (test_not_answerable_reason_language.py).
+        if reason:
+            assert (reason in result.synthesized_answer) is bool(re.search(r"[一-鿿]", reason))
         assert result.metadata["notAnswerable"] == kind
         # The marker stays where a manager reads how the answer came about.
         assert result.kept_query_used == _sql(text)
@@ -253,11 +256,11 @@ class TestEveryKindHasItsWords:
     @pytest.mark.parametrize("kind", ["field", "range", "table", "unknown"])
     def test_in_both_languages_with_and_without_the_reason(self, kind):
         told = set()
-        for question in (QUESTION, "How many rows in refunds_v?"):
+        for question, reason in ((QUESTION, "那个原因"), ("How many rows in refunds_v?", "the reason")):
             for shown in (True, False):
-                sentence = plain_answers.not_answerable(kind, "the reason", question, reason_shown=shown)
+                sentence = plain_answers.not_answerable(kind, reason, question, reason_shown=shown)
                 assert not _MARKER.search(sentence)
-                assert ("the reason" in sentence) is shown
+                assert (reason in sentence) is shown
                 assert bool(re.search(r"[一-鿿]", sentence)) is (question == QUESTION)
                 told.add(sentence)
         assert len(told) == 4

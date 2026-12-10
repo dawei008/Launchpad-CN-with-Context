@@ -137,7 +137,7 @@ test("oracle method sets equal the backend's frozen MethodCapabilities declarati
   // backend/tests/fixtures/method_capabilities.json is frozen by tests/test_method_capabilities.py;
   // a declaration that moves re-freezes it and this test names the oracle set that must follow
   const file = path.resolve(__dirname, "../../../../backend/tests/fixtures/method_capabilities.json");
-  const fixture = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, { builtin_tools: string[]; tool_types: string[]; protocols: string[]; byoc_kinds: string[]; knowledge_bases: boolean; native_tools: string[] }>;
+  const fixture = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, { builtin_tools: string[]; tool_types: string[]; protocols: string[]; byoc_kinds: string[]; native_tools: string[] }>;
   // the oracle pins every declared method (harness / zip_runtime / byoc); a method that appears
   // in the fixture without an oracle set is a drift this test must name
   const unpinned = Object.keys(fixture).filter((m) => !(m in dom.ORACLE_METHOD_SETS));
@@ -149,10 +149,8 @@ test("oracle method sets equal the backend's frozen MethodCapabilities declarati
     for (const field of ["builtin_tools", "tool_types", "protocols", "byoc_kinds", "native_tools"] as const) {
       assert.deepEqual([...ours[field]].sort(), [...theirs[field]].sort(), `${method}.${field}`);
     }
-    assert.equal(ours.knowledge_bases, theirs.knowledge_bases, `${method}.knowledge_bases`);
   }
   // the probes' rules follow the sets: a method without "rest" refuses rest tools, without "a2a" refuses the protocol
   assert.ok(!dom.ORACLE_METHOD_SETS.harness.tool_types.includes("rest"));
   assert.ok(!dom.ORACLE_METHOD_SETS.harness.protocols.includes("a2a"));
-  assert.ok(!dom.ORACLE_METHOD_SETS.byoc.knowledge_bases);
 });

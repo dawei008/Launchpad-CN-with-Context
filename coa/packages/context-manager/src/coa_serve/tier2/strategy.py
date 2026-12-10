@@ -377,6 +377,35 @@ def is_unmarked_literal_refusal_sql(sql: str | None) -> bool:
     return bool(projections) and all(_is_string_literal_projection(projection) for projection in projections)
 
 
+# What a writer writes for a question that asks to change data rather than read it, whatever
+# the change names (a value the column does not hold included). Not a refusal of the data: a
+# strategy that reads it as its first statement refuses the request (``ReadOnlyRequestError``),
+# as it refuses a first statement that would change data.
+NOT_ANSWERABLE_WRITE_MARKER = "NOT_ANSWERABLE_WRITE"
+# One string literal that opens with the marker, under any alias or none, and nothing else:
+# no FROM, no clause, no second column. Read without the parser, as the other refusal shape is.
+_WRITE_REQUEST_SQL_RE = re.compile(
+    rf"""^select\s+'(?-i:{NOT_ANSWERABLE_WRITE_MARKER})[ \t]*[:：](?:[^']|'')*'"""
+    r"""(?:\s+(?:as\s+)?(?:[a-z_][a-z0-9_]*|"[^"]+"))?$""",
+    re.IGNORECASE,
+)
+
+
+def is_write_request_sql(sql: str | None) -> bool:
+    """True when ``sql`` is the writer's ``SELECT 'NOT_ANSWERABLE_WRITE: …' AS answer``.
+
+    One table-less SELECT of one string literal (any alias or none) that starts with
+    the marker. A value read from a table is data whatever it starts with, and a
+    statement with more columns or a clause is not this shape. Comments and a
+    trailing semicolon are stripped before matching.
+    """
+    if not sql:
+        return False
+    flat = _SQL_LINE_COMMENT_RE.sub(" ", sql)
+    flat = " ".join(flat.split()).rstrip(";").strip()
+    return bool(_WRITE_REQUEST_SQL_RE.match(flat))
+
+
 def not_answerable_kind(result: StrategyResult) -> str | None:
     """The refusal kind (``range`` or ``field``) when a strategy answered that the data cannot answer.
 

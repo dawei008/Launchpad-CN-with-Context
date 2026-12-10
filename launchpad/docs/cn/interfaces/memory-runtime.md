@@ -23,11 +23,10 @@ env var — see the last row.
 | `LAUNCHPAD_MEMORY_OS_ENDPOINT` | same as above, **and** the workspace carries `memory_os_endpoint` | OpenSearch domain host, no scheme (e.g. `<DOMAIN_ENDPOINT>.es.amazonaws.com.cn`) |
 | `LAUNCHPAD_MEMORY_QUEUE_URL` | same as above | the extraction SQS queue URL |
 | `LAUNCHPAD_MEMORY_LONG_TERM` | same as above | `"1"` when `spec.memory.long_term`, else `"0"` |
-| `LAUNCHPAD_KB_OS_ENDPOINT` | `spec.knowledge_bases` is non-empty **and** the substrate exists | same OpenSearch domain host (shared with Memory) |
-| `LAUNCHPAD_ENV_NAME` | either of the two endpoints above is set **and** `Settings.env_name` is non-empty | the EnvName of the environment that deployed the agent (e.g. `t1`). The library prefixes its index names with it (`launchpad-t1-memory`, `launchpad-t1-kb-<id>`); unset or empty means no memory and no KB were configured: there is no index name then, never an unprefixed one |
+| `LAUNCHPAD_ENV_NAME` | `LAUNCHPAD_MEMORY_OS_ENDPOINT` is set **and** `Settings.env_name` is non-empty | the EnvName of the environment that deployed the agent (e.g. `t1`). The library prefixes its index names with it (`launchpad-t1-memory`); unset or empty means no memory was configured: there is no index name then, never an unprefixed one |
 | `LAUNCHPAD_MEMORY_HALF_LIFE_DAYS` | long-term on **and** the store's `recall_half_life_days` ≠ 90 | recall recency half-life in days; absent = 90 |
 | `LAUNCHPAD_MEMORY_TTL_DAYS` | long-term on **and** the store has a `long_term_ttl_days` | soft TTL in days: older records are never recalled; absent = keep |
-| `LAUNCHPAD_MEMORY_EMBEDDING` | the agent has the memory substrate or a knowledge base **and** an embedding model is registered | JSON descriptor of the active embedding row (endpoint, upstream model name, dimension, credential provider) — `model-credential.md` § *Memory extraction and embeddings*. Absent: recall / KB tools answer with a line saying no embedding model was registered when the agent was deployed |
+| `LAUNCHPAD_MEMORY_EMBEDDING` | `LAUNCHPAD_MEMORY_OS_ENDPOINT` is set **and** an embedding model is registered | JSON descriptor of the active embedding row (endpoint, upstream model name, dimension, credential provider) — `model-credential.md` § *Memory extraction and embeddings*. Absent: recall answers with a line saying no embedding model was registered when the agent was deployed |
 | `AWS_REGION` | always | the workspace region (OpenSearch, S3, SQS, Identity) |
 
 No key material lives in the environment: embedding calls go to the model gateway
@@ -178,7 +177,6 @@ Statements on the per-agent execution role (`agent_iam.py`), all built with
 | `MemorySnapshotList` | `s3:ListBucket` | `<bucket>` with condition `s3:prefix = memory/<store>/*` |
 | `MemoryExtractionQueue` | `sqs:SendMessage` | the extraction queue ARN |
 | `MemorySearch` | `es:ESHttpGet`, `es:ESHttpPost`, `es:ESHttpPut`, `es:ESHttpHead` | `<domain>/launchpad-<env>-memory/*` |
-| `KnowledgeSearch` | `es:ESHttpGet`, `es:ESHttpPost` | `<domain>/launchpad-<env>-kb-<id>/*` for every mounted KB |
 | `ModelCredentialApiKey` | (unconditional) | the model-credential token-vault/workload-identity resources |
 
 `<domain>` is the environment's own domain `lp-memory-<region>-<env>`. The IAM resource scopes
@@ -210,9 +208,9 @@ byte-identical inside `backend/app/templates/memory_runtime.py.tmpl`, and the **
 file** must be byte-identical to `backend/lambdas/memory_extractor/opensearch_http.py`
 (`backend/tests/test_memory_core_mirror.py` pins both). The block carries no index-name
 *constants* — only the env-parameterised rule (`index_name(base, env_name)`,
-`memory_index`, `jobs_index`, `kb_docs_index`, `kb_index_name(kb_id, env_name)`, all with
-a **required** `env_name`); the template resolves `LAUNCHPAD_ENV_NAME` once right after
-the block (`LAUNCHPAD_ENV_NAME`, `MEMORY_INDEX`, `launchpad_kb_index()`), the Lambda does
+`memory_index`, `jobs_index`, all with a **required** `env_name`); the template resolves
+`LAUNCHPAD_ENV_NAME` once right after the block (`LAUNCHPAD_ENV_NAME`, `MEMORY_INDEX`), the
+Lambda does
 the same in `handler.py`, and the hub uses `app/core/naming.py` (`tests/test_index_naming.py`
 pins the rule parity). After editing the hub module, re-sync with:
 
@@ -234,10 +232,8 @@ tmpl_path.write_text(FENCE.sub(block, tmpl_path.read_text()))
 ```
 
 Then `cd backend && uv run pytest tests/test_memory_core_mirror.py -q` to confirm all
-three copies agree. The same test pins a FOURTH copy:
-`backend/lambdas/memory_extractor/runtime_invoke.py` must equal
-`backend/app/services/strands_eval/runtime_invoke.py` (the shared transient predicate the KB
-ingest's embedding retry consults — stdlib + botocore only; re-sync with `cp`).
+three copies agree. The same test pins what the extractor's bundle is: `handler.py` and
+`opensearch_http.py`, nothing else.
 
 ## 8. Deploy: CDK context overrides
 

@@ -8,7 +8,7 @@ on that very input — is the class of bug this file exists for (``browser`` pic
 Harness, whose job dies at ``generate`` with ``HarnessRenderError``). Every cell here fails
 the test on that outcome, naming the cell.
 
-Dimensions (``DIMENSIONS``): method × builtin × tool_type × protocol × memory × kb × native
+Dimensions (``DIMENSIONS``): method × builtin × tool_type × protocol × memory × native
 × byoc_kind. Coverage: every pair of values of every two dimensions appears in at least one
 cell (``pairwise`` — a small greedy generator, no dependency) plus every single-factor cell
 (each value alone on each method's baseline). Hermetic: deploy start is stubbed, the
@@ -48,7 +48,7 @@ import app.routers.agents as agents_router
 from app.core.db import SessionLocal
 from app.deployer import byoc, harness_local, zip_runtime
 from app.deployer.pipeline import method_capabilities
-from app.models.ledger import Agent, Job, KnowledgeBase, Workspace
+from app.models.ledger import Agent, Job, Workspace
 from app.schemas.agent import AgentSpec
 from app.services import identity_providers
 from app.services.workspace import context_for_workspace
@@ -68,7 +68,6 @@ RESOURCES = {
 IMAGE_URI = f"{ACCOUNT}.dkr.ecr.{REGION}.amazonaws.com.cn/launchpad-agents:v1"
 PEER_ARN = f"arn:aws-cn:bedrock-agentcore:{REGION}:{ACCOUNT}:runtime/peer-abc123"
 CONNECTION = {"connection": "conn-a", "kind": "oauth2", "mode": "as_agent"}
-KB_ID = "KBDOCS0001"  # the one knowledge base the world seeds (an ACTIVE ledger row)
 
 # ─── dimensions ──────────────────────────────────────────────────────────────
 
@@ -80,13 +79,11 @@ DIMENSIONS: dict[str, tuple[str, ...]] = {
     "tool_type": ("none", "gateway", "mcp", "mcp_auth", "rest", "a2a"),
     "protocol": ("http", "a2a"),
     "memory": ("on", "off"),
-    # "missing" names a KB no ledger row has (a bogus kb_id must not deploy ACTIVE)
-    "kb": ("none", "one", "missing"),
     "native": ("none", "shell"),
     "byoc_kind": ("-", "code_zip", "container_source", "container_image"),
 }
 BASELINE = {"builtin": "none", "tool_type": "none", "protocol": "http", "memory": "on",
-            "kb": "none", "native": "none"}
+            "native": "none"}
 # The workspace the spec is created in — cross-cutting, so it is not a pairwise dimension:
 # every spec cell runs on a bootstrapped workspace (``ready``); the two degraded worlds run
 # on each method's baseline (``no_bucket``) and on the gateway cells (``no_gateway``).
@@ -107,7 +104,7 @@ def valid(cell: Cell) -> bool:
 def cell_id(cell: Cell) -> str:
     world = cell.get("world", "ready")
     return (f"{cell['method']}|b={cell['builtin']}|t={cell['tool_type']}|p={cell['protocol']}"
-            f"|m={cell['memory']}|kb={cell['kb']}|n={cell['native']}|byoc={cell['byoc_kind']}"
+            f"|m={cell['memory']}|n={cell['native']}|byoc={cell['byoc_kind']}"
             + (f"|ws={world}" if world != "ready" else ""))
 
 
@@ -214,9 +211,6 @@ def spec_for(cell: Cell, index: int) -> dict[str, Any]:
         spec["a2a_skills"] = [{"id": "answer", "name": "Answer", "description": "d"}]
     on = cell["memory"] == "on"
     spec["memory"] = {"short_term": on, "long_term": on}
-    if cell["kb"] != "none":
-        kb_id = KB_ID if cell["kb"] == "one" else "KBMISSING1"
-        spec["knowledge_bases"] = [{"kb_id": kb_id, "name": "Docs", "description": "d"}]
     if cell["native"] != "none":
         spec["native_tools"] = [cell["native"]]
     if method == "byoc":
@@ -296,7 +290,6 @@ def world(client, monkeypatch, cell):
         resources = {**RESOURCES, **WORLDS[cell.get("world", "ready")]}
         row.account_id, row.region = ACCOUNT, REGION
         row.resources = {k: v for k, v in resources.items() if v is not None}
-        db.add(KnowledgeBase(kb_id=KB_ID, workspace_id="default", name="docs", status="ACTIVE"))
         # the a2a cells name a peer that must be an APPROVED A2A record of this
         # workspace owned by an ACTIVE protocol=a2a agent whose Runtime ARN is PEER_ARN
         from app.models.ledger import RegistryRecord
@@ -390,10 +383,9 @@ def test_every_cell_deploys_or_is_refused_at_creation(world, cell):
     assert not agents and not jobs, f"{name}: refused ({outcome.code}) but rows were written"
     # the error envelope the console answers
     assert set(outcome.body) == {"code", "message", "detail"}, f"{name}: envelope {outcome.body}"
-    if outcome.code == "agent.reference_missing":
-        # CONTRACT docs/api.md "Creation-time validation": a reference to a row of
-        # this workspace that does not exist — only the "missing" KB value may produce it
-        assert cell["kb"] == "missing" and outcome.detail.get("value") == "KBMISSING1", name
+    # CONTRACT docs/api.md "Creation-time validation": a reference to a row of this workspace
+    # that does not exist — no cell names one
+    assert outcome.code != "agent.reference_missing", name
     if outcome.code == "agent.method_unsupported":
         # CONTRACT docs/api.md "Creation-time validation": detail {method, field, value, supported}
         assert set(outcome.detail) - {"legacy_code"} == {"method", "field", "value", "supported"}, (

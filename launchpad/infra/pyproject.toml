@@ -1,6 +1,6 @@
 [project]
 name = "launchpad-infra"
-version = "1.0.9"
+version = "1.0.10"
 description = "AgentCore Launchpad — shared AWS infrastructure (CDK)"
 requires-python = ">=3.12"
 dependencies = [

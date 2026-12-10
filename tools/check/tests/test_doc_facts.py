@@ -120,7 +120,7 @@ def test_the_documents_are_the_ones_written_for_readers():
                  "coa/packages/context-manager/src/coa_serve/lexical/README.md", "integration/deploy/lpcoa-deploy.md",
                  "docs/deployment-guide/install.md", "platform/guard/README.md"):
         assert doc_facts.is_document(name), name
-    for name in ("launchpad/backend/tests/fixtures/seams/README.md", "launchpad/samples/kb_docs/overview.md",
+    for name in ("launchpad/backend/tests/fixtures/seams/README.md", "launchpad/samples/skills/overview.md",
                  "launchpad/docs/agent-runbook-dev.md", "coa/e2e-cn/sample-data/README.md", "LICENSE", "launchpad/docs/api.txt"):
         assert not doc_facts.is_document(name), name
 

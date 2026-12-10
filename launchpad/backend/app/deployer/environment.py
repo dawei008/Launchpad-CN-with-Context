@@ -18,7 +18,6 @@ from app.templates.gateway_support import (
 )
 from app.templates.identity_support import ENV_WORKLOAD, outbound_auth_env, uses_as_user
 from app.templates.memory_support import (
-    ENV_KB_OS_ENDPOINT,
     ENV_MEMORY_BUCKET,
     ENV_MEMORY_EMBEDDING,
     ENV_MEMORY_EXTRACT_MODEL,
@@ -75,7 +74,7 @@ PLATFORM_ENV_KEYS: tuple[str, ...] = (
     ENV_MEMORY_EMBEDDING,  # the registry's active embedding row
     # memory_selfhosted.recall_env_for (long-term recall knobs)
     "LAUNCHPAD_MEMORY_HALF_LIFE_DAYS", "LAUNCHPAD_MEMORY_TTL_DAYS",
-    ENV_KB_OS_ENDPOINT, naming.ENV_NAME_ENV_VAR,
+    naming.ENV_NAME_ENV_VAR,
     ENV_URL, ENV_TOOLS, ENV_GATEWAYS,
     ENV_OUTBOUND_AUTH, ENV_OAUTH_RETURN_URL,
     ENV_A2A_ACTOR_KEY,  # protocol a2a only
@@ -182,14 +181,12 @@ def runtime_environment(
             from app.services.memory_selfhosted import recall_env_for
 
             environment.update(recall_env_for(str(memory_id)))
-    if spec.knowledge_bases and endpoint:
-        environment[ENV_KB_OS_ENDPOINT] = endpoint
-    if ENV_MEMORY_OS_ENDPOINT in environment or ENV_KB_OS_ENDPOINT in environment:
-        # The ACTIVE embedding row: the rendered library embeds recall / KB queries through its
+    if ENV_MEMORY_OS_ENDPOINT in environment:
+        # The ACTIVE embedding row: the rendered library embeds recall queries through its
         # provider (the key from Identity) and stamps its extraction messages with the row.
         # Baked in at deploy: an embedding change reaches an agent on its NEXT redeploy. While
         # no embedding model is registered the key is omitted — the library then answers a
-        # recall / KB query with a line naming what to register (creation already refused a
+        # recall query with a line naming what to register (creation already refused a
         # spec that needs one: `schemas.agent.assert_spec_embedding_available`).
         from app.services import embedding_backend as _embedding_backend
 
@@ -197,9 +194,9 @@ def runtime_environment(
             environment[ENV_MEMORY_EMBEDDING] = json.dumps(
                 _embedding_backend.message_block(), separators=(",", ":"), sort_keys=True)
     # The rendered library prefixes its index names with the environment that deployed
-    # the agent (`launchpad-<env>-memory`, `launchpad-<env>-kb-<id>`). Without the key the
-    # library has no index names at all (there are no unprefixed ones) and stays off.
-    if ENV_MEMORY_OS_ENDPOINT in environment or ENV_KB_OS_ENDPOINT in environment:
+    # the agent (`launchpad-<env>-memory`). Without the key the library has no index names
+    # at all (there are no unprefixed ones) and stays off.
+    if ENV_MEMORY_OS_ENDPOINT in environment:
         environment[naming.ENV_NAME_ENV_VAR] = naming.current_env_name()
     # --- end CN memory/KB ---
     if uses_gateway(spec):

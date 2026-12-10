@@ -134,7 +134,7 @@ describe("QueryTraceDetail — contract example 10.1 (owner sees everything)", (
     expect(screen.getByTestId("query-trace-answer")).toHaveTextContent(
       "华东 4.2%，华北 3.9%，华南 3.1%，西部 2.8%。",
     );
-    expect(screen.getByText("MCP (service identity)")).toBeInTheDocument();
+    expect(screen.getByText("MCP (an Agent, as the asker)")).toBeInTheDocument();
     expect(screen.getByTestId("query-trace-service-asker")).toHaveTextContent(
       "Service identity 9d3b7a52-6c1e-4f0a-8e2b-7a1c5d4e3f20",
     );
@@ -234,7 +234,7 @@ describe("QueryTraceDetail — a query a Launchpad agent made for a signed-in us
     );
     renderDetail();
     await screen.findByText("Summary");
-    expect(screen.getByText("MCP (service identity)")).toBeInTheDocument();
+    expect(screen.getByText("MCP (an Agent, as the asker)")).toBeInTheDocument();
     expect(screen.getByText("analyst@example.com")).toHaveAttribute(
       "title",
       PERSON,

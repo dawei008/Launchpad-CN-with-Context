@@ -379,14 +379,16 @@ def _with_principal(kwargs: dict[str, Any], token: str | None) -> None:
         kwargs["launchpad_meta"] = {**(kwargs.get("launchpad_meta") or {}), "principal": token}
 
 
-def _with_delegation(kwargs: dict[str, Any], delegation: coa_delegation.Delegation | None) -> None:
-    """The turn's COA delegation (the user's access token and the caller reference of
-    docs/cn/interfaces/coa-delegation.md) rides in ``payload["launchpad"]``
-    beside the principal token — in this one Runtime request and nowhere else."""
-    carried = delegation.carrier() if delegation is not None else None
-    if carried is not None:  # None on the sealed path: the token rides in the principal token
+def _with_caller_reference(kwargs: dict[str, Any],
+                           delegation: coa_delegation.Delegation | None) -> None:
+    """On a gateway without its interceptor the turn's COA caller reference — which names
+    the reason nobody reads data there (docs/cn/interfaces/coa-delegation.md) — rides in
+    ``payload["launchpad"]`` beside the principal token. Never a token of the person: that
+    goes sealed inside the principal token or nowhere."""
+    reference = delegation.reference() if delegation is not None else None
+    if reference is not None:  # None where the interceptor is attached: it writes its own
         kwargs["launchpad_meta"] = {**(kwargs.get("launchpad_meta") or {}),
-                                    coa_delegation.PAYLOAD_KEY: carried}
+                                    coa_delegation.PAYLOAD_KEY: reference}
 
 
 def _turn_client(agent: Agent, workspace: WorkspaceContext, *, a2a: bool = False) -> Any:
@@ -422,14 +424,13 @@ def _carry_turn_credentials(
     agent: Agent, kwargs: dict[str, Any], turn_id: str, token: str | None,
     delegation: coa_delegation.Delegation | None,
 ) -> list[Any]:
-    """The turn's two short-lived credentials into ``payload["launchpad"]`` — the principal
-    token (per-user policy) and the COA delegation — and, when a turn longer than their 15
-    minutes can be handed fresh ones, the id its renewals will name. Returns what
-    ``turn_credentials.kept_fresh`` renews while the turn runs."""
+    """The turn's one short-lived credential into ``payload["launchpad"]`` — the principal
+    token (per-user policy; the person's COA token rides sealed inside it) — and, when a
+    turn longer than its 15 minutes can be handed a fresh one, the id its renewals will
+    name. Returns what ``turn_credentials.kept_fresh`` renews while the turn runs."""
     _with_principal(kwargs, token)
-    _with_delegation(kwargs, delegation)
-    renewed = [principal_mint.renewable(agent, token, delegation),
-               coa_delegation.renewable(delegation)]
+    _with_caller_reference(kwargs, delegation)
+    renewed = [principal_mint.renewable(agent, token, delegation)]
     if any(credential is not None for credential in renewed):
         kwargs["launchpad_meta"] = {**(kwargs.get("launchpad_meta") or {}),
                                     turn_credentials.TURN_PAYLOAD_KEY: turn_id}

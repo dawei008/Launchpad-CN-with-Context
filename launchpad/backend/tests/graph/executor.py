@@ -39,7 +39,6 @@ from app.models.ledger import (
     ChatTurnEvent,
     Deployment,
     Job,
-    KnowledgeBase,
     ManagedMemory,
     SpecSnapshot,
 )
@@ -55,7 +54,7 @@ COUNTED = (
     EvalRun, EvalResult, EvalDataset, EvalEvaluator, OnlineEvalConfig,
     RuntimeCanary, ExperimentAssignment,
     EvalPlanSource, EvalAssetPlan,
-    KnowledgeBase, ManagedMemory,
+    ManagedMemory,
 )
 
 

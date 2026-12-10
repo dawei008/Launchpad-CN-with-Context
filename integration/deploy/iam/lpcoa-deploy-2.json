@@ -88,6 +88,8 @@
         "kms:ListResourceTags",
         "lakeformation:GetDataLakeSettings",
         "lambda:GetAccountSettings",
+        "logs:DescribeDeliveries",
+        "logs:DescribeDeliverySources",
         "logs:DescribeLogGroups",
         "logs:DescribeResourcePolicies",
         "rds:DescribeDBClusters",

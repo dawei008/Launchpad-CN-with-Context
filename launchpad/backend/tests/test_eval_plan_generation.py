@@ -213,7 +213,7 @@ def test_a_generation_ends_in_a_reviewable_draft_and_then_in_assets(app, stub, m
     # identifiers and counts of the seeds only — never their text
     assert source["seed_sessions"] == [{"session_id": "sess-desk", "turns": 3}]
     assert "standing desk" not in json.dumps(source)
-    assert source["tool_catalog"] == {"open": False, "names": 4, "patterns": 0}
+    assert source["tool_catalog"] == {"open": False, "names": 2, "patterns": 0}
     row = _row(sid)
     assert row.revision == 1 and len(row.content_hash) == 64 and row.worker_token is None
     assert [json.loads(line)["event"] for line in row.log.splitlines()] == [
@@ -236,8 +236,8 @@ def test_a_generation_ends_in_a_reviewable_draft_and_then_in_assets(app, stub, m
     user = call["user"]
     assert "# Agent: hr-helpdesk" in user and AGENT_SPEC["system_prompt"] in user
     assert f"- {RUNTIME_TOOL} — leave balances" in user  # exact runtime name + description
-    assert "- kb_search" in user and "- skills" in user
-    assert "- meeting-summarizer" in user and "- hr-policies — the employee handbook" in user
+    assert "- skills" in user and "- kb_search" not in user
+    assert "- meeting-summarizer" in user
     assert "准确回答假期余额" in user and "透露他人薪资" in user
     assert "USER: Can I expense a standing desk?" in user and "TOOL CALL: kb_search" in user
     # --- the platform draft: everything awaits the person ---

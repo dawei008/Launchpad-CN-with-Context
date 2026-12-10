@@ -45,7 +45,8 @@ type Loaded =
   | { state: "loading" }
   | { state: "absent" } // accounts are not applied for through this console
   | { state: "failed"; message: string }
-  | { state: "ready"; list: AccountApplicationList };
+  // ``q``: the search the list was read for (the box may already hold the next one)
+  | { state: "ready"; list: AccountApplicationList; q: string };
 
 /**
  * Applications for an account, above the account list: people who filled in the identity
@@ -117,7 +118,7 @@ export function AccountApplications({
           setPage(Math.max(1, Math.ceil(list.total / PAGE_SIZE)));
           return;
         }
-        setLoaded({ state: "ready", list });
+        setLoaded({ state: "ready", list, q: query });
       })
       .catch((err: unknown) => {
         if (!live) return;
@@ -344,6 +345,12 @@ export function AccountApplications({
               names: (list.unclassified ?? []).join("、"),
             })}
           </Alert>
+        )}
+        {list && query && loaded.state === "ready" && loaded.q === query && list.total > 0 && (
+          // the title counts every application waiting; this, what the search found
+          <div className="v2-muted" data-testid="v2-applications-matched">
+            {t("usersPage.applications.matched", { count: list.total })}
+          </div>
         )}
         {list && (
           <Table

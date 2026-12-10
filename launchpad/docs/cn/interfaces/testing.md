@@ -95,7 +95,7 @@ fixture; a new injection point is a stub subclass that pops `self.faults` per ca
 ### 2.1 Shape
 
 One table — `EXPECTED` (status per role) and `LISTED` (whether the seeded row appears in a
-list) — covers **23 kinds × their operations × 5 roles × 2 visibility modes = 780 cells**
+list) — covers **22 kinds × their operations × 5 roles × 2 visibility modes = 730 cells**
 — every one asserted against the running app. A guard
 (`test_every_route_that_administers_accounts_is_a_cell_of_the_table`) fails when a live
 route under `/api/users` is neither a cell nor listed, with its reason, as outside the
@@ -106,7 +106,7 @@ the code it was derived from is `app/core/route_policy.py` and
 | axis | values |
 |---|---|
 | roles | `anon` (no session → 401 from the auth middleware), `member` (the creator of the seeded row), `member-other` (another approved member), `admin` (a `users` row with role admin), `config-admin` (the `LAUNCHPAD_AUTH_USERNAME` operator — an administrator without a `users` row) |
-| kinds | agents, chat sessions, `/v1` access credentials, datasets, evaluators, runs, Runtime canaries, knowledge bases, managed memories, users, applications for an account, workspace visibility setting, videos (manage + the member feed), announcements (manage + the member feed), policies. |
+| kinds | agents, chat sessions, `/v1` access credentials, datasets, evaluators, runs, Runtime canaries, managed memories, users, applications for an account, workspace visibility setting, videos (manage + the member feed), announcements (manage + the member feed), policies. |
 | operations | list, get-by-id, create, update, delete — only the ones a kind has (datasets have no by-id GET; chat sessions no delete; users no get; the visibility setting only get / update) |
 | modes | `shared`, `isolated` (`Workspace.settings.resource_visibility`, switched per cell) |
 
@@ -123,7 +123,7 @@ A cell value is one status, or `(shared, isolated)`. Reading guide:
   hidden. `/v1` access credentials and chat sessions follow the member rules of users-and-ownership.md §4 in **both** modes
   (own keys / own sessions listed; a foreign id is 404, never 403); the by-id session stop
   stays open under `shared` (the list is the rule) and is gated under `isolated`.
-* Datasets, evaluators, runs, KBs, memories: anyone with a session acts on what they can
+* Datasets, evaluators, runs, memories: anyone with a session acts on what they can
   see (`VISIBLE_RW`). Canaries: the same reads; create is a `422` probe and the action a
   `409 stage_not_ready` probe — both prove the gate was passed without touching AWS.
 * Users, the visibility setting, videos / announcements management: `ADMIN` (members
@@ -132,7 +132,7 @@ A cell value is one status, or `(shared, isolated)`. Reading guide:
 * Policies stay shared in both modes; the builder columns hold `perm:policy.manage`.
 
 Every mutation that would reach AWS is replaced at the handler's seam inside the `world`
-fixture (deploy start, agent teardown, runtime session stop, the KB / memory backends,
+fixture (deploy start, agent teardown, runtime session stop, the memory backend,
 the canary stage check, an S3 fake behind the client funnel), so a cell's
 outcome is the **authorization** decision. One test per kind builds one world and walks
 every cell on a freshly seeded row (ids carry the cell counter); every mismatch is reported
@@ -191,16 +191,15 @@ declare the envelope (the evaluation slice is pinned by
 * A genuine finding (a 500, a non-envelope error, a 2xx that does not match its schema) is
   a bug in the app, never a reason to loosen a check.
 
-## 3b. Property and model tests — memory, KB, credentials, registry (`backend/tests/property/`)
+## 3b. Property and model tests — memory, credentials, registry (`backend/tests/property/`)
 
-Deep tests for memory, knowledge bases, credentials and the registry:
+Deep tests for memory, credentials and the registry:
 Hypothesis properties and one `RuleBasedStateMachine` over the real routers / backends on the
 hermetic substrate (`tests/memory_fakes.py`, the `MagicMock` vault of
 `tests/test_identity_connections.py`, SQLite). Three rules every test follows:
 
 * **every invariant cites its contract clause** in a comment (`memory-backend.md` "Merge
-  strategy (v2)", `memory-runtime.md` "Recall", `knowledge-backend.md` "Delete contract" /
-  "Error codes", `model-credential.md` "Deletion guard", `users-and-ownership.md` §7–§8,
+  strategy (v2)", `memory-runtime.md` "Recall", `model-credential.md` "Deletion guard", `users-and-ownership.md` §7–§8,
   `registry-backend.md` "State machine"); thresholds are typed from the contract, never
   imported from the implementation (the one identity function that IS imported —
   `handler._record_id`, so seeds collide the way production does — says so);
@@ -215,9 +214,8 @@ hermetic substrate (`tests/memory_fakes.py`, the `MagicMock` vault of
 
 | file | what it drives | invariants (short) |
 |---|---|---|
-| `ledger_invariants.py` | **reusable** — `assert_ledger_invariants(SessionLocal)` / `scan_ledger` over the SQLite ledger, `assert_memory_index_invariants(docs)` / `scan_memory_index` over a memory index's documents | no orphan reference-by-convention (agent → KB pin, memory pin, registry record); registry status ∈ the registry transition table, stamps match status, `(workspace, name, version)` unique; KB rows never rest in `DELETING`, data sources inside `kb/<kb_id>/`; memory stores' strategies in the catalogue and merge knobs inside the contract bounds; identity providers one per (workspace, kind, name); memory: `superseded_by` chains resolve and are acyclic, `supersedes` members exist and are retired, no self-supersede, no two ACTIVE records ≥ 0.92 in one facts / preferences namespace. Call it at the end of every state machine / walk. |
+| `ledger_invariants.py` | **reusable** — `assert_ledger_invariants(SessionLocal)` / `scan_ledger` over the SQLite ledger, `assert_memory_index_invariants(docs)` / `scan_memory_index` over a memory index's documents | no orphan reference-by-convention (agent → memory pin, registry record); registry status ∈ the registry transition table, stamps match status, `(workspace, name, version)` unique; memory stores' strategies in the catalogue and merge knobs inside the contract bounds; identity providers one per (workspace, kind, name); memory: `superseded_by` chains resolve and are acyclic, `supersedes` members exist and are retired, no self-supersede, no two ACTIVE records ≥ 0.92 in one facts / preferences namespace. Call it at the end of every state machine / walk. |
 | `test_memory_merge_properties.py` | the extractor Lambda (`process_memory_extract`) + the hub backend over one fake substrate; `VectorEmbedder` assigns every text its vector so similarities (0.6–1.0), confidences (0–1 / null / absent) and documents without the merge fields are generated, not guessed | decision table == job counts; document delta == adds + supersedes; soft delete only on resolvable targets with stated confidence ≥ 0.6; history never resurrected; recall ⊆ active, ranked by cosine × 0.5^(age/half-life) × max(conf, 0.5) over the min(4k, 20) over-fetch; caps → one bounded consolidation pass per event, convergence, single/unknown/reused ids ignored; TTL marks ≤ 50 / event, hides on read, never deletes, never the actor summary; paraphrase metamorphic; **seam faults** (`FaultyOpenSearch` replays `OpenSearchError(429/503/502, body)` and `urllib3.exceptions.ReadTimeoutError`) → 503 `memory.backend_unavailable` / 502 `memory.unavailable`, never a traceback or body, store delete still 200, record delete of a gone row 404; the extractor's `RetryableError` classification |
-| `test_knowledge_ingest_properties.py` | `POST …/files` with random file lists (0 bytes, the per-file / total caps, non-UTF-8, 50 MB), `kb_ingest` over random documents, random create / attach / detach / delete / delete-data-source walks | refusal order `kb.no_files` → `kb.too_many_files` → `kb.upload_too_large` with no S3 write, round trip of accepted files; every object → exactly one kb-docs record, chunks iff INDEXED; mounted KB → 409 naming each agent once, unmounted → full `cleanup` block, retried delete 404, ingestion-job cache / `kb_cleanup` degrade never 5xx; ledger scan after every step |
 | `test_credential_reference_matrix.py` | `DELETE /api/identity/connections/{kind}/{name}` as a 120-cell random matrix: kind × referrers (own / other / admin / deleted pin, model provider, tool auth) × role (admin, member ± `identity.manage`) × shared / isolated × order (delete, repoint, rename provider) | 403 before any guard for a member without the permission; `identity.connection_referenced` before `identity.in_use` before `identity.external_connection` before 404; `referenced_by` / `total` / `truncated` follow the viewer's masked list; repoint lifts, rename keeps; secrets never echoed; ledger clean |
 | `test_registry_state_machine.py` | `RegistryMachine` — four actors (config admin, admin account, two members) × register / NULL-creator rows / PUT (description, url, SKILL.md) / DELETE / reimport / `/action` / reads × shared / isolated toggles, `LAUNCHPAD_REGISTRY_SM_EXAMPLES` (default 25) | §8 creator-or-admin on content mutations (403 with the creator detail before any type / status check; NULL creator → admins), §7 reads shared in both modes, registry transitions legal only (409 `registry.invalid_transition` with from / to), description edits keep status + version, content edits → DRAFT + minor bump, decisions never change the version, same-name register refused, deleted → 404 everywhere; invariants: ledger scan, list == model for every actor, live skill records have their files |
 
@@ -321,7 +319,7 @@ these two suites make it red in `make verify` instead of after the user clicks p
 `deployer.pipeline.MethodCapabilities` carries, next to the artifact flags, the method's
 **creation-time option domain**: `builtin_tools`, `tool_types` (ToolRef types rendered
 without auth), `tool_auth_modes` (acting modes of an authenticated rest / mcp tool; empty =
-no identity channel), `native_tools`, `protocols`, `memory`, `knowledge_bases`, `byoc_kinds`,
+no identity channel), `native_tools`, `protocols`, `memory`, `byoc_kinds`,
 `requires` (workspace resource keys needed from the first stage; a Gateway tool additionally
 needs `gateway_id`, a `container_source` artifact `codebuild_project`). Each method declares it at its `register_method` call
 (`harness_local.py`, `zip_runtime.py` ×2, `byoc.py`). Three consumers read it and nothing
@@ -329,12 +327,12 @@ else:
 
 | consumer | where |
 |---|---|
-| creation-time validation | `schemas.agent.validate_against_method(spec, caps, workspace)` through `services/method_validation.require_method_support` — called by `POST /api/agents` and `routers.agents._start_redeploy` (every re-publish), before any row / job / AWS call. 422 `agent.method_unsupported {method, field, value, supported}`; 409 `workspace.resource_missing {resource, how_to_fix}`; with the request's `db`, `require_known_references` adds 422 `agent.reference_missing {field, value, kind, how_to_fix}` for a `knowledge_bases[].kb_id` no ledger row of the workspace has (the one ledger lookup of the validator). `agent.builtin_unsupported` is an alias: a `tools.builtin` refusal carries it as `detail.legacy_code`. |
+| creation-time validation | `schemas.agent.validate_against_method(spec, caps, workspace)` through `services/method_validation.require_method_support` — called by `POST /api/agents` and `routers.agents._start_redeploy` (every re-publish), before any row / job / AWS call. 422 `agent.method_unsupported {method, field, value, supported}`; 409 `workspace.resource_missing {resource, how_to_fix}`; with the request's `db`, `require_known_references` adds 422 `agent.reference_missing {field, value, kind, how_to_fix}` for a skill path no Registry record of the workspace has. `agent.builtin_unsupported` is an alias: a `tools.builtin` refusal carries it as `detail.legacy_code`. |
 | publication | `GET /api/capabilities.methods[<method>]` = `MethodCapabilities.as_dict()`; `GET /api/tools` builtin rows' `methods` are derived from it (`routers.tools.builtin_methods`) |
 | the wizard | `lib/capabilities.ts` (`useMethodCapabilities`) → `lib/agent-spec.ts optionOffered / flagOffered / builtinOffered`; `MethodSections.tsx` **disables** (never hides) a builtin / native tool / protocol / byoc artifact kind the current method does not declare, with the reason as the tooltip; a null declaration (older server, outage) offers everything and the server's 422 decides |
 
 `tests/test_method_capabilities.py` pins `BUILTIN_RUNTIME_TOOLS.keys() == caps("harness").
-builtin_tools`, the schema constants (`KB_METHODS`, `TOOL_AUTH_METHODS`, `A2A_CONSUMER_METHODS`,
+builtin_tools`, the schema constants (`TOOL_AUTH_METHODS`, `A2A_CONSUMER_METHODS`,
 `SUPPORTED_ACTING_MODES`) to the declarations, and freezes the wire form in
 `tests/fixtures/method_capabilities.json`; `frontend/src/lib/method-capabilities.test.ts`
 reads that file and pins `BUILTIN_TOOLS`, `SUPPORTED_ACTING_MODES`, `HARNESS_NATIVE_TOOLS`,
@@ -344,9 +342,9 @@ reads that file and pins `BUILTIN_TOOLS`, `SUPPORTED_ACTING_MODES`, `HARNESS_NAT
 #### 6.3.2 The creation matrix
 
 Dimensions: method (3) × builtin (none / code-interpreter / browser) × tool_type (none /
-gateway / mcp / mcp_auth / rest / a2a) × protocol (http / a2a) × memory (on / off) × kb (0 / 1)
+gateway / mcp / mcp_auth / rest / a2a) × protocol (http / a2a) × memory (on / off)
 × native (none / shell) × byoc_kind (code_zip / container_source / container_image; byoc only);
-builtin also carries an unknown name and kb a missing id.
+builtin also carries an unknown name.
 Coverage: a greedy **pairwise** covering array (in-file generator, no dependency) plus every
 **single-factor** cell on each method's baseline, plus two degraded workspaces on the
 baselines (`ws=no_bucket`, `ws=no_gateway`) — 73 cells, ~20 s on 8 workers. Hermetic: deploy
@@ -511,7 +509,7 @@ the finite set of paths a tester would want to see run on every build.
 | `eval_run` | absent · queued · completed · completed_dataset_gone · failed · stopped · deleted — 23 | create (201 / 400 `agent.not_active` / 422 `no_evaluators`), the held queue dispatching into the hermetic worker (completed / failed), stop (202 queued / 409 terminal), delete (200 failed·stopped / 409 completed / 404), recheck, rerun (differential against `POST /runs`), compare (200 scenario-aligned / 422 with a queued side), the dataset's in-use guard before and after the run finished |
 | `runtime_canary` | absent · fresh · ready · traffic_sent · verdict_recorded (each of the three once per ramp stage) · rollback_began · completed · rolled_back · cleaned — 46 | the ramp (setup → traffic → verdict → advance → … → complete at 1/99), every `stage_not_ready` refusal, 422 `dataset_required`, 404 `canary.not_found` for another member on every action, `verdict` included (users-and-ownership §7.6: a canary is its starter's, the agent's creator's and an administrator's; users-and-ownership §8's 403 for the agent's creator on a canary somebody else started is `tests/model/test_canary_state_machine.py` and `tests/test_mutation_ownership.py`), rollback as the safety valve, a rollback whose restore build fails (still running, split `STOPPED`, only `rollback` accepted, the retry finishes it — evaluation-engine.md §30.10), idempotent cleanup, create refusals (400 `agent_not_active`, 409 `already_running`) |
 | `memory_record` | absent · active · superseded · soft_deleted · consolidated · gone — 14 | the extractor's `add` / duplicate / `update` / `supersede` / `delete` (≥ 0.6 soft, < 0.6 noop) / consolidation over the cap, `list_records` hiding inactive rows, the console delete (200 / 404 `memory.not_found` / 403 `record_forbidden`) |
-| `reference` | wired · agent_gone · agent_gone_memory_gone · run_done · run_done_dataset_gone · canary_done · canary_done_evaluator_gone · kb_gone — 23 | every cross-entity guard: KB / memory / dataset / evaluator deletes while an agent, run or canary points at them (409 `*.in_use` / `has_attached_agents`, 403 for a member's `force`), the same deletes once the referrer is gone or finished, and what the deleted agent's id answers on chat / run create / canary create |
+| `reference` | wired · agent_gone · agent_gone_memory_gone · run_done · run_done_dataset_gone · canary_done · canary_done_evaluator_gone — 19 | every cross-entity guard: memory / dataset / evaluator deletes while an agent, run or canary points at them (409 `*.in_use`, 403 for a member's `force`), the same deletes once the referrer is gone or finished, and what the deleted agent's id answers on chat / run create / canary create |
 | `workspace` | absent · registered · probed · s_validate … s_policy (one node per stage, the job interrupted before the next) · ready · failed_early · failed_mid · detached · purged — 38 | register (201), the validate-only probe (202 → job succeeded, status handed back), the full job one stage per edge through the real `execute_bootstrap_job` (interrupted / resumed between every pair), a permission denial at `validate-access` and a foreign-bucket failure at `storage`, the resume from both (carried-forward stages), detach (200 / 409 `in_use`), purge (200 with `resource_keys` / 409 `purge_refused`), 409 `bootstrap_conflict`, 422 `bootstrap_stages_unsupported`, 409 `workspace.not_ready` writes, 403 for a member, 404 after removal (§6.10) |
 | `policy_principal` | absent · engine_created · policy_published · attached_a · attached_ab · decided · audited · a_unguarded — 13 | one policy ENGINE attached to two gateways — the Global AgentCore Policy model of contract amendment 11 : the administrator creates an engine (201; a member's 403 and a duplicate name's 409 `policy_engine.name_taken` as refusals), publishes a policy into it (201 draft `log_only` → publish → promote; the engine's ONE Dogwood set installed on every fake shard under the ENGINE id as `<engine>-<n>`, no bundle written yet), attaches it to gateway A in `ENFORCE` (200; the `/3` bundle written BEFORE the Lambda attach; `enforce` spelling → 422 `gateway.policy_engine_mode_invalid` rewrites nothing) and to gateway B in `LOG_ONLY` (two bundles naming the same set, differing only in gateway and mode), deleting the attached engine → 409 `policy_engine.attached`; the interceptor Lambda in-process over each bundle decides the SAME denied call — refused through A (I8 `-32002`, line `mode: ENFORCE`, `gateway_id: A`) and passed through B with a `would_deny` line (`LOG_ONLY`, `gateway_id: B`); the hub ingests both lines (`gateway_id` / `engine_id` per row, `ingested_at`) and `GET /api/policy-engines/{eid}/decisions?gateway_id=` filters per gateway; detaching A (200) rewrites bundle A with `attachment: null`, detaches the Lambda, leaves B and the rows alone, and a call through A then passes without a line (unguarded). Every edge cites an amendment-11 sentence |
 
@@ -646,10 +644,9 @@ The other pairings:
 * `agent_x_run` runs the evaluation-run graph on the agent the agent graph created and injects
   the delete and the redeploy while runs are queued or finished. A run or rerun on a non-active
   agent is `400 agent.not_active` (evaluation-engine.md §23).
-* `agent_x_kbmem` has an agent whose spec mounts a knowledge base and pins a managed memory
-  store, a live chat on it, and the KB and memory deletes (plain and `?force=true`) landing at
-  their own steps. They answer `409 kb.has_attached_agents` and `409 memory.in_use` while the
-  agent lives, and 200 once it is deleted.
+* `agent_x_memory` has an agent whose spec pins a managed memory store, a live chat on it, and
+  the memory delete landing at its own step. It answers `409 memory.in_use` while the agent
+  lives, and 200 once it is deleted.
 * `canary_x_dataset` deletes the canary's replay dataset mid-walk. Every later
   `traffic {dataset_id}` is the dataset's 404 and the canary row is unchanged.
 * `agent_x_offboarding` walks the chat graph on a member's agent while the administrator
@@ -688,9 +685,7 @@ graph (`drive_second_agent`). `LAUNCHPAD_MATRIX_REPORT=<path.jsonl>` appends eve
 observations.
 
 **The strip / unlink oracles (`test_graph_strip_oracle.py`)** cover every force / delete seam of
-the self-hosted ports: the KB force strips every mounting
-agent (creator's, another member's) and refuses as a whole while a mount is `deploying` (409
-`agent.deploy_in_progress`, nothing written); the memory store delete is
+the self-hosted ports: the memory store delete is
 409 `memory.in_use` while a live agent pins it and `404 memory.not_managed` once dropped; the
 dataset / evaluator admin force deletes with `forced: true` while the referencing rows keep
 their dangling id (evaluation-engine.md §22 — a queued run's `dataset_id`, an online config's evaluator).
@@ -755,7 +750,7 @@ propagate), `zip_method.delete_agent_resources`, the chat producer or the real i
 fake data plane for the SSE-level shapes, the `/v1` sync wrapper, the StopRuntimeSession plane,
 the eval worker's `invoke_errors` / judge, the extractor's and the hub's OpenSearch (a once-only
 fault at the candidate read or at one of the op's writes; the hub's `get_doc` / `delete_doc` /
-`update_doc` / `search`), the memory store's S3 / OpenSearch purge, the KB cleanup steps — drives
+`update_doc` / `search`), the memory store's S3 / OpenSearch purge — drives
 the edge, judges the answer, and returns the node the CONTRACT says the entity is in now
 (`fault_dst`, pure: the walk is planned from it). The classmethod `fault_shapes(edge, family)`
 says which shapes an edge can serve (with `at` variants: the stage, the OpenSearch method, the
@@ -775,8 +770,7 @@ replay attempt).
   replayed on the SAME pre-assigned session; an errored scenario is one error record per
   evaluator and a completed-with-errors run; only every scenario failing fails the run),
   memory-backend.md "Error codes" + `routers/memory._guard` (429 / 5xx → 503, transport → 502,
-  404 → 404; nothing removed on a failed delete), handler.py `RetryableError`, the KB delete (every KB
-  storage step best-effort, the pending ones to a `kb_cleanup` job named in the response);
+  404 → 404; nothing removed on a failed delete), handler.py `RetryableError`;
 * **no half-written row** — the per-table digest before / after the faulted step must differ only
   in the tables the contract's failure state names (`Outcome.writes`: the Job / Deployment /
   Agent of a failed stage, a turn's three tables, a run's two, the memory index for an applied

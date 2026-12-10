@@ -27,7 +27,7 @@
             contextWindow: !!js Number(process.env.LAUNCHPAD_DSH_CONTEXT_WINDOW || 128000)
             maxTokens: !!js Number(process.env.LAUNCHPAD_DSH_MAX_TOKENS || 8192)
 
-# -- prompt: the platform owns it (system prompt + KB / A2A sections, config bundle) ---------
+# -- prompt: the platform owns it (system prompt + A2A section, config bundle) --------------
 - id: system-prompt
   config:
     includeHarnessIdentity: false
@@ -66,7 +66,7 @@
   disabled: true
 
 # -- off: everything the AgentSpec does not declare. The agent's tools are the platform's -----
-#    (Gateway, knowledge bases, builtins, A2A peers), served over the loopback MCP bridge.
+#    (Gateway, builtins, A2A peers), served over the loopback MCP bridge.
 - id: tool-bash
   disabled: true
 - id: tool-pwsh

@@ -71,6 +71,7 @@ from .service_mode import (
     LIST_TOOL_NAME,
     CallGate,
     ConcurrencyBound,
+    NamespaceNames,
     ServiceConfig,
     ServiceControl,
     ServiceRefusal,
@@ -89,7 +90,7 @@ TOOL_NAMES = ("list_metrics", "describe_schema", "query", "translate_sparql", "r
 # endpoint serves the user of the call may use. It has no stock tool behind it.
 LIST_TOOL = LIST_TOOL_NAME
 SERVICE_TOOL_NAMES = (*TOOL_NAMES, LIST_TOOL)
-# How long listing may take: one grant lookup per open namespace, ten at most.
+# How long listing may take: one grant lookup and one name read per open namespace, ten at most.
 _LIST_WAIT_S = 20.0
 _LIST_HINT = "Pass the namespaceId of one of these as the namespaceId argument of the other tools."
 _LIST_EMPTY_HINT = (
@@ -369,14 +370,16 @@ class ServiceTools:
         gate: CallGate | None = None,
         verifier: EndUserVerifier | None = None,
         may_view: MayView | None = None,
+        names: NamespaceNames | None = None,
     ) -> None:
-        """``stock`` maps each tool name to the stock tool; ``may_view`` answers for the list of data domains."""
+        """``stock`` maps each tool name to the stock tool; ``may_view`` and ``names`` serve the data domain list."""
         missing = [name for name in TOOL_NAMES if name not in stock]
         if missing:
             raise ValueError(f"stock tools missing: {missing}")
         self._config = config
         self._stock = stock
         self._may_view = may_view
+        self._names = names or NamespaceNames(config)
         self._gate = gate or CallGate(config)
         self._verifier = verifier or EndUserVerifier(config)
         self._bound = ConcurrencyBound(config.max_concurrent)
@@ -468,19 +471,21 @@ class ServiceTools:
     # ── the list of data domains ────────────────────────────────────────────
 
     async def _visible(self, control: ServiceControl) -> list[dict[str, str]]:
-        """The open namespaces the verified user of this call may view, with the names recorded for them.
+        """The open namespaces the verified user of this call may view, each with its name.
 
         One question to the grant resolver per open namespace, for the user verified for
         this call. "No" leaves the namespace out; a question that cannot be answered
         fails the whole call - a list that silently lacks a namespace would read as "you
-        have no access there".
+        have no access there". The name is the namespace's own record (``NamespaceNames``),
+        else the one recorded at a console opening, else none.
         """
         if self._may_view is None:
             raise GrantResolutionError("the list of data domains is not available on this endpoint")
         visible: list[dict[str, str]] = []
         for namespace in control.namespaces:
             if await self._may_view(namespace):
-                visible.append({"namespaceId": namespace, **control.labels.get(namespace, {})})
+                label = await asyncio.to_thread(self._names.label, namespace)
+                visible.append({"namespaceId": namespace, **(label or control.labels.get(namespace, {}))})
         return visible
 
     async def list_data_domains(self, ctx: Context) -> str:
@@ -773,9 +778,10 @@ def register_service_tools(
     gate: CallGate | None = None,
     verifier: EndUserVerifier | None = None,
     may_view: MayView | None = None,
+    names: NamespaceNames | None = None,
 ) -> ServiceTools:
     """Replace the six stock tools on ``mcp`` with their service versions, and add the list of data domains."""
-    tools = ServiceTools(config, stock, gate=gate, verifier=verifier, may_view=may_view)
+    tools = ServiceTools(config, stock, gate=gate, verifier=verifier, may_view=may_view, names=names)
     for name in TOOL_NAMES:
         mcp.remove_tool(name)
         mcp.add_tool(getattr(tools, name), name=name, annotations=READ_ONLY)

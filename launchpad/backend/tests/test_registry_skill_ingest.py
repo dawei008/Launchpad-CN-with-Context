@@ -8,70 +8,24 @@ import zipfile
 import app.routers.registry as registry_router
 import app.services.registry_console as console_mod
 from app.core.errors import AppError
-from app.services import aws_clients
-from app.services import registry_backend as reg
 from app.services import skill_ingest as si
-from app.services.registry_local import LocalRegistryBackend
 from tests.conftest import ws_ctx
-from tests.skill_records import unversioned, version_prefix
+from tests.skill_records import (
+    SKILL_MD,
+    SkillBucketS3,
+    multifile_zip,
+    registry_on,
+    unversioned,
+    version_prefix,
+)
 
 WS = ws_ctx({"artifacts_bucket": "bkt"})
 
-SKILL_MD = (
-    "---\nname: meeting-summarizer\ndescription: Summarize meetings\n"
-    "version: 0.3.0\n---\n# md\n"
-)
-
-
-class FakeS3:
-    def __init__(self):
-        self.uploaded: list[str] = []
-        self.deleted: list[str] = []
-
-    def upload_file(self, src, bucket, key):
-        self.uploaded.append(key)
-
-    def delete_object(self, Bucket, Key):  # noqa: N803 (boto3 kwarg names)
-        self.deleted.append(Key)
-
-    def delete_objects(self, Bucket, Delete, **kw):  # noqa: N803 — boto kwargs
-        for obj in Delete.get("Objects", []):
-            self.delete_object(Bucket=Bucket, Key=obj["Key"])
-        return {"Deleted": [{"Key": o["Key"]} for o in Delete.get("Objects", [])]}
-
-    def get_paginator(self, op):
-        """the post-upload prune lists the prefix — what is uploaded and not
-        deleted."""
-        assert op == "list_objects_v2"
-        live = [k for k in self.uploaded if k not in self.deleted]
-
-        class _Pages:
-            def paginate(self, Bucket, Prefix):  # noqa: N803
-                yield {"Contents": [{"Key": k} for k in live if k.startswith(Prefix)]}
-
-        return _Pages()
-
-
-def _multifile_zip() -> bytes:
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w") as zf:
-        zf.writestr("SKILL.md", SKILL_MD)
-        zf.writestr("scripts/helper.py", "print(1)\n")
-        zf.writestr("references/doc.md", "# doc\n")
-    return buf.getvalue()
-
-
-def _patch_aws(monkeypatch, fake_s3) -> LocalRegistryBackend:
-    monkeypatch.setattr(aws_clients, "client", lambda *a, **k: fake_s3)
-    backend = LocalRegistryBackend()
-    reg.set_backend(backend)
-    return backend
-
 
 def test_register_skill_bundle_uploads_all_files_and_stamps_source(monkeypatch):
-    fake = FakeS3()
-    _patch_aws(monkeypatch, fake)
-    bundle = si.bundle_from_zip(_multifile_zip())
+    fake = SkillBucketS3()
+    registry_on(monkeypatch, fake)
+    bundle = si.bundle_from_zip(multifile_zip())
     try:
         record = console_mod.register_skill_bundle(bundle, WS)
     finally:
@@ -94,14 +48,14 @@ def test_register_skill_bundle_uploads_all_files_and_stamps_source(monkeypatch):
 def test_register_skill_bundle_uploads_nothing_on_record_failure(monkeypatch):
     """the record is claimed BEFORE the upload — a failed record write leaves
     no S3 object at all."""
-    fake = FakeS3()
-    backend = _patch_aws(monkeypatch, fake)
+    fake = SkillBucketS3()
+    backend = registry_on(monkeypatch, fake)
 
     def boom(*a, **k):
         raise RuntimeError("registry down")
 
     monkeypatch.setattr(backend, "upsert_record", boom)
-    bundle = si.bundle_from_zip(_multifile_zip())
+    bundle = si.bundle_from_zip(multifile_zip())
     try:
         try:
             console_mod.register_skill_bundle(bundle, WS)
@@ -116,8 +70,8 @@ def test_register_skill_bundle_uploads_nothing_on_record_failure(monkeypatch):
 def test_register_skill_bundle_cleans_up_on_upload_failure(monkeypatch):
     """A mid-batch upload failure after the claim: every uploaded object is deleted and
     the claimed record is dropped (no orphan prefix, no record pointing at missing files)."""
-    fake = FakeS3()
-    backend = _patch_aws(monkeypatch, fake)
+    fake = SkillBucketS3()
+    backend = registry_on(monkeypatch, fake)
     real_upload = fake.upload_file
 
     def flaky(src, bucket, key):
@@ -126,7 +80,7 @@ def test_register_skill_bundle_cleans_up_on_upload_failure(monkeypatch):
         real_upload(src, bucket, key)
 
     fake.upload_file = flaky
-    bundle = si.bundle_from_zip(_multifile_zip())
+    bundle = si.bundle_from_zip(multifile_zip())
     try:
         try:
             console_mod.register_skill_bundle(bundle, WS)
@@ -141,8 +95,8 @@ def test_register_skill_bundle_cleans_up_on_upload_failure(monkeypatch):
 
 
 def test_register_skill_bundle_rejects_bad_name(monkeypatch):
-    fake = FakeS3()
-    _patch_aws(monkeypatch, fake)
+    fake = SkillBucketS3()
+    registry_on(monkeypatch, fake)
     bundle = si.bundle_from_inline("---\nname: Bad Name\n---\n# x")
     try:
         try:
@@ -158,8 +112,8 @@ def test_register_skill_bundle_rejects_bad_name(monkeypatch):
 def test_register_skill_bundle_rejects_oversized_descriptor(monkeypatch):
     """A file list whose JSON descriptor exceeds the AWS 102,400-byte cap is
     refused at the Launchpad layer before any S3 object is created."""
-    fake = FakeS3()
-    _patch_aws(monkeypatch, fake)
+    fake = SkillBucketS3()
+    registry_on(monkeypatch, fake)
     bundle = si.bundle_from_inline(SKILL_MD)
     # forge a file list that serializes well past the cap without touching disk
     bundle.files = [f"references/{'d' * 500}/doc-{i}.md" for i in range(200)]
@@ -177,8 +131,8 @@ def test_register_skill_bundle_rejects_oversized_descriptor(monkeypatch):
 
 def test_inline_register_skill_stamps_inline_source(monkeypatch):
     """The inline paste path records source.kind == inline."""
-    fake = FakeS3()
-    _patch_aws(monkeypatch, fake)
+    fake = SkillBucketS3()
+    registry_on(monkeypatch, fake)
     record = console_mod.register_skill(WS, "meeting-summarizer", "", SKILL_MD)
     definition = json.loads(
         record["descriptors"]["agentSkills"]["skillDefinition"]["inlineContent"]
@@ -202,7 +156,7 @@ def test_inspect_then_import_happy_path(client, monkeypatch):
 
     res = client.post(
         "/api/registry/skills/inspect",
-        files={"file": ("bundle.zip", _multifile_zip(), "application/zip")},
+        files={"file": ("bundle.zip", multifile_zip(), "application/zip")},
     )
     assert res.status_code == 200
     body = res.json()
@@ -278,7 +232,7 @@ def test_import_name_conflict_reported_per_item(client, monkeypatch):
     monkeypatch.setattr(registry_router.console, "register_skill_bundle", conflict)
     inspect = client.post(
         "/api/registry/skills/inspect",
-        files={"file": ("bundle.zip", _multifile_zip(), "application/zip")},
+        files={"file": ("bundle.zip", multifile_zip(), "application/zip")},
     )
     sid = inspect.json()["staging_id"]
     imp = client.post("/api/registry/skills/import", json={
@@ -296,7 +250,7 @@ def test_import_name_conflict_reported_per_item(client, monkeypatch):
 def test_import_expired_staging_swept(client, monkeypatch):
     inspect = client.post(
         "/api/registry/skills/inspect",
-        files={"file": ("bundle.zip", _multifile_zip(), "application/zip")},
+        files={"file": ("bundle.zip", multifile_zip(), "application/zip")},
     )
     sid = inspect.json()["staging_id"]
     registry_router._staging[sid]["expires"] = 0.0  # force-expire
@@ -316,7 +270,7 @@ def test_import_cross_workspace_staging_is_404_and_not_consumed(client, monkeypa
     monkeypatch.setattr(registry_router.console, "register_skill_bundle", must_not_register)
     inspect = client.post(
         "/api/registry/skills/inspect",
-        files={"file": ("bundle.zip", _multifile_zip(), "application/zip")},
+        files={"file": ("bundle.zip", multifile_zip(), "application/zip")},
     )
     sid = inspect.json()["staging_id"]
     # simulates "staged in workspace A, imported from workspace B": the entry
@@ -337,7 +291,7 @@ def test_import_cross_principal_staging_is_404_and_not_consumed(client, monkeypa
     monkeypatch.setattr(registry_router.console, "register_skill_bundle", must_not_register)
     inspect = client.post(
         "/api/registry/skills/inspect",
-        files={"file": ("bundle.zip", _multifile_zip(), "application/zip")},
+        files={"file": ("bundle.zip", multifile_zip(), "application/zip")},
     )
     sid = inspect.json()["staging_id"]
     registry_router._staging[sid]["owner_principal"] = "someone-else"

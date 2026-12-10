@@ -6,11 +6,8 @@ import { Icon } from "../../../components/Icon";
 import {
   type AgentForm,
   type AttachableAgent,
-  type AttachableKb,
   type AttachableMcp,
   type AttachableSkill,
-  resolveKb,
-  selectableKbs,
   sameSkill,
   skillNameFromPath,
   toggle,
@@ -36,7 +33,6 @@ export interface WizardCatalogs {
   /** APPROVED A2A records — other Launchpad agents mountable as ask_<agent> tools */
   agents: AttachableAgent[];
   skills: AttachableSkill[];
-  kbCatalog: AttachableKb[];
   memories: MemoryResourceRow[];
   /** per deploy method, the creation-time option domain (`GET /api/capabilities.methods`);
    *  null while unknown — then everything is offered and the server's 422 decides */
@@ -234,18 +230,16 @@ export function ModelCard({
   );
 }
 
-/** Skills (registry catalog + custom zip / git sources) and managed KBs. */
-export function SkillsKbCard({
+/** Skills (registry catalog + custom zip / git sources). */
+export function SkillsCard({
   form,
   set,
   cat,
   customSkills,
   setCustomSkills,
-  kbNote,
 }: SectionProps & {
   customSkills: WizardUi["customSkills"];
   setCustomSkills: Dispatch<SetStateAction<WizardUi["customSkills"]>>;
-  kbNote: string;
 }) {
   const { t } = useTranslation();
   const toast = useV2Toast();
@@ -255,7 +249,6 @@ export function SkillsKbCard({
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<{ stagingId: string; skills: InspectedSkill[]; picked: number[] } | null>(null);
 
-  const kbs = selectableKbs(cat.kbCatalog);
   const extraSkills = form.skills
     .filter((path) => !cat.skills.some((s) => sameSkill(s.path, path)))
     .map((path) => {
@@ -270,12 +263,6 @@ export function SkillsKbCard({
           </>
         ),
       };
-    });
-  const extraKbs = form.selectedKbs
-    .filter((id) => !kbs.some((k) => k.kb_id === id))
-    .map((id) => {
-      const info = resolveKb(id, cat.kbCatalog, []);
-      return { key: id, label: info.name, hint: info.description || info.name };
     });
 
   const toggleSkill = (path: string) => {
@@ -340,7 +327,7 @@ export function SkillsKbCard({
 
   const gitValid = gitUrl.trim().startsWith("https://");
   return (
-    <Card title={t("v2.agents.wizard.skillsKb")}>
+    <Card title={t("v2.agents.wizard.skills")}>
       <div className="v2-form">
         <Field label={t("v2.agents.wizard.skills")} hint={t("v2.agents.wizard.skillsHintSources")}>
           {cat.loading ? (
@@ -420,19 +407,6 @@ export function SkillsKbCard({
               </div>
             </div>
           )}
-        </Field>
-        <Field label={t("v2.agents.kbTitle")} hint={kbNote}>
-          <CheckList
-            items={kbs}
-            keyOf={(kb) => kb.kb_id}
-            labelOf={(kb) => kb.name}
-            hintOf={(kb) => kb.description || kb.name}
-            selected={form.selectedKbs}
-            onToggle={(id) => set({ selectedKbs: toggle(form.selectedKbs, id) })}
-            empty={t("v2.agents.wizard.noKbs")}
-            extra={extraKbs}
-            testId="v2-agent-kbs"
-          />
         </Field>
       </div>
     </Card>

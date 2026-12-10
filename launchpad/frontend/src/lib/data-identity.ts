@@ -15,6 +15,7 @@
 export const DATA_IDENTITY_REASONS = [
   "builtin_admin",
   "unsupported_runtime",
+  "interceptor_missing",
   "token_unavailable",
   "provider_unsupported",
   "token_too_large",

@@ -55,7 +55,7 @@ def _next_turn(job, s3) -> dict:
     """``payload.launchpad`` of the next turn the worker sends — or the refusal."""
     tokens = worker_tokens.for_sink(job.spec, _Sink(s3, job.job_id))
     session = worker_tokens.with_identity(
-        {"session_id": SID, "launchpad_meta": None}, tokens, job_id=job.job_id)
+        {"session_id": SID, "launchpad_meta": None}, tokens)
     return dict(session.get("launchpad_meta") or {})
 
 
@@ -269,17 +269,17 @@ def test_the_worker_reads_the_file_before_every_turn():
 
     held = _holder(read, {"principal": True, "coa": False}, clock)
     for _turn in range(5):
-        held.parts()
+        held.principal()
     assert len(reads) == 5
     files[worker_tokens.tokens_key(JOB)] = _file_body(
         ended={"code": eval_tokens.CODE_INACTIVE, "message": "may not act"})
     with pytest.raises(worker_tokens.ReplayIdentityError) as refused:
-        held.parts()  # the token it read a moment ago had 15 minutes left
+        held.principal()  # the token it read a moment ago had 15 minutes left
     assert refused.value.code == eval_tokens.CODE_INACTIVE
     # an ended credential stays ended, whatever the file says later (and is not read again)
     files[worker_tokens.tokens_key(JOB)] = _file_body(token=_principal_token(1_900.0))
     with pytest.raises(worker_tokens.ReplayIdentityError):
-        held.parts()
+        held.principal()
     assert len(reads) == 6
 
 
@@ -287,13 +287,13 @@ def test_a_job_that_needs_no_part_reads_the_file_too():
     clock = [1_000.0]
     files: dict[str, bytes] = {}
     held = _holder(files.get, {"principal": False, "coa": False}, clock)
-    assert held.parts() == (None, None)  # no file: nothing needed, nothing sent with it
+    assert held.principal() is None  # no file: nothing needed, nothing sent with it
     files[worker_tokens.tokens_key(JOB)] = _file_body(token=_principal_token(1_900.0))
-    assert held.parts() == (None, None)  # a part the job does not need is never sent
+    assert held.principal() is None  # a part the job does not need is never sent
     files[worker_tokens.tokens_key(JOB)] = _file_body(
         ended={"code": eval_tokens.CODE_TARGET_CHANGED, "message": "the agent changed"})
     with pytest.raises(worker_tokens.ReplayIdentityError) as refused:
-        held.parts()
+        held.principal()
     assert refused.value.code == eval_tokens.CODE_TARGET_CHANGED
 
 
@@ -310,26 +310,26 @@ def test_a_bucket_that_cannot_be_read_is_not_a_reason_to_go_on_for_long():
         return state["body"]
 
     held = _holder(read, {"principal": True, "coa": False}, clock)
-    token, _coa = held.parts()
+    token = held.principal()
     state["down"] = True
     clock[0] += worker_tokens.CONFIRM_GRACE_S  # exactly the grace: still stands
-    assert held.parts()[0] == token
+    assert held.principal() == token
     clock[0] += 1.0
     with pytest.raises(worker_tokens.ReplayIdentityError) as refused:
-        held.parts()
+        held.principal()
     assert refused.value.code == worker_tokens.CODE_UNCONFIRMED
     clock[0] += 500.0
     with pytest.raises(worker_tokens.ReplayIdentityError):
-        held.parts()  # still down: still not sent
+        held.principal()  # still down: still not sent
     state["down"] = False  # the bucket answers again: the file is the word once more
-    assert held.parts()[0] == token
+    assert held.principal() == token
     state.update(down=True)
     state["body"] = _file_body(ended={"code": eval_tokens.CODE_INACTIVE, "message": "x"})
     clock[0] += 5.0
-    assert held.parts()[0] == token  # inside the grace the old word is all there is …
+    assert held.principal() == token  # inside the grace the old word is all there is …
     state["down"] = False
     with pytest.raises(worker_tokens.ReplayIdentityError) as refused:
-        held.parts()  # … and the first read that works brings the hub's
+        held.principal()  # … and the first read that works brings the hub's
     assert refused.value.code == eval_tokens.CODE_INACTIVE
 
 
@@ -339,7 +339,7 @@ def test_a_bucket_never_read_gives_no_grace():
 
     held = _holder(read, {"principal": True, "coa": False}, [1_000.0])
     with pytest.raises(worker_tokens.ReplayIdentityError) as refused:
-        held.parts()
+        held.principal()
     assert refused.value.code == worker_tokens.CODE_UNCONFIRMED
 
 

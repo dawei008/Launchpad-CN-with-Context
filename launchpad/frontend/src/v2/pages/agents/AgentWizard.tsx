@@ -23,7 +23,6 @@ import {
   formFromStoredSpec,
   gatewaySelectionsValid,
   republishSpec,
-  resolveKb,
   type StoredAgentExtras,
 } from "../../../lib/agent-spec";
 import { type AgentInfo, api, ApiError, type ByocPythonVersion, errorMessage } from "../../../lib/api";
@@ -46,7 +45,7 @@ import {
   StrandsToolsCard,
 } from "./MethodSections";
 import { useAgentNameCheck } from "./nameCheck";
-import { MemoryCard, ModelCard, type SectionProps, SkillsKbCard, type WizardCatalogs, type WizardUi } from "./wizardKit";
+import { MemoryCard, ModelCard, type SectionProps, SkillsCard, type WizardCatalogs, type WizardUi } from "./wizardKit";
 import { IdentityCard } from "./IdentityCard";
 import { WizardReview } from "./WizardReview";
 import { DEEPSEEK_TEMPLATE_TIMEOUT_SECONDS, DEFAULT_TIMEOUT_SECONDS } from "../../../lib/agent-defaults";
@@ -147,7 +146,6 @@ export function AgentWizard({ edit }: { edit?: AgentInfo } = {}) {
 
   // Catalogs: a failed read leaves that section empty and never blocks the form.
   const attachables = useLoad(() => api.registryAttachables(), "attachables");
-  const kbs = useLoad(() => api.listAttachableKnowledgeBases(), "kbs");
   const memories = useLoad(() => api.memoryResources(), "memories");
   // an option is offered only where the method renders it — read
   // from the capability declaration; an unreadable one (null) offers everything
@@ -163,11 +161,10 @@ export function AgentWizard({ edit }: { edit?: AgentInfo } = {}) {
       remoteMcp: (attachables.data?.mcp_servers ?? []).filter((m) => !m.gateway),
       agents: attachables.data?.agents ?? [],
       skills: attachables.data?.skills ?? [],
-      kbCatalog: kbs.data?.items ?? [],
       memories: memories.data?.items ?? [],
       methodCaps,
     }),
-    [attachables.data, attachables.loading, kbs.data, memories.data, methodCaps],
+    [attachables.data, attachables.loading, memories.data, methodCaps],
   );
   const specCatalogs: AgentFormCatalogs = {
     gatewayTargets: cat.gatewayTargets,
@@ -175,7 +172,6 @@ export function AgentWizard({ edit }: { edit?: AgentInfo } = {}) {
     agents: cat.agents,
     storedGatewayConfig: initial.extras?.storedGatewayConfig ?? {},
     storedA2aConfig: initial.extras?.storedA2aConfig ?? {},
-    kbInfo: (id) => resolveKb(id, cat.kbCatalog, initial.extras?.specKbs ?? []),
   };
 
   // Switching method re-seeds the model (and the byoc allowed-models list) to the catalog
@@ -334,9 +330,7 @@ export function AgentWizard({ edit }: { edit?: AgentInfo } = {}) {
   // changing either on re-publish), so both are shown read-only
   const converted = Boolean((edit?.spec as { code_bundle?: unknown } | undefined)?.code_bundle);
   const section = { form, set, cat, err, nameLocked: Boolean(edit), promptLocked: converted };
-  const skillsKb = (kbNote: string) => (
-    <SkillsKbCard {...section} customSkills={customSkills} setCustomSkills={setCustomSkills} kbNote={kbNote} />
-  );
+  const skillsCard = <SkillsCard {...section} customSkills={customSkills} setCustomSkills={setCustomSkills} />;
   const modelCard = (extra: Partial<Parameters<typeof ModelCard>[0]> = {}) => (
     <ModelCard
       form={form}
@@ -433,7 +427,7 @@ export function AgentWizard({ edit }: { edit?: AgentInfo } = {}) {
           <BasicCard {...section} />
           {modelCard({ knobs: true })}
           <HarnessToolsCard {...section} />
-          {skillsKb(t("create.configure.kbNote"))}
+          {skillsCard}
           <FilesystemCard form={form} set={set} touched={touched} />
           <MemoryCard {...section} loop />
         </>
@@ -457,7 +451,7 @@ export function AgentWizard({ edit }: { edit?: AgentInfo } = {}) {
               onRetry={connectionsLoad.reload}
             />
           )}
-          {skillsKb(t("create.configure.kbNoteDirect"))}
+          {skillsCard}
           <FilesystemCard form={form} set={set} touched={touched} />
           <MemoryCard {...section} loop={false} note={t("create.configure.note")} />
         </>

@@ -1,6 +1,6 @@
 [project]
 name = "coa-metrics"
-version = "1.0.9"
+version = "1.0.10"
 description = "Metric Service for Context Ontology Accelerator"
 requires-python = ">=3.12"
 

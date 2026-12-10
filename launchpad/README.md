@@ -2,7 +2,7 @@
 
 一个把 **Agent 创建 → 部署 → 对话 → 工具授权 → 观察 → 评测** 串成一条流程的控制台。基于 [AWS Samples 的 AgentCore Launchpad](https://github.com/aws-samples/sample-agentcore-launchpad) 扩展，使用 React、FastAPI、AWS CDK 和 Amazon Bedrock AgentCore 构建。
 
-本仓库的部署入口在 **AWS 中国（宁夏）`cn-northwest-1`** 完成验证，部署脚本目前只接受该区域。中国区的 Harness、Registry、Knowledge Base、Memory 与 Cedar 策略均为自建实现，与 Global 托管服务的部署说明不通用。
+本仓库的部署入口在 **AWS 中国（宁夏）`cn-northwest-1`** 完成验证，部署脚本目前只接受该区域。中国区的 Harness、Registry、Memory 与 Cedar 策略均为自建实现，与 Global 托管服务的部署说明不通用。
 
 本目录是整合仓库里的 Launchpad 部分（`launchpad/`），与 COA（`coa/`）一起发布：一个不可变标签钉住两个产品的版本。仓库不附带任何数据库或凭据，新部署的台账是空的。
 
@@ -37,7 +37,6 @@
 | Agent 创建与部署 | 自建 Harness、平台生成的 Strands Agent、BYOC 代码包或容器，统一部署到 AgentCore Runtime；控制台流式对话或 API 调用 | — |
 | MCP、工具与 Skills | 注册、审核、挂载工具和技能；通过 Gateway 接入 Lambda、REST API 或外部 MCP 服务 | 企业系统的网络、凭据与接口需另行配置 |
 | Cedar 工具授权 | 策略编辑、校验、发布、模拟、审计；一次工具调用判两步，控制台里叫“阶段 A”（这个 Agent 能不能调这个工具）和“阶段 BT”（它代表的那个人能不能），支持前缀、实体比较与布尔条件 | 策略引擎需显式附加到 Gateway |
-| 知识库 | 文档上传、同步、检索与 Agent 问答 | 底座为 S3 + OpenSearch，不是 Global 托管 Knowledge Bases |
 | 跨会话记忆 | S3 保存会话状态，异步抽取事实、偏好、摘要并写入 OpenSearch；运行时按 Agent + 用户召回 | 共享环境中控制台的记录可见性不等于私人记忆空间 |
 | 观察与评测 | Trace、工具调用与策略审计；数据集、评估、建议生成与复评 | 依赖模型与系统 worker 就绪；代码评估器默认关闭；优化不保证提升评分 |
 | 用户与环境 | 用户审批、角色与资源授权；跨账号环境 | 跨账号需在目标账号配置信任角色 |
@@ -60,9 +59,9 @@ flowchart TB
     Interceptor[请求 / 响应拦截器 Lambda]
     Cedar[自建 Cedar：阶段 A Agent / 阶段 BT 主体]
     Tools[Lambda / REST / MCP 业务工具]
-    S3[S3：知识文档 / 会话 / 事件]
+    S3[S3：会话 / 事件]
     Queue[SQS 抽取队列 + DLQ]
-    Extractor[Memory / KB 抽取 Lambda]
+    Extractor[Memory 抽取 Lambda]
     OS[本环境独立 OpenSearch]
     Model[外部模型与嵌入端点]
     Eval[评估系统 worker]
@@ -85,7 +84,6 @@ flowchart TB
     Host --> S3
     Runtime --> S3
     Runtime --> Queue --> Extractor
-    Host -.知识同步任务.-> Queue
     Extractor --> Model
     Extractor --> OS
     Host --> OS
@@ -248,7 +246,7 @@ cd ..
 
 1. state 中 `platform_ready`、`policy-install.json` 与 `deployment-verification.json` 均成功；CloudFormation 与 SSM 没有失败步骤。
 2. `/api/health` 的 `build.sha` 对应后端版本，`build.dist_sha` 对应前端构建来源。前端源码未变化时更新器会复用旧 dist，此时按内容等价核对，而不只比较 SHA。
-3. 顶栏所选环境的 OpenSearch endpoint、Memory 与 KB、模型与系统 worker 都属于本次部署。创建一个 Agent，得到一次真实模型回答，再验证知识检索与记忆的抽取和召回。
+3. 顶栏所选环境的 OpenSearch endpoint、Memory、模型与系统 worker 都属于本次部署。创建一个 Agent，得到一次真实模型回答，再验证记忆的抽取和召回。
 4. 用一条包含 `||` 的混合表达式完成策略的校验、发布、模拟与审计。先配置阶段 A 的 Agent 允许规则，再配置阶段 BT 的用户规则；预期结果是管理员与匹配工具允许、普通成员与无关工具拒绝。不要用全员允许的 BT 规则掩盖负例，`log_only` 放行也不算最终放行。
 5. 实际工具调用结果与审计记录一致；模拟器不会真正调用工具。比较 Agent 版本时使用新会话，旧 Runtime 会话可能仍绑定旧版本。
 
@@ -265,7 +263,7 @@ cd ..
 | 应用代码 | 脚本更新代码、依赖、必要的 dist、bootstrap 与服务。它不备份台账，迁移过的台账也退不回去（[deploy.md §12.3](docs/cn/interfaces/deploy.md)） |
 | CDK 或其 Lambda 资产 | 追加 `--with-cdk`，确认结果中没有 `cdk: pending`。EC2 与 NLB 的 CloudFormation 模板不在该标志的范围内 |
 | 策略 Rust 引擎 | 发布版本的引擎版本号比主机上的新时，更新脚本在动代码之前停下；构建并校验产物（`make policy-engine-artifact`），传到制品桶，再给更新脚本加 `--engine-artifact <s3 地址或主机上的文件> --engine-sha256 <校验值>`：引擎先装好，拦截器才重新发布。首次安装仍是 [安装脚本](scripts/install_policy_host.sh) |
-| Agent 模板、内嵌工具或知识配置 | 按变化重新部署相应 Agent，用新会话验证 |
+| Agent 模板或内嵌工具 | 按变化重新部署相应 Agent，用新会话验证 |
 
 更新后核对代码版本、实际进程配置、CDK 资产、前端构建与 Agent Runtime 版本。不要在有数据的主机上重跑 `bootstrap-host.sh`，也不要把新安装的 state 指向已有的环境。
 

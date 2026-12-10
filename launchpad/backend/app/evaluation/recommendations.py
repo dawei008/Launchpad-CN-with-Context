@@ -153,7 +153,7 @@ def discover_agent_tools(spec: dict[str, Any]) -> dict[str, str]:
 
     Sources: registry tool attachments (spec.tools), platform toolkits
     (spec.toolkits) and `@tool` docstrings in the agent's code bundle.
-    Gateway-served tools (KB targets, MCP) only exist at runtime and can't be
+    Gateway-served tools (MCP) only exist at runtime and can't be
     discovered here — the recommend UI lets the user add those by hand.
 
     Toolkits are read from the registry, NOT from the emitted source: a template

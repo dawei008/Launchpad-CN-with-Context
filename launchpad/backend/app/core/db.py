@@ -53,7 +53,6 @@ WORKSPACE_SCOPED_TABLES = (
     "spec_snapshots",  # upstream #277: one agent spec per publish
     # --- CN memory/KB ---
     "memory_stores",
-    "knowledge_bases",
     # --- end CN memory/KB ---
     # --- CN evaluation / optimization ---
     "eval_datasets",
@@ -270,7 +269,6 @@ def _migrate(bind) -> None:
     _migrate_registry_search_index(bind)
     # --- CN memory/KB ---
     _migrate_memory_stores_index(bind)
-    _migrate_knowledge_bases_index(bind)
     _migrate_policy_indexes(bind)
     # --- end CN memory/KB ---
     # --- CN evaluation / optimization ---
@@ -314,12 +312,6 @@ _CREATOR_COLUMN_DDL: dict[str, dict[str, str]] = {
     "memory_stores": {
         "created_by": "ALTER TABLE memory_stores ADD COLUMN created_by VARCHAR(32)",
         "created_by_name": "ALTER TABLE memory_stores ADD COLUMN created_by_name VARCHAR(64)",
-    },
-    "knowledge_bases": {
-        "created_by": "ALTER TABLE knowledge_bases ADD COLUMN created_by VARCHAR(32)",
-        "created_by_name": (
-            "ALTER TABLE knowledge_bases ADD COLUMN created_by_name VARCHAR(64)"
-        ),
     },
     "identity_providers": {
         "created_by": "ALTER TABLE identity_providers ADD COLUMN created_by VARCHAR(32)",
@@ -371,12 +363,11 @@ _CREATOR_COLUMN_DDL: dict[str, dict[str, str]] = {
     },
 }
 
-# The five tables whose `created_by` can hold a USER NAME instead of an account id (access
-# keys, managed memories, the self-hosted stores / KBs, identity Connections): re-pointed once.
+# The tables whose `created_by` can hold a USER NAME instead of an account id (access
+# keys, managed memories, the self-hosted stores, identity Connections): re-pointed once.
 _LEGACY_USERNAME_CREATOR_TABLES = (
     "managed_memories",
     "memory_stores",
-    "knowledge_bases",
     "identity_providers",
     # `model_providers.created_by` can hold the journal ACTOR (a user name; `system` from
     # the seed): re-pointed to `users.id` the same way, the seed / bootstrap actors
@@ -730,26 +721,6 @@ def _migrate_memory_stores_index(bind) -> None:
             text(
                 "CREATE UNIQUE INDEX IF NOT EXISTS uq_memory_stores_workspace_memory "
                 "ON memory_stores (workspace_id, memory_id)"
-            )
-        )
-# --- end CN memory/KB ---
-
-
-# --- CN memory/KB ---
-def _migrate_knowledge_bases_index(bind) -> None:
-    """The unique (workspace, name) index of the self-hosted Knowledge Bases ledger:
-    mirrors `_migrate_memory_stores_index` — `create_all` builds it with a
-    fresh table; this keeps a ledger whose table lacks the index
-    honest."""
-    from sqlalchemy import inspect, text
-
-    if "knowledge_bases" not in inspect(bind).get_table_names():
-        return
-    with bind.begin() as conn:
-        conn.execute(
-            text(
-                "CREATE UNIQUE INDEX IF NOT EXISTS uq_knowledge_bases_workspace_name "
-                "ON knowledge_bases (workspace_id, name)"
             )
         )
 # --- end CN memory/KB ---

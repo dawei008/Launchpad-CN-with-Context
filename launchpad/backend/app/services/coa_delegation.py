@@ -19,23 +19,28 @@ from the session secret) and traded ONCE PER TURN, right before the turn's Runti
 a fresh access token — a turn never starts on a partly used one, and the refresh token the
 provider hands back replaces the stored one.
 
-**Where the token goes.** One of two paths, chosen per gateway (``coa_seal.for_workspace``).
-SEALED (the gateway's interceptor is attached): into the principal token of the turn
-(``Delegation.claim``); the interceptor opens it and writes the two keys onto the call, and
-the runtime never holds it. CARRIED (no interceptor): into ``payload["launchpad"]["coa"]``
-of that one ``InvokeAgentRuntime`` call and from there — only inside a Harness runtime,
-rendered with the principal carrier (``templates/principal_carrier.py.tmpl``) — into the
-``_meta`` of the turn's ``tools/call`` requests to the COA target. Never a tool argument, the
+**Where the token goes.** ONE path: SEALED into the principal token of the turn
+(``Delegation.claim``), for the interceptor of the turn's gateway, which opens it and writes
+the two keys onto the call. No runtime ever holds it, and the hub hands it to nothing
+else: never the Runtime request body, a ``_meta`` the hub writes, a tool argument, the
 prompt, an environment variable, a ledger row or a log line (``coa_delegation/test_guard.py``).
+The path exists where the gateway's interceptor is verified attached
+(``coa_seal.for_workspace``). **On a gateway without it nobody reads data**: no token is
+traded at all (``Delegation`` refuses to be built with one), and the turn carries only the
+caller reference with the reason ``interceptor_missing`` — in ``payload["launchpad"]["coa"]``
+of the ``InvokeAgentRuntime`` call, which a runtime rendered with the principal carrier
+(``templates/principal_carrier.py.tmpl``) puts into ``_meta["coa/caller-ref"]`` of its calls
+of the COA target, so COA's refusal says why.
 
 **A turn longer than its token.** The runtime cannot ask the hub for anything, so the hub
-pushes (``services/turn_credentials.py``, the mechanism the principal token shares): while
-the turn's Runtime call is open the refresh token is traded again before the carried token
-expires and the SAME runtime session is invoked with ``payload["launchpad"]["renew"] =
-{turn, coa}`` (sealed path: a renewed principal token). The carrier swaps the credential of
-that running turn and starts none. A renewal the provider refuses ends the account's sessions as at
-the start of a turn; the running turn keeps its old token, which COA stops accepting within
-a minute (its own check with the provider).
+pushes (``services/turn_credentials.py``): while the turn's Runtime call is open the
+principal token is renewed before it expires — the refresh token traded again, the fresh
+token sealed into the renewed principal token (``Delegation.refreshed``,
+``principal_mint.renewable``) — and the SAME runtime session is invoked with
+``payload["launchpad"]["renew"] = {turn, principal}``. The carrier swaps the token of that
+running turn and starts none. A renewal the provider refuses ends the account's sessions as
+at the start of a turn; the running turn keeps its old token, which COA stops accepting
+within a minute (its own check with the provider).
 
 **A person's ``/v1`` call.** A call that carries an access credential
 (``services/api_access.py``) is that person's turn like a console turn, with one difference:
@@ -57,9 +62,10 @@ person's own turn would give for having no user (below).
 **No user, or no token** (coa-delegation.md §4, ``noUserReason``): scheduled work
 and every other call without a principal (``system_task``), the built-in
 administrator (``builtin_admin``), an agent calling for nobody (``agent_to_agent``), a
-runtime the gateway's path cannot serve (``unsupported_runtime``, see ``_carried``), a
-provider that cannot be reached (``token_unavailable``) and, on the sealed path, a token
-that cannot be sealed for the gateway (``seal_unavailable``, ``token_too_large``).
+gateway whose interceptor is not attached (``interceptor_missing``), a runtime that cannot
+carry the principal token (``unsupported_runtime``, see ``_served``), a provider that cannot
+be reached (``token_unavailable``) and a token that cannot be sealed for the gateway
+(``seal_unavailable``, ``token_too_large``).
 **COA refuses such a call** (``coa.identity.no_user``): there is no fallback to its
 service identity, which would read whatever the data
 domain's owner had granted that identity, for anybody who could reach the agent. The turn
@@ -97,22 +103,20 @@ from app.core.config import Settings, get_settings
 from app.core.db import SessionLocal
 from app.core.errors import AppError
 from app.models.ledger import OidcSession, User
-from app.services import identity_provider, oidc, turn_credentials
+from app.services import identity_provider, oidc
 
 logger = logging.getLogger("launchpad.coa_delegation")
 
-# coa-delegation.md §1: the two `_meta` keys, read by COA on `tools/call` only
-META_TOKEN_KEY = "coa/user-token"
+# coa-delegation.md §1: COA reads two `_meta` keys on `tools/call`. The hub writes this one,
+# and only on a gateway without its interceptor; `coa/user-token` is written by the
+# interceptor alone (`policy/interceptor/core.with_user_token`), never by the hub
 META_CALLER_KEY = "coa/caller-ref"
-# where the turn's delegation rides in the Runtime request body: payload["launchpad"]["coa"]
+# where the caller reference of a turn on a gateway WITHOUT its interceptor rides in the
+# Runtime request body: payload["launchpad"]["coa"] — a reference and a reason, never a token
 PAYLOAD_KEY = "coa"
-# … and its key in a renewal for a turn that is still running (`services/turn_credentials`)
-RENEW_NAME = "coa"
 TOOL_SEPARATOR = "___"
 # coa-delegation.md §3: `agentId` of the console's own Gateway calls ("try a tool")
 HUB_AGENT_ID = "hub"
-# the creation method whose runtime holds a turn's credentials per principal
-CARRIER_METHOD = "harness"
 
 ENTRY_CONSOLE = "console"
 ENTRY_API = "api"
@@ -122,13 +126,17 @@ REASON_SYSTEM_TASK = "system_task"
 REASON_BUILTIN_ADMIN = "builtin_admin"
 REASON_AGENT_TO_AGENT = "agent_to_agent"
 REASON_UNSUPPORTED_RUNTIME = "unsupported_runtime"
+# the gateway's interceptor is not (verified) attached: nothing would open a sealed token
+# there, so none is traded and nobody reads data through this gateway until an
+# administrator attaches it (`scripts/attach-interceptor.sh`)
+REASON_INTERCEPTOR_MISSING = "interceptor_missing"
 REASON_TOKEN_UNAVAILABLE = "token_unavailable"
 # the identity provider's adapter has no way to issue a token for COA's dedicated service
 # (`identity_provider.Capabilities.delegated_token`): the call goes without a user
 REASON_PROVIDER_UNSUPPORTED = "provider_unsupported"
-# sealed path only (contract amendment 18): the gateway's seal key could not be had, or the
-# sealed token would not fit the principal token — the call is refused, with this reason;
-# the token is never sent another way
+# contract amendment 18: the gateway's seal key could not be had, or the sealed token would
+# not fit the principal token — the call is refused, with this reason; the token is never
+# sent another way
 REASON_SEAL_UNAVAILABLE = "seal_unavailable"
 REASON_TOKEN_TOO_LARGE = "token_too_large"
 
@@ -139,11 +147,13 @@ CODE_PROVIDER_UNSUPPORTED = "auth.provider_unsupported"
 
 @dataclass(frozen=True)
 class Delegation:
-    """What one turn carries to the COA target. ``token`` never appears in a ``repr``."""
+    """What one turn carries to the COA target. ``token`` never appears in a ``repr``, and
+    there is none without a ``seal``: the one place the token goes is the principal token,
+    sealed (``claim``) — a delegation that would hold it for anything else is not built."""
 
     caller: dict[str, Any]
     tools: str  # the tool-name prefix of the COA target, `<target>___`
-    gateway: str  # the only Gateway URL the token may be sent to
+    gateway: str  # the Gateway URL of the turn's COA calls
     token: str | None = field(default=None, repr=False)
     # for the renewal of a long turn: whose token it is, which kept sign-in it is traded
     # from (an access credential's id; None = the account's console sign-ins) and how
@@ -151,50 +161,54 @@ class Delegation:
     user_id: str | None = None
     credential: str | None = None
     expires_in: int = 0
-    # contract amendment 18 — the SEALED path: the gateway of this turn has an interceptor,
-    # so the token is not handed to the runtime at all. It is sealed into the principal
-    # token (``claim``), the interceptor alone opens it, and neither ``carrier`` nor
-    # ``meta`` carries anything. ``None``: the carried path (no interceptor on the gateway).
+    # contract amendment 18: the gateway of this turn has its interceptor attached. The
+    # token is sealed into the principal token (``claim``) and the interceptor alone opens
+    # it. ``None``: no interceptor on the gateway — no token, a reason
+    # (``interceptor_missing``) and the caller reference (``reference`` / ``meta``).
     seal: Any = field(default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        if self.token and self.seal is None:
+            raise ValueError("a person's COA token is held only to be sealed for a gateway's "
+                             "interceptor: this gateway has none")
 
     @property
     def sealed(self) -> bool:
         return self.seal is not None
 
-    def carrier(self) -> dict[str, Any] | None:
-        """The value of ``payload["launchpad"]["coa"]`` — nothing on the sealed path."""
+    def reference(self) -> dict[str, Any] | None:
+        """The value of ``payload["launchpad"]["coa"]``: on a gateway WITHOUT its
+        interceptor, where to send the caller reference (which names the reason nobody
+        reads data there) — never a token. ``None`` where the interceptor is attached: it
+        writes the reference itself and discards what a runtime sends."""
         if self.sealed:
             return None
-        out: dict[str, Any] = {"tools": self.tools, "gateway": self.gateway,
-                               "caller": dict(self.caller)}
-        if self.token:
-            out["token"] = self.token
-        return out
+        return {"tools": self.tools, "gateway": self.gateway, "caller": dict(self.caller)}
 
     def meta(self) -> dict[str, Any]:
-        """The two ``_meta`` entries of one ``tools/call`` (the hub's own Gateway client) —
-        none on the sealed path: the interceptor writes them from the hub's principal
-        token and discards what a caller sends."""
+        """The ``_meta`` entry of one ``tools/call`` of the hub's own Gateway client: the
+        caller reference on a gateway without its interceptor (as ``reference``; never a
+        token), nothing where it is attached."""
         if self.sealed:
             return {}
-        out: dict[str, Any] = {META_CALLER_KEY: dict(self.caller)}
-        if self.token:
-            out[META_TOKEN_KEY] = self.token
-        return out
+        return {META_CALLER_KEY: dict(self.caller)}
 
     def claim(self, claims: Mapping[str, Any]) -> dict[str, Any] | None:
-        """The ``coa`` claim of the principal token made of ``claims`` (sealed path, a
-        PERSON's token only): the user's token sealed for exactly these claims with the
-        person's subject as the ledger holds it and the display fields of the caller
-        reference — or the reason there is no token to seal. ``None`` off the sealed path
-        and for a token that names nobody (a system principal reads no data)."""
+        """The ``coa`` claim of the principal token made of ``claims`` (a PERSON's token
+        only): the user's token sealed for exactly these claims with the person's subject
+        as the ledger holds it and the display fields of the caller reference — or the
+        reason there is no token to seal (also on a gateway whose interceptor the ledger
+        does not know: should one be in the request path all the same, its refusal names
+        the reason). ``None`` for a token that names nobody (a system principal reads no
+        data)."""
         from app.services import coa_seal
 
-        if not self.sealed or (claims.get("p") or {}).get("kind") != "user":
+        if (claims.get("p") or {}).get("kind") != "user":
             return None
-        if not self.token:
-            return coa_seal.reason_claim(str(self.caller.get("noUserReason")
-                                             or REASON_TOKEN_UNAVAILABLE))
+        if not self.token or not self.sealed:
+            return coa_seal.reason_claim(str(
+                self.caller.get("noUserReason")
+                or (REASON_TOKEN_UNAVAILABLE if self.sealed else REASON_INTERCEPTOR_MISSING)))
         try:
             return coa_seal.sealed_claim(dict(claims), token=self.token,
                                          sub=str(self.caller.get("userSub") or ""),
@@ -205,7 +219,7 @@ class Delegation:
             return coa_seal.reason_claim(REASON_SEAL_UNAVAILABLE)
 
     def refreshed(self) -> Delegation:
-        """Sealed path, a turn that outlives its 15 minutes: this delegation with a token
+        """A turn that outlives its 15 minutes: this delegation with a token
         traded now (the refresh grant again, for the same account). Raises ``user_token``'s
         refusals — the provider turned the person away; a provider that cannot be asked
         leaves a delegation without a token (``token_unavailable``)."""
@@ -543,35 +557,32 @@ def user_token(user_id: str, settings: Settings | None = None, *,
 # ── one turn ─────────────────────────────────────────────────────────────────
 
 
-def _carried(agent: Any, seal: Any = None) -> bool:
-    """Whether a person's token can go with a turn of this agent.
-
-    Sealed path (``seal``: the gateway has an interceptor): every runtime whose entrypoint
-    is the platform's own and renders the principal carrier — the self-built Harness and
-    the plain ``zip_runtime`` template — because all it carries is the principal token,
-    which it cannot read. Converted bundles, BYOC and A2A agents are not among them.
-
-    Carried path (no interceptor): the token itself is handed to the runtime, so only one
-    that keeps a turn's credentials to that turn and that principal — platform-rendered
-    Harness code with the principal carrier (``services/principal_mint.py``)."""
+def _served(agent: Any) -> bool:
+    """Whether a person's token can be sealed for a turn of this agent: every runtime whose
+    entrypoint is the platform's own and renders the principal carrier — the self-built
+    Harness and the plain ``zip_runtime`` template — because all it carries is the principal
+    token, which it cannot read. Converted bundles, BYOC and A2A agents are not among them."""
     from app.services import principal_mint
 
-    if seal is not None:
-        return principal_mint.carrier_on(agent) and principal_mint.turn_renewable(agent)
-    return getattr(agent, "method", None) == CARRIER_METHOD and principal_mint.carrier_on(agent)
+    return principal_mint.carrier_on(agent) and principal_mint.turn_renewable(agent)
 
 
-def no_user_reason(principal: Any | None, *, carried: bool = True) -> str | None:
+def no_user_reason(principal: Any | None, *, served: bool = True,
+                   sealed: bool) -> str | None:
     """Why this caller has no user token — or None when it is a provider account whose
-    token is to be fetched."""
+    token is to be fetched. ``sealed``: the gateway's interceptor is attached; without it
+    no person's token is fetched, whoever asks and whatever the runtime (the reason that
+    names what an administrator can change comes before the ones about the caller)."""
     kind = getattr(principal, "kind", None)
     if principal is None or kind == "system":
         return REASON_SYSTEM_TASK
     if kind != "user":
         return REASON_AGENT_TO_AGENT
+    if not sealed:
+        return REASON_INTERCEPTOR_MISSING
     if not (getattr(principal, "attrs", None) or {}).get("user_id"):
         return REASON_BUILTIN_ADMIN  # config-driven, not in the provider
-    return None if carried else REASON_UNSUPPORTED_RUNTIME
+    return None if served else REASON_UNSUPPORTED_RUNTIME
 
 
 def entry_of(principal: Any | None) -> str | None:
@@ -583,14 +594,15 @@ def entry_of(principal: Any | None) -> str | None:
     return ENTRY_CONSOLE if kind == "user" else None
 
 
-def _resolve(caller: dict[str, Any], principal: Any | None, *, carried: bool,
+def _resolve(caller: dict[str, Any], principal: Any | None, *, served: bool, sealed: bool,
              settings: Settings) -> tuple[UserToken | None, str | None]:
     """Completes ``caller`` (``entry``; ``userSub`` or ``noUserReason``); returns ``(the
-    user's token, the account it was fetched for)`` — ``(None, None)`` without one."""
+    user's token, the account it was fetched for)`` — ``(None, None)`` without one. The
+    provider is asked for a token only when ``sealed``: there is nowhere else to put it."""
     entry = entry_of(principal)
     if entry:
         caller["entry"] = entry
-    reason = no_user_reason(principal, carried=carried)
+    reason = no_user_reason(principal, served=served, sealed=sealed)
     if reason is None and not supported(identity_provider.PURPOSE_DELEGATED, settings):
         reason = REASON_PROVIDER_UNSUPPORTED
     if reason is None:
@@ -629,11 +641,12 @@ def for_turn(agent: Any, principal: Any | None, *, session_id: str,
     caller: dict[str, Any] = {"agentId": agent.id, "sessionId": session_id,
                               "turn": turn or uuid.uuid4().hex}
     seal = coa_seal.for_workspace(workspace)
-    granted, user_id = _resolve(caller, principal, carried=_carried(agent, seal),
-                                settings=settings)
+    granted, user_id = _resolve(caller, principal, served=_served(agent),
+                                sealed=seal is not None, settings=settings)
     logger.info("coa delegation: agent %s session %s turn %s — %s (%s)", agent.id,
                 session_id, caller["turn"], _outcome(caller),
-                "sealed for the gateway" if seal is not None else "carried by the runtime")
+                "sealed for the gateway" if seal is not None
+                else "the gateway has no interceptor: nobody reads data through it")
     return Delegation(
         caller=caller, tools=tool_prefix(settings), gateway=gateway,
         token=granted.token if granted else None, user_id=user_id,
@@ -644,22 +657,23 @@ def for_turn(agent: Any, principal: Any | None, *, session_id: str,
 def for_hub_call(tool_name: str, principal: Any | None, *,
                  workspace: Any = None) -> Delegation | None:
     """The console's own ``tools/call`` of a COA tool ("try a tool"): the console user's
-    token, ``agentId: "hub"``. ``None`` for every other tool. Where the gateway of
-    ``workspace`` has an interceptor the token is sealed into the hub's own principal token
-    like an agent's (``Delegation.claim``) — one rule at the gateway, no exception for the
-    hub."""
+    token, ``agentId: "hub"``. ``None`` for every other tool. The token is sealed into the
+    hub's own principal token like an agent's (``Delegation.claim``) — one rule at the
+    gateway, no exception for the hub — and on a gateway without its interceptor the call
+    carries the caller reference and its reason only, like an agent's."""
     from app.services import coa_seal
 
     settings = get_settings()
     if not is_coa_tool(tool_name, settings):
         return None
     caller: dict[str, Any] = {"agentId": HUB_AGENT_ID, "turn": uuid.uuid4().hex}
-    granted, _user_id = _resolve(caller, principal, carried=True, settings=settings)
+    seal = coa_seal.for_workspace(workspace) if workspace is not None else None
+    granted, _user_id = _resolve(caller, principal, served=True, sealed=seal is not None,
+                                 settings=settings)
     logger.info("coa delegation: console call of %s turn %s — %s", tool_name, caller["turn"],
                 _outcome(caller))
     return Delegation(caller=caller, tools=tool_prefix(settings), gateway="",
-                      token=granted.token if granted else None,
-                      seal=coa_seal.for_workspace(workspace) if workspace is not None else None)
+                      token=granted.token if granted else None, seal=seal)
 
 
 # ── a replay, sent as the person who started it ──────────────────────────────
@@ -671,7 +685,7 @@ REPLAY_UNAVAILABLE = "evaluation.replay_coa_unavailable"
 # contract amendment 18: a replay's credential is a file the evaluation workers read, so it
 # never holds a person's COA token in the clear — the token is sealed into the principal
 # token, which only an interceptor on the agent's gateway opens. No interceptor there: the
-# replay of an agent that reads data through COA is refused, not sent the carried way.
+# replay of an agent that reads data through COA is refused.
 REPLAY_NO_INTERCEPTOR = "evaluation.replay_coa_interceptor_missing"
 
 
@@ -715,7 +729,7 @@ def replay_refusal(agent: Any, principal: Any | None, *, workspace: Any) -> Repl
             "Gateway's interceptor — which is not attached to this environment's Gateway. "
             "An administrator attaches it (scripts/attach_policy_interceptor.py, or the "
             "upgrade's one-time step); then start the replay again", permanent=True)
-    reason = no_user_reason(principal, carried=_carried(agent, seal))
+    reason = no_user_reason(principal, served=_served(agent), sealed=True)
     if reason is None and not supported(identity_provider.PURPOSE_DELEGATED, settings):
         reason = REASON_PROVIDER_UNSUPPORTED
     if reason == REASON_BUILTIN_ADMIN:
@@ -814,32 +828,3 @@ def for_replay(agent: Any, principal: Any | None, *, workspace: Any,
                       gateway=str(workspace.resources.get("gateway_url") or ""),
                       token=granted.token, user_id=user_id, expires_in=granted.expires_in,
                       seal=coa_seal.for_workspace(workspace))
-
-
-# ── a turn that outlives its token ───────────────────────────────────────────
-
-
-def renewable(delegation: Delegation | None) -> turn_credentials.Credential | None:
-    """The turn's user token as a credential ``turn_credentials.kept_fresh`` renews: the
-    refresh grant again, for the same account. ``None`` for a turn without a user token."""
-    if delegation is None or not delegation.token or not delegation.user_id:
-        return None
-    if delegation.sealed:
-        # the token rides inside the principal token: that credential's renewal trades a
-        # fresh one and seals it (`principal_mint.renewable`) — there is nothing else to send
-        return None
-    user_id = str(delegation.user_id)
-    credential = delegation.credential
-
-    def renew() -> tuple[str, float] | None:
-        try:
-            granted = user_token(user_id, credential=credential)
-        except AppError as exc:
-            # turned away by the provider (the account's sessions are over by now) or the
-            # console's client refused: the running turn keeps the token it has
-            raise turn_credentials.Refused(exc.code) from None
-        return None if granted is None else (granted.token, float(granted.expires_in))
-
-    return turn_credentials.Credential(
-        name=RENEW_NAME, label="user token", expires_in=float(delegation.expires_in),
-        renew=renew)

@@ -43,7 +43,7 @@ vi.mock("../../../lib/api", async (importOriginal) => {
 });
 
 const ALL_BUT_VIDEOS = new Set<Feature>([
-  "agents", "chat", "registry", "memory", "knowledge_bases", "identity", "gateway",
+  "agents", "chat", "registry", "memory", "identity", "gateway",
   "observability", "workspaces", "users", "evaluation", "optimization",
 ]);
 const WITH_VIDEOS = new Set<Feature>([...ALL_BUT_VIDEOS, "videos"]);

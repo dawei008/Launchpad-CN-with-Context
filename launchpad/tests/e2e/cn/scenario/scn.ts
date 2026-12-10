@@ -37,8 +37,6 @@ export const EVAL_WORKER_PRESET = "eval-worker";
 /** The HR skill of the storyline (platform-seeded `samples/skills/expense-report-writer`). */
 export const HR_SKILL = "expense-report-writer";
 
-export const FIXTURES = path.resolve(__dirname, "fixtures");
-export const HR_DOCS = ["octank-hr-handbook.md", "octank-expense-policy.md"].map((f) => path.join(FIXTURES, f));
 
 // ── storyline constants (prompts and the tokens the assertions look for) ───
 export const TOKENS = {
@@ -59,7 +57,6 @@ export const PROMPTS = {
   hrAssistant:
     "You are the Octank HR assistant for employees in China. Answer briefly in English. " +
     `When asked for the HR hotline code, reply exactly: ${TOKENS.hotline}. ` +
-    "For ANY policy or handbook question you MUST call kb_search first and answer only from the retrieved passages, quoting the figures. " +
     `For ANY question about business data or metrics you MUST call the ${GATEWAY_TARGET} gateway tools and quote what they return. ` +
     "For ANY payroll or net-pay question you MUST ask the payroll specialist agent tool and relay its answer verbatim, including any token it returns. " +
     "For ANY arithmetic you MUST run Python in the code interpreter tool and answer with the exact integer. " +
@@ -67,15 +64,11 @@ export const PROMPTS = {
   hrRuntime:
     "You are the Octank HR self-service runtime (Strands). Answer briefly and politely in English. " +
     `When asked for the magic word, reply exactly: ${TOKENS.runtimeMagic}. ` +
-    `For policy questions call kb_search first and quote the figures; for business data or metrics call the ${GATEWAY_TARGET} gateway tools.`,
+    `For business data or metrics call the ${GATEWAY_TARGET} gateway tools.`,
 } as const;
 
 /** Facts told in s05 session 1 and recalled in a later session (case 6). */
 export const MEMORY_FACTS = { manager: "Li Wei", costCenter: "CC-7788" } as const;
-/** KB question answered from `octank-expense-policy.md` (45 days, line manager). */
-export const KB_QUESTION = "Within how many days must an expense claim be filed, and who approves it?";
-export const KB_EXPECT = /45\s*(calendar\s*)?days/i;
-export const KB_TOP1_DOC = /octank-expense-policy/;
 /** The gateway-tool turn: the run's own question about the target's data and text its answer must contain (cn/target.ts). */
 export const TOOL_QUESTION = toolQuestion();
 export const TOOL_EXPECT = toolExpect();
@@ -87,7 +80,7 @@ export const SKILL_QUESTION =
   "Draft my expense report: employee EMP-1024, 2026-10-01 to 2026-10-03, travel $420 (receipt yes), meals $38 (receipt yes), lodging $610 (receipt yes).";
 
 // ── step order / resume ───────────────────────────────────────────────────
-export const STEPS = ["s00", "s01", "s02", "s03", "s04", "s05", "s06", "s07", "s08", "s09", "s10"] as const;
+export const STEPS = ["s00", "s02", "s03", "s04", "s05", "s06", "s07", "s08", "s09", "s10"] as const;
 export type Step = (typeof STEPS)[number];
 
 /**
@@ -108,7 +101,6 @@ export interface ScenarioState {
   stamp?: string;
   /** the second identity: its console user name, and the identity-provider account (address + current password) it signs in with */
   member?: { username: string; email: string; password: string; id?: string };
-  kb?: { id: string; name: string; indexed: number; ingest_seconds: number };
   gateway?: { record_id: string; tools: string[] };
   skill?: { name: string; record_id: string; version: string };
   payroll?: { id: string; name: string; record_id?: string; deploy_seconds: number };

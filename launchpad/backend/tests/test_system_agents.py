@@ -162,8 +162,8 @@ def test_build_spec_is_server_owned_and_constrained():
     assert presets.template_release_from_spec(spec.model_dump()) == release["tag"]
     assert presets.release_version_from_spec(spec.model_dump()) == VER
     assert presets.release_version_from_spec({}) is None
-    # its code is the template: no tool, no skill bundle, no knowledge base
-    assert spec.tools == [] and spec.skills == [] and spec.knowledge_bases == []
+    # its code is the template: no tool, no skill bundle
+    assert spec.tools == [] and spec.skills == []
     assert spec.allowed_tools is None and spec.max_tokens is None
     # no secrets / account ids in the prompt
     assert "arn:aws" not in spec.system_prompt and "111122223333" not in spec.system_prompt

@@ -19,7 +19,7 @@ from app.core.db import DEFAULT_WORKSPACE_ID, SessionLocal
 from app.core.errors import AppError
 from app.deployer.environment import runtime_environment
 from app.schemas import model_catalog
-from app.schemas.agent import AgentSpec, KnowledgeBaseRef, MemoryConfig
+from app.schemas.agent import AgentSpec, MemoryConfig
 from app.services import embedding_backend, embedding_guard
 from tests.test_embedding_guard import SUBSTRATE as GUARD_SUBSTRATE
 from tests.test_embedding_guard import FakeOS, _factory, _workspace
@@ -99,12 +99,7 @@ def test_the_active_embedding_row_is_baked_into_the_runtime_environment(monkeypa
     env = runtime_environment(PLAIN, RESOURCES)
     assert json.loads(env["LAUNCHPAD_MEMORY_EMBEDDING"]) == DESCRIPTOR
     assert " " not in env["LAUNCHPAD_MEMORY_EMBEDDING"]  # compact: one env value
-    # a KB-only agent (no memory) searches with the same embedder
-    kb_only = PLAIN.model_copy(update={
-        "memory": MemoryConfig(short_term=False, long_term=False),
-        "knowledge_bases": [KnowledgeBaseRef(kb_id="kb1", name="kb")]})
-    assert "LAUNCHPAD_MEMORY_EMBEDDING" in runtime_environment(kb_only, RESOURCES)
-    # neither memory substrate nor a KB: nothing embeds, nothing is written
+    # without memory nothing embeds, nothing is written
     bare = PLAIN.model_copy(update={"memory": MemoryConfig(short_term=False, long_term=False)})
     assert "LAUNCHPAD_MEMORY_EMBEDDING" not in runtime_environment(bare, RESOURCES)
     assert "LAUNCHPAD_MEMORY_EMBEDDING" not in runtime_environment(PLAIN, {})

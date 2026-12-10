@@ -43,7 +43,7 @@ test("s10 — edit → redeploy (version +1, active) → delete → runtime / ro
   await expect(prompt).toBeVisible({ timeout: 30_000 });
   await prompt.fill(`${await prompt.inputValue()}\nEdited by the e2e scenario (s10) at ${new Date().toISOString()}.`);
   await snap(page, "s10-edit");
-  // the edit form validates against catalogs it is still loading (registry attachables, KBs, connections); a Next
+  // the edit form validates against catalogs it is still loading (registry attachables, connections); a Next
   // clicked in that window shows a transient "Fix the highlighted problems first" (errGateway) and stays on step 1
   // — re-click until the review step renders (≤ 60 s)
   const review = page.getByTestId("v2-agent-review");

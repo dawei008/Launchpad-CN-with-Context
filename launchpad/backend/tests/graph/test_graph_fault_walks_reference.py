@@ -38,7 +38,7 @@ def test_memory_store_delete_answers_200_when_the_purge_fails_after_its_row_is_g
     runs (`_faulted_memory_delete` checks the body, the 404 and the seam-text oracle)."""
     world = make_world()
     graph = GRAPHS["reference"]
-    world.step(graph.edge("agent_delete_releases_kb"))
+    world.step(graph.edge("agent_delete"))
     shape = faults.with_at(faults.SHAPES["s3_access_denied"], "list_objects_v2")
     world.fault_step(graph.edge("memory_delete_after_agent_gone"), shape,
                      expected_dst="agent_gone_memory_gone")

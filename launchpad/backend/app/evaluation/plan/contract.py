@@ -495,14 +495,14 @@ def code_rule_capability_conflict_errors(
 ) -> list[str]:
     """Reject global zero-call rules against mounted or explicitly expected tools.
 
-    KB retrieval and Skill loading mount tools independently of ``tools``. Empty
+    Skill loading mounts a tool independently of ``tools``. Empty
     golden/scenario trajectories are unspecified, never proof of tool-free execution.
     Every plan evaluator applies globally; golden_test_ids cannot narrow a rule.
     This check is pure and never rewrites stored content or hashes.
     """
     conflicts = [
         f"{field}={source_content[field]!r}"
-        for field in ("knowledge_bases", "skills", "tools", "native_tools", "builtin_tools")
+        for field in ("skills", "tools", "native_tools", "builtin_tools")
         if source_content.get(field)
     ]
     # Typed scenarios say which golden tests actually run (blocked tests do not).
@@ -537,7 +537,7 @@ def code_rule_capability_conflict_errors(
             errors.append(
                 f"evaluators.{evaluator_key}.rules.{check.id}: {selectors} are attachment "
                 "selectors, not runtime tool names. Use the exact callable names from the "
-                "selected MCP, Skill and knowledge-base catalog."
+                "selected MCP and Skill catalog."
             )
         required_names = (
             check.allowed if check.type == "tool_set"
@@ -559,7 +559,7 @@ def code_rule_capability_conflict_errors(
             if omitted:
                 errors.append(
                     f"evaluators.{evaluator_key}.rules.{check.id}: allowed omits mounted "
-                    f"Skill/knowledge-base support tools: {omitted}"
+                    f"Skill support tools: {omitted}"
                 )
     if not conflicts:
         return errors

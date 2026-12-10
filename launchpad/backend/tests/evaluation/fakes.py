@@ -4,7 +4,8 @@
 ``evaluation.executor.EvalExecutor`` seam; ``FakeLogs`` a CloudWatch Logs client whose
 Insights results are keyed by a substring of the query text (same style as
 ``tests/test_observability.py``); ``FakeModel`` a scripted ``strands.models.Model``;
-``FakeS3`` an in-memory S3 client (put/get/list/delete/copy/head).
+``FakeS3`` an in-memory S3 client (put/get/list/delete/copy/head); ``PassingCodeLambda`` the
+Lambda client of a code evaluator whose function answers pass.
 """
 
 from __future__ import annotations
@@ -375,6 +376,19 @@ class FakeS3:
 
 CI_KEYS = ("sessions_n", "session_mean", "sd", "ci95", "ci_method", "scale")
 
+
+
+class PassingCodeLambda:
+    """Lambda client of a code evaluator: every invoke answers pass with score 1.0 and is
+    kept in ``calls`` (its keyword arguments)."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    def invoke(self, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append(kwargs)
+        body = json.dumps({"label": "pass", "value": 1.0, "explanation": "ok"}).encode()
+        return {"StatusCode": 200, "Payload": _Body(body)}
 
 def strip_ci(scores):
     """A run's ``scores`` without the interval keys (pinned in

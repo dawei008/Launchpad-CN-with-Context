@@ -14,31 +14,7 @@ from app.core.db import DEFAULT_WORKSPACE_ID
 from app.services import aws_clients
 from app.services.principal import LOCAL_OPERATOR
 from tests.conftest import set_default_resources
-
-SKILL_MD = (
-    "---\nname: meeting-summarizer\ndescription: Summarize meetings\n"
-    "version: 0.3.0\n---\n# md\n"
-)
-
-
-class FakeS3:
-    def __init__(self, fail_keys: set[str] | None = None):
-        self.uploaded: list[str] = []
-        self.deleted: list[str] = []
-        self.fail_keys = fail_keys or set()
-
-    def upload_file(self, src, bucket, key):
-        if any(fk in key for fk in self.fail_keys):
-            raise RuntimeError("s3 down")
-        self.uploaded.append(key)
-
-    def delete_object(self, Bucket, Key):  # noqa: N803 (boto3 kwarg names)
-        self.deleted.append(Key)
-
-    def delete_objects(self, Bucket, Delete, **kw):  # noqa: N803 — boto kwargs
-        for obj in Delete.get("Objects", []):
-            self.delete_object(Bucket=Bucket, Key=obj["Key"])
-        return {"Deleted": [{"Key": o["Key"]} for o in Delete.get("Objects", [])]}
+from tests.skill_records import SKILL_MD, SkillBucketS3
 
 
 def _zip(name: str = "meeting-summarizer") -> bytes:
@@ -69,7 +45,7 @@ def _inspect(client, name: str = "meeting-summarizer") -> str:
 
 
 def test_attach_uploads_without_registry_record(client, monkeypatch):
-    fake = FakeS3()
+    fake = SkillBucketS3()
     _patch_aws(monkeypatch, fake)
     registered: list[str] = []
 
@@ -107,7 +83,7 @@ def test_attach_uploads_without_registry_record(client, monkeypatch):
 
 
 def test_attach_name_override_and_selection_by_name(client, monkeypatch):
-    fake = FakeS3()
+    fake = SkillBucketS3()
     _patch_aws(monkeypatch, fake)
     sid = _inspect(client)
     res = client.post("/api/agent-skills/import", json={
@@ -120,7 +96,7 @@ def test_attach_name_override_and_selection_by_name(client, monkeypatch):
 
 
 def test_attach_unknown_staging_404(client, monkeypatch):
-    _patch_aws(monkeypatch, FakeS3())
+    _patch_aws(monkeypatch, SkillBucketS3())
     res = client.post("/api/agent-skills/import", json={
         "staging_id": "nope", "selections": [{"index": 0}],
     })
@@ -131,7 +107,7 @@ def test_attach_unknown_staging_404(client, monkeypatch):
 def test_attach_cross_workspace_staging_is_404_and_not_consumed(client, monkeypatch):
     import app.routers.registry as registry_router
 
-    fake = FakeS3()
+    fake = SkillBucketS3()
     _patch_aws(monkeypatch, fake)
     sid = _inspect(client)
     registry_router._staging[sid]["workspace_id"] = "another-workspace"
@@ -147,7 +123,7 @@ def test_attach_cross_workspace_staging_is_404_and_not_consumed(client, monkeypa
 def test_attach_cross_principal_staging_is_404_and_not_consumed(client, monkeypatch):
     import app.routers.registry as registry_router
 
-    fake = FakeS3()
+    fake = SkillBucketS3()
     _patch_aws(monkeypatch, fake)
     sid = _inspect(client)
     registry_router._staging[sid]["owner_principal"] = "someone-else"
@@ -161,7 +137,7 @@ def test_attach_cross_principal_staging_is_404_and_not_consumed(client, monkeypa
 
 
 def test_attach_bad_selection_and_staging_survives(client, monkeypatch):
-    fake = FakeS3()
+    fake = SkillBucketS3()
     _patch_aws(monkeypatch, fake)
     sid = _inspect(client)
     res = client.post("/api/agent-skills/import", json={
@@ -179,7 +155,7 @@ def test_attach_bad_selection_and_staging_survives(client, monkeypatch):
 
 
 def test_attach_bad_name_override_rejected_per_item(client, monkeypatch):
-    fake = FakeS3()
+    fake = SkillBucketS3()
     _patch_aws(monkeypatch, fake)
     sid = _inspect(client)
     res = client.post("/api/agent-skills/import", json={
@@ -192,7 +168,7 @@ def test_attach_bad_name_override_rejected_per_item(client, monkeypatch):
 
 
 def test_attach_upload_failure_cleans_partial_prefix(client, monkeypatch):
-    fake = FakeS3(fail_keys={"helper.py"})
+    fake = SkillBucketS3(fail_keys={"helper.py"})
     _patch_aws(monkeypatch, fake)
     sid = _inspect(client)
     res = client.post("/api/agent-skills/import", json={

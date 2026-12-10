@@ -82,13 +82,6 @@ export const V2_NAV: V2NavGroup[] = [
         permissions: ["agents.deploy", "agents.delete"],
         also: ["/agents"],
       },
-      {
-        to: "/v2/knowledge-bases",
-        labelKey: "nav.knowledgeBases",
-        v2: true,
-        feature: "knowledge_bases",
-        permissions: ["agents.deploy"],
-      },
       // a builder reads what its agents remembered; managing the memory resources is its own key
       {
         to: "/v2/memory",

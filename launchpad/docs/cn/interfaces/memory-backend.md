@@ -86,7 +86,7 @@ the body; the purge deletes through the one reporting deleter (`services/s3_swee
 `DeleteObjects` in batches, every answer's `Errors[]` read) and raises `S3SweepResidue` for the
 refused keys, so the step is `skipped` with `s3: S3SweepResidue: 2 of 3 objects refused
 (AccessDenied ×2)` — counts and S3 codes, never a key or a message — instead of `deleted: true`
-with the keys still under `memory/<store>/`. There is no retry job (unlike the KB's `kb_cleanup`): an
+with the keys still under `memory/<store>/`. There is no retry job: an
 operator re-runs the purge by hand from the warning (`aws s3 rm --recursive` on the prefix /
 a `delete_by_query` on `store_id`). The managed registration is dropped after the backend returns
 (`memory_ownership.forget`).
@@ -275,11 +275,9 @@ rules keep a transient OpenSearch hiccup from becoming that verdict:
     | caller | attempts | read timeout | worst case on a dead/busy domain |
     |---|---|---|---|
     | bootstrap stages (`services/bootstrap.py`, `workspace_bootstrap.py`) — index/FGAC setup, the post-failure probe | `DEFAULT_ATTEMPTS = 3` | funnel default `OPENSEARCH_READ_TIMEOUT_SECONDS = 30` (what the FGAC security API on a t3.small can take) | ≈ 3 × 30 s + 1 s + 2 s ≈ 93 s |
-    | console request threads — `SelfHostedMemoryBackend._os` (every `/api/memory` read) and `SelfHostedKnowledgeBackend._os` (every `/api/knowledge-bases` call, incl. the detail's job lookup) | `INTERACTIVE_ATTEMPTS = 2` | `INTERACTIVE_READ_TIMEOUT_SECONDS = 10` | ≈ 2 × 10 s + 1 s ≈ 21 s |
+    | console request threads — `SelfHostedMemoryBackend._os` (every `/api/memory` read) | `INTERACTIVE_ATTEMPTS = 2` | `INTERACTIVE_READ_TIMEOUT_SECONDS = 10` | ≈ 2 × 10 s + 1 s ≈ 21 s |
     | `purge_agent_records` (agent teardown's `_delete_by_query`) | `INTERACTIVE_ATTEMPTS = 2` | funnel default 30 s — a purge is not a poll and may legitimately outlast a search | ≈ 2 × 30 s + 1 s ≈ 61 s |
 
-    The knowledge detail route additionally caches the job lookup and degrades instead
-    of failing — see [knowledge-backend.md](knowledge-backend.md#detail-route-ingestion-job-cache-and-jobs_degraded).
   - **Retries are logged.** The funnel wires `RetryingHttp.log` to
     `logging.getLogger("app.services.opensearch_retry").warning`: one WARNING per retry
     with method, URL, failure type and attempt — never a request or response body.
@@ -312,7 +310,7 @@ when its live mapping is compatible with the requested body (same property types
 `IndexIncompatible` (an `OpenSearchError`, 409, `.problems`) when it is not. The wrapper
 is hub-only: the extractor Lambda and the runtime never create indices, so the core
 module and its two mirrors do not carry it. The rule is spelled
-out in [knowledge-backend.md](knowledge-backend.md#index-ensure-the-create-race-is-closed-hub-side).
+out in the docstring of `services/opensearch_ensure.py`.
 
 ## Error codes
 
@@ -353,7 +351,7 @@ registers one) — an `OpenAIEmbedder` on the row's gateway endpoint
 and every `memory_extract` SQS message carries the row as `embedding: {model_id, kind,
 base_url, api_model_name, credential_provider, dimension, max_chars, provider,
 model_region, catalog_version}` so the extractor Lambda embeds with the same model
-(`handler.embedder_for`). Changing the row while the memory index (or any KB index) holds
+(`handler.embedder_for`). Changing the row while the memory index holds
 documents is refused by the registry with 409 `embedding.reindex_required` (see
 `model-registry.md` §10). The
 injected `embedder` seam of the backend constructor keeps the hermetic tests on
@@ -493,7 +491,7 @@ timeout on each request is `min(configured ceiling, Lambda remaining seconds - 9
 When less than one second of read time remains, the request is not sent. Without a Lambda
 context the configured ceiling applies. The chat transport uses
 separate connect/read timeouts with retries disabled, and recalculates the remaining budget
-after its one-time credential refresh. Embedding and KB transport timeouts
+after its one-time credential refresh. Embedding transport timeouts
 are their own. Exhaustion during core preparation records `FAILED` / `extraction_deadline`
 and returns the message to SQS.
 Optional consolidation/rolling-summary work with insufficient budget is skipped with a
@@ -503,10 +501,9 @@ The outer Lambda budget is **480 s**. Three initial reads at the default ceiling
 within it: `3 × (5 + 120) + 90 = 465 s`; token retries compete for the same remaining time
 and are not promised six full-length requests. The 120 s value is an allocation ceiling,
 not a claim about a provider's p99 latency. Queue visibility is six times the fixed
-Lambda timeout, 2880 s, with batch size one and no batching window. The KB ingestion's 70 s
-work slice / 50 s reserve sit well inside it.
+Lambda timeout, 2880 s, with batch size one and no batching window.
 This is a bounded model-call envelope, not a promise that arbitrarily slow embedding/
-OpenSearch writes can always finish in the reserve.
+OpenSearch writes always finish in time.
 AWS requires the function timeout not to exceed queue visibility and recommends the
 six-times margin: [SQS event-source configuration](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-configure.html).
 

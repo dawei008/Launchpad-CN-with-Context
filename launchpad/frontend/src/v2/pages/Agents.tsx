@@ -737,7 +737,6 @@ function AgentDetail({ id }: { id: string }) {
 
   const spec = (agent.spec ?? {}) as Record<string, unknown>;
   const deployment = agent.deployments?.[0] ?? agent.deployment ?? null;
-  const kbs = (spec.knowledge_bases as { kb_id: string; name: string }[] | undefined) ?? [];
   const source = spec.source_harness as { agent_name?: string } | undefined;
   const notes = (spec.conversion_notes as Record<string, string> | undefined) ?? {};
   const byoc = agent.method === "byoc" ? ((spec.byoc as ByocSummary | undefined) ?? null) : null;
@@ -847,12 +846,6 @@ function AgentDetail({ id }: { id: string }) {
           <span className="mono">{agent.last_deploy_error}</span>
         </Alert>
       )}
-      {agent.kb_stale && (
-        <Alert tone="warn" data-testid="v2-agent-kb-stale">
-          {t("v2.agents.kbStaleDetail")}{" "}
-          <span className="mono">{(agent.last_strip?.kb_ids ?? []).join(", ")}</span>
-        </Alert>
-      )}
       {agent.system && (
         <Alert action={<Link className="v2-link" to={SYSTEM_AGENTS_PATH} data-testid="v2-agent-system-page">{t("v2.agents.systemOpen")}</Link>}>
           {t("v2.agents.systemNote", { label: agent.system.label, version: agent.system.version ?? "—" })}
@@ -960,17 +953,6 @@ function AgentDetail({ id }: { id: string }) {
           ) : (
             <span className="v2-muted">—</span>
           )}
-        </Card>
-      )}
-      {kbs.length > 0 && (
-        <Card title={t("v2.agents.kbTitle")}>
-          <div className="v2-tags">
-            {kbs.map((kb) => (
-              <Tag key={kb.kb_id} tone="outline">
-                {kb.name}
-              </Tag>
-            ))}
-          </div>
         </Card>
       )}
       {actions.dialog}

@@ -336,6 +336,12 @@ $D status  --work <工作目录> --tag v<版本>               # 做到哪了；
 后端封得了——有密封钥，已发布的网关包列着它；名叫数据目标的那个目标是经网关角色调用的 MCP 目标，地址正好是专用 runtime。
 有一项不成立这一步就停，输出里逐条写着是哪一项（函数是旧代码、没配目标名、网关包没列钥，这三种只看挂没挂都显示“已挂”）。
 
+**网关的应用日志投递。** AgentCore 在投递这个网关（或专用 runtime）的应用日志时，那份日志逐条记下查数调用的请求，提问人的
+数据令牌在请求里。这种投递默认没有，这两条命令也不建；有人开了，三处都认：`post 4b` 的 `gateway.application_logs_not_delivered`
+一项不过（升级时 `console-before` 在改任何东西之前就跑它，`post-4b` 在挂拦截器之前再跑一遍），`interceptor-plan` 和
+`interceptor-attach` 拒绝，`interceptor-check` 不过。先删掉投递再重跑，见部署手册常见问题的“网关的应用日志”。读不到投递的配置时
+（部署身份没有那两个只读动作、接口一时不可用）不停：预检的摘要里另有一行“没能确认的”，主机上打印 `NOT CONFIRMED`，那不是“没有开”。
+
 `interceptor-smoke` 真的走一遍：部署输入里有测试账户（`LPCOA_SMOKE_USER_LOGIN`、`LPCOA_SMOKE_USER_PASSWORD_PARAMETER`）和一个开放的数据域
 （`LPCOA_NAMESPACE_ID`）时，
 以这个账户登录控制台试调一个数据工具（`coa-wiring smoke-user-token --require-interceptor`）。接线工具要求网关上必须挂着拦截器，

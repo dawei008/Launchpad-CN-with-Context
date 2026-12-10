@@ -698,8 +698,9 @@ as_owner_env() {   # a dry run prints the exact runuser form the host will execu
 #
 # Only these three types: each is resumed at every backend start, so a `queued` / `running`
 # row of them is a job that is really there — never a leftover that would block every later
-# update. The short cleanup jobs (log_group_settle, kb_cleanup)
-# re-run from recorded checkpoints and are not waited for. backend/tests/
+# update. The short cleanup job (log_group_settle) re-runs from recorded checkpoints and is
+# not waited for, and neither is a type nothing resumes any more (a 1.0.9 ledger's
+# kb_cleanup). backend/tests/
 # test_host_update_real_run.py checks the three names against the backend's resume table.
 GUARDED_JOB_TYPES=(deploy_agent bootstrap_workspace uninstall_system_agent)
 LEDGER="$ROOT/data/launchpad.db"

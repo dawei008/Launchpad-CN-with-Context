@@ -19,7 +19,7 @@ when an administrator granted it to them, or when the key is on by default —
 What the rows follow:
 
 * **`ADMIN` is user and workspace management, not "state changes".** The rest of the console
-  (registry writes, knowledge bases, governance, tools) is member-reachable, behind a member
+  (registry writes, governance, tools) is member-reachable, behind a member
   permission where the next points say so.
 * The agent-lifecycle routes (deploy, discovery import, delete, convert and the deploy-flow
   skill helpers) are member-grantable via `perm:agents.*`, revocable per user.
@@ -38,8 +38,8 @@ What the rows follow:
   * every `perm:*` key except `identity.grant` is OFF until an administrator grants it
     (`services/users.PERMISSION_DEFAULTS`);
   * the member-reachable writes that reach the account or spend its money sit behind an
-    existing key — `agents.deploy` (the build surface: knowledge-base writes, registry
-    records and skill imports, the browser / code-interpreter sessions, runtime canaries,
+    existing key — `agents.deploy` (the build surface: registry records and skill
+    imports, the browser / code-interpreter sessions, runtime canaries,
     direct tool calls), `identity.manage` (outbound credentials: registering a model
     provider and its key, taking a gateway under management, its rate limits and target
     synchronisation) and `eval.run` (datasets, evaluators, pipelines, online
@@ -54,8 +54,8 @@ What the rows follow:
   pages ask for what their sidebar entries ask for (`OBSERVABILITY_READ`, `EVALUATION_READ`,
   `MEMORY_READ` below — `any_of` rows; the policy decisions for `policy.manage`): a business
   user is refused by the route, not only spared the menu entry. The other GETs stay `MEMBER`:
-  configuration a member needs in order to chat or to propose (agents, knowledge bases,
-  registry, gateways, models), none of it somebody's conversation.
+  configuration a member needs in order to chat or to propose (agents, registry,
+  gateways, models), none of it somebody's conversation.
 
 What a member may still write with no permission at all is `BUSINESS_USER_WRITES` below:
 talking to an agent, the member's own API keys and sign-out, and POSTs that only read.
@@ -174,7 +174,6 @@ BUSINESS_USER_WRITES: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/auth/pairings/{user_code}/approve"),
         ("POST", "/api/auth/pairings/{user_code}/deny"),
         # reads that take a body
-        ("POST", "/api/knowledge-bases/{kb_id}/query"),
         ("POST", "/api/policy-engines/{engine_id}/format"),
         ("POST", "/api/policy-engines/{engine_id}/simulate"),
         ("POST", "/api/policy-engines/{engine_id}/validate"),
@@ -342,19 +341,6 @@ ROUTE_POLICY: dict[tuple[str, str], str] = {
     ("GET", "/api/demos/browser/options"): MEMBER,
     ("POST", "/api/demos/browser"): PERM_AGENT_DEPLOY,  # takes a caller-supplied URL
     ("DELETE", "/api/demos/browser/{session_id}"): PERM_AGENT_DEPLOY,
-    # ---- knowledge bases: reads and the retrieval playground stay open ----
-    ("GET", "/api/knowledge-bases"): MEMBER,
-    ("POST", "/api/knowledge-bases"): PERM_AGENT_DEPLOY,
-    ("GET", "/api/knowledge-bases/{kb_id}"): MEMBER,
-    ("PATCH", "/api/knowledge-bases/{kb_id}"): PERM_AGENT_DEPLOY,
-    ("DELETE", "/api/knowledge-bases/{kb_id}"): PERM_AGENT_DEPLOY,
-    ("POST", "/api/knowledge-bases/{kb_id}/files"): PERM_AGENT_DEPLOY,
-    ("POST", "/api/knowledge-bases/{kb_id}/data-sources"): PERM_AGENT_DEPLOY,
-    ("DELETE", "/api/knowledge-bases/{kb_id}/data-sources/{ds_id}"): PERM_AGENT_DEPLOY,
-    ("GET", "/api/knowledge-bases/{kb_id}/data-sources/{ds_id}/documents"): MEMBER,
-    ("GET", "/api/knowledge-bases/{kb_id}/data-sources/{ds_id}/ingestion-jobs"): MEMBER,
-    ("POST", "/api/knowledge-bases/{kb_id}/data-sources/{ds_id}/sync"): PERM_AGENT_DEPLOY,
-    ("POST", "/api/knowledge-bases/{kb_id}/query"): MEMBER,  # retrieval playground
     # ---- governance (Gateway lifecycle, rate limits, target sync; Cedar Policy
     # does not exist in the CN build) ----
     ("GET", "/api/governance/gateways"): MEMBER,

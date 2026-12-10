@@ -46,19 +46,19 @@ def test_lines_that_arrive_late_are_waited_for(env, files, accept, monkeypatch):
     monkeypatch.setattr(env.stores, "filter_log_events", late)
     code, out, _ = accept(*ONLY)
     result = result_of(files, "r1", items.COA_TOOLS)
-    assert code == 0 and len(asked) == 4 and len(set(asked)) == 1, out
-    assert result["highlights"]["seconds until COA's audit lines of the three calls were in the log"] == 15.0
+    assert code == 0 and len(set(asked)) == 1, out
+    assert result["highlights"]["seconds until COA's audit lines of the two users' calls were in the log"] == 15.0
 
 
 def test_the_wait_ends_and_says_which_lines_it_saw(env, files, accept):
     env.ready_first_admin()
-    env.audit_gives_the_reason = False  # 只缺内置管理员那一行认得出来的样子
+    env.audit_names_the_user = False  # 两个人的行到了，但认不出是谁的
     code, _, _ = accept(*ONLY, "--audit-wait-seconds", "20")
     result = result_of(files, "r1", items.COA_TOOLS)
-    assert code == 1 and failed(result) == ["no_user_token.audit_line_says_refused_for_naming_nobody"]
-    assert result["highlights"]["seconds until COA's audit lines of the three calls were in the log"] is None
-    seen = next(check for check in result["checks"] if check["name"] == "no_user_token.audit_line_says_refused_for_naming_nobody")["detail"]
-    assert len(seen["lines of this tool since the calls"]) >= 3  # 没认出来时把窗口里这个工具的行都列出来
+    assert code == 1 and "user_with_a_grant.audit_line_names_the_user" in failed(result)
+    assert result["highlights"]["seconds until COA's audit lines of the two users' calls were in the log"] is None
+    seen = next(check for check in result["checks"] if check["name"] == "user_with_a_grant.audit_line_names_the_user")["detail"]
+    assert len(seen["lines of this tool since the calls"]) >= 2  # 没认出来时把窗口里这个工具的行都列出来
 
 
 def test_other_peoples_lines_and_older_lines_do_not_count(env, files, accept):
@@ -69,12 +69,11 @@ def test_other_peoples_lines_and_older_lines_do_not_count(env, files, accept):
         return {"timestamp": at, "message": json.dumps({"event": "mcp_service_call", "tool": "list_metrics", "principal": fakes.PRINCIPAL, **fields})}
 
     env.wiring.audit += [
-        # 别人这时候也在用：另一个用户被拒、一个 Agent 的一轮按服务身份做成、另一个工具
+        # 别人这时候也在用：另一个用户被拒、另一个工具
         line(stamp, identity="user", end_user="sub-x", end_user_email="someone-else@example.com", outcome="refused", reason="no_grant"),
-        line(stamp, identity="service", no_user_reason="system_task", outcome="ok"),
         {"timestamp": stamp, "message": json.dumps({"event": "mcp_service_call", "tool": "query", "identity": "service", "no_user_reason": "builtin_admin",
                                                     "outcome": "refused", "reason": "busy", "note": "asked right after list_metrics"})},
-        # 一小时前的：内置管理员的一次被拒的调用，不在这次的时间窗里
+        # 一小时前的：一次没点名任何人的调用，不在这次的时间窗里
         line(stamp - 4_200_000, identity="service", no_user_reason="builtin_admin", outcome="refused", reason="disabled"),
         {"timestamp": stamp, "message": "mcp_service_call but not a line this driver can read"},
     ]
@@ -162,15 +161,15 @@ def test_an_answer_that_is_no_tool_result_passes_for_nothing(env, files, accept)
 
 # ---- 网关上挂着拦截器（部署和升级会挂上） ----
 #
-# 没挂拦截器时内置管理员那一次保证的：没带本人身份的调用读不到数据，被拒是因为没有点名的人（稳定的码），COA 没有按服务身份
-# 替它执行（审计行）。挂着拦截器时调用到不了 COA，这三条由下面的核对担着：控制台的答复是拦截器的拒绝、原因是
-# builtin_admin；COA 一侧这段时间没有任何一行说明“一次没点名任何人的调用到了它那里”。
+# 内置管理员那一次保证的：没带本人身份的调用读不到数据，被拒是因为没有点名的人（稳定的码），COA 没有按服务身份
+# 替它执行。调用到不了 COA，这三条由下面的核对担着：控制台的答复是拦截器的拒绝、原因是 builtin_admin；COA 一侧
+# 这段时间没有任何一行说明“一次没点名任何人的调用到了它那里”。没挂拦截器的网关上这一项不往下判（最后一条用例）。
 
 
 @pytest.fixture
 def behind(env):
     env.ready_first_admin()
-    env.wiring.interceptor_attached = True
+    assert env.wiring.interceptor_attached  # 假环境默认就是部署出来的样子
     return env
 
 
@@ -194,7 +193,6 @@ def test_behind_the_interceptor_the_built_in_administrator_is_refused_by_it_and_
     assert result["highlights"]["the gateway carries the interceptor (who refuses a call that names nobody)"] == "yes: the interceptor"
     assert passed(checks, "no_user_token.call_is_refused", "no_user_token.refusal_names_the_code",
                   "no_user_token.coa_has_no_line_of_a_call_that_names_nobody")
-    assert "no_user_token.audit_line_says_refused_for_naming_nobody" not in checks  # 那是没挂拦截器时的核对
     # 两个用户的那两次照旧：经拦截器到了 COA，按本人记
     assert passed(checks, "user_with_a_grant.audit_line_names_the_user", "user_without_a_grant.audit_line_says_refused_for_want_of_a_grant")
     lines = [json.loads(event["message"]) for event in behind.wiring.audit]
@@ -204,14 +202,33 @@ def test_behind_the_interceptor_the_built_in_administrator_is_refused_by_it_and_
     assert result["highlights"]["seconds until COA's audit lines of the two users' calls were in the log"] is not None
 
 
-def test_without_the_interceptor_the_item_is_judged_by_the_services_audit_line(env, files, accept):
+def test_without_the_interceptor_the_item_stops_and_says_what_is_missing(env, files, accept):
+    """没挂拦截器的网关上谁也读不了数：后端不换任何人的令牌，COA 以 ``interceptor_missing`` 拒。这一项不拿三次必然
+    被拒的调用去判，先说网关上缺什么、怎么挂。"""
     env.ready_first_admin()
+    env.wiring.interceptor_attached = False
     code, out, _ = accept(*ONLY)
-    assert code == 0, out
     result, checks = result_of(files, "r1", items.COA_TOOLS), checks_of(files)
-    assert result["highlights"]["the gateway carries the interceptor (who refuses a call that names nobody)"] == "no: COA's service"
-    assert passed(checks, "no_user_token.audit_line_says_refused_for_naming_nobody")
-    assert "no_user_token.coa_has_no_line_of_a_call_that_names_nobody" not in checks
+    assert code == 1 and result["status"] == "fail", out
+    assert result["highlights"]["the gateway carries the interceptor (who refuses a call that names nobody)"] == "no"
+    missing = checks["gateway.carries_the_interceptor"]
+    assert missing["status"] == "fail" and "attach-interceptor.sh" in json.dumps(missing["detail"])
+    assert identity.INTERCEPTOR_MISSING_REASON in json.dumps(missing["detail"])
+    # 停在这里：三次调用一次也没有发
+    assert not [name for name in checks if name.startswith(("user_with", "user_without", "no_user_token"))]
+    assert not [url for _, url in env.requests if url.endswith("/api/tools/call")]
+
+
+def test_without_the_interceptor_the_console_would_have_answered_with_the_reason(env):
+    """上面那条“停下”依据的事实，假环境也照产品的样子答：没挂拦截器时有授权的人经控制台调数据工具，被 COA 按
+    没带令牌拒绝，审计行里是后端说的原因。"""
+    env.ready_first_admin()
+    env.wiring.interceptor_attached = False
+    before = len(env.wiring.audit)
+    answer = env.tool_for({"email": fakes.FIRST_ADMIN_EMAIL}, "coa___list_metrics", {})
+    assert answer["isError"] and "coa.identity.no_user" in answer["content"][0]["text"]
+    (line,) = [json.loads(event["message"]) for event in env.wiring.audit[before:]]
+    assert (line["outcome"], line["no_user_reason"], line.get("end_user_email")) == ("refused", "interceptor_missing", None)
 
 
 @pytest.mark.parametrize("flaw, expected", [

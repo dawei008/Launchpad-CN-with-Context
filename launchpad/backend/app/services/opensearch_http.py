@@ -1,6 +1,6 @@
-"""Shared OpenSearch core for the self-hosted Memory + Knowledge Base substrate.
-AgentCore Memory and a managed knowledge-base service do not exist in
-`cn-northwest-1`, so both features are self-built on an Amazon OpenSearch Service domain
+"""Shared OpenSearch core for the self-hosted Memory substrate.
+AgentCore Memory does not exist in `cn-northwest-1`, so long-term memory is self-built on
+an Amazon OpenSearch Service domain
 (k-NN over the vectors of the registry's active embedding model) reached over a hand-signed
 SigV4 REST client — there is no `opensearch-py`
 in this project's dependency tree.
@@ -9,7 +9,7 @@ This module is the **single source of truth** and is mirrored
 byte-for-byte, between the `# <launchpad-opensearch-core>` / `# </launchpad-opensearch-core>`
 markers below, into two other places that cannot import `app.*`:
 
-  - `backend/lambdas/memory_extractor/opensearch_http.py` — the extraction/ingestion
+  - `backend/lambdas/memory_extractor/opensearch_http.py` — the extraction
     Lambda bundle (plain `Code.from_asset`, no package install step).
   - the fenced block inside `backend/app/templates/memory_runtime.py.tmpl` — inlined
     into every generated agent's `main.py` via `__LAUNCHPAD_MEMORY_SOURCE__`.
@@ -125,14 +125,6 @@ def memory_index(env_name: str) -> str:
 
 def jobs_index(env_name: str) -> str:
     return index_name("jobs", env_name)
-
-
-def kb_docs_index(env_name: str) -> str:
-    return index_name("kb-docs", env_name)
-
-
-def kb_index_name(kb_id: str, env_name: str) -> str:
-    return index_name(f"kb-{kb_id.lower()}", env_name)
 
 
 def _knn_field() -> dict[str, Any]:
@@ -288,8 +280,8 @@ def summary_record_id(store_id: str, namespace: str) -> str:
 
 
 def jobs_index_body() -> dict[str, Any]:
-    """Extraction + ingestion job status (read by the hub, written by the Lambda)."""
-    keyword_fields = ("job_id", "kind", "store_id", "kb_id", "ds_id", "workspace_id",
+    """Extraction job status (read by the hub, written by the Lambda)."""
+    keyword_fields = ("job_id", "kind", "store_id", "workspace_id",
                        "actor_id", "session_id", "strategy_ids", "status")
     return {
         "settings": _settings(),
@@ -306,42 +298,6 @@ def jobs_index_body() -> dict[str, Any]:
     }
 
 
-def kb_docs_index_body() -> dict[str, Any]:
-    """One row per source document (status, not chunk content)."""
-    keyword_fields = ("kb_id", "ds_id", "uri", "name", "status")
-    return {
-        "settings": _settings(),
-        "mappings": {
-            "properties": {
-                **{f: {"type": "keyword"} for f in keyword_fields},
-                "status_reason": {"type": "text"},
-                "size_bytes": {"type": "long"},
-                "chunk_count": {"type": "integer"},
-                "uploaded_at": {"type": "date"},
-                "indexed_at": {"type": "date"},
-            }
-        },
-    }
-
-
-def kb_index_body() -> dict[str, Any]:
-    """One index per knowledge base: one row per indexed chunk."""
-    keyword_fields = ("kb_id", "ds_id", "doc_uri", "doc_name")
-    return {
-        "settings": _settings(),
-        "mappings": {
-            "properties": {
-                **{f: {"type": "keyword"} for f in keyword_fields},
-                "chunk_index": {"type": "integer"},
-                "text": {"type": "text"},
-                "embedding": _knn_field(),
-                "metadata": {"type": "object", "enabled": False},
-                "indexed_at": {"type": "date"},
-            }
-        },
-    }
-
-
 def cosine(a: list[float], b: list[float]) -> float:
     """Dot product of normalized vectors — used for dedupe/recall scoring in Python
     rather than trusting `_score`, whose scale differs by k-NN engine."""
@@ -351,76 +307,6 @@ def cosine(a: list[float], b: list[float]) -> float:
     if norm_a == 0.0 or norm_b == 0.0:
         return 0.0
     return dot / (norm_a * norm_b)
-
-
-_SENTENCE_SPLIT = re.compile(r"(?<=[.!?。！？])\s+")
-
-
-def _split_long_paragraph(paragraph: str, size: int) -> list[str]:
-    sentences = _SENTENCE_SPLIT.split(paragraph)
-    pieces: list[str] = []
-    for sentence in sentences:
-        if len(sentence) <= size:
-            pieces.append(sentence)
-            continue
-        # A single sentence longer than `size`: hard-wrap it so no piece this
-        # function returns exceeds `size` on its own.
-        for start in range(0, len(sentence), size):
-            pieces.append(sentence[start:start + size])
-    return [p for p in pieces if p.strip()]
-
-
-def chunk_text(text: str, size: int = 1000, overlap: int = 200) -> list[str]:
-    """Split on paragraphs, then sentences for paragraphs longer than `size`, then
-    greedily pack pieces into windows of at most `size` characters; each window after
-    the first starts with the last `overlap` characters of the previous one so the
-    embedder sees local context across a chunk boundary."""
-    normalized = text.replace("\r\n", "\n").strip()
-    if not normalized:
-        return []
-    if len(normalized) <= size:
-        return [normalized]
-
-    pieces: list[str] = []
-    for paragraph in normalized.split("\n\n"):
-        paragraph = paragraph.strip()
-        if not paragraph:
-            continue
-        if len(paragraph) <= size:
-            pieces.append(paragraph)
-        else:
-            pieces.extend(_split_long_paragraph(paragraph, size))
-
-    chunks: list[str] = []
-    current = ""
-    for piece in pieces:
-        candidate = f"{current} {piece}".strip() if current else piece
-        if len(candidate) <= size:
-            current = candidate
-            continue
-        if current:
-            chunks.append(current)
-        if len(piece) <= size:
-            current = piece
-        else:
-            # A piece this long only happens if `_split_long_paragraph` could not
-            # bring it under `size` (one sentence longer than `size` already hard-
-            # wrapped above) — fall back to a hard slice so no chunk ever exceeds it.
-            for start in range(0, len(piece), size):
-                chunks.append(piece[start:start + size])
-            current = ""
-    if current:
-        chunks.append(current)
-
-    if overlap <= 0 or len(chunks) <= 1:
-        return [c for c in chunks if c]
-
-    out = [chunks[0]]
-    for chunk in chunks[1:]:
-        tail = out[-1][-overlap:].lstrip()
-        merged = f"{tail} {chunk}".strip() if tail else chunk
-        out.append(merged[:size] if len(merged) > size else merged)
-    return [c for c in out if c]
 
 
 _PLACEHOLDER = re.compile(r"\{(\w+)\}")

@@ -6,7 +6,7 @@ The Global AgentCore Policy model over the self-hosted Cedar / Dogwood engine (c
 Mounted by ``app/main.py`` only when ``"policy"`` is in ``Settings.features``; every handler
 first asks for the registered Cedar engine (``policy_backend.get_backend()``) and so answers
 503 ``feature.unavailable {"feature": "policy"}`` while none is registered — the Memory /
-Registry / Knowledge pattern. Authorization is the ``ROUTE_POLICY`` table (reads MEMBER,
+Registry pattern. Authorization is the ``ROUTE_POLICY`` table (reads MEMBER,
 engine / policy writes ``perm:policy.manage``, gateway attachments ADMIN); the one mixed case
 the table cannot express lives here: ``POST …/simulate`` with ``record: true`` requires
 ``perm:policy.manage`` (it writes an audit row).

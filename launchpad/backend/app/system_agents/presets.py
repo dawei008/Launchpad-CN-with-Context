@@ -173,7 +173,7 @@ def build_spec(preset: SystemPreset) -> AgentSpec:
         env={tpl["env_key"]: tpl["tag"], **template_env(preset)},
         model_id=preset.resolved_model_id(),
         system_prompt=preset.system_prompt,
-        # a template ships no tool, no skill bundle and no knowledge base — its code is
+        # a template ships no tool and no skill bundle — its code is
         # the template itself
         tools=[],
         skills=[],

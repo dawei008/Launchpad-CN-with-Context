@@ -3,7 +3,7 @@ import { requireBaseUrl } from "./cn/target";
 
 /**
  * END-TO-END SCENARIO suite — one business storyline (the "Octank HR assistant") that chains
- * every Launchpad-CN module: knowledge → tools → skills → build → use → observe → evaluate →
+ * every Launchpad-CN module: tools → skills → build → use → observe → evaluate →
  * improve → go live → lifecycle.
  *
  * A separate config (not `playwright.config.ts`) so the storyline gets its own naming

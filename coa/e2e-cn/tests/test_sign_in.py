@@ -3,8 +3,10 @@
 A local HTTP server plays what a sign-in passes through, with the ids and routes the real
 ones have (the real ones are walked in tests/console_local, on a real Keycloak):
 
-- the console: its sign-in page with the one unified sign-in button, the "waiting for
-  approval" state of an account at its first sign-in, the shell once signed in; Simplified
+- the console: opened without a session it goes straight on to the realm's sign-in; its own
+  page, with the one unified sign-in button, only when a sign-in came back with something to
+  say (``auth_error``: the "waiting for approval" state of an account at its first sign-in
+  among them); the shell once signed in; Simplified
   Chinese unless the browser's storage holds the reader's choice of English (key
   ``console.language``); and the part of its API the built-in administrator approves with;
 - the realm under /idp/realms/platform/: the sign-in form, the "choose a new password" form a
@@ -43,6 +45,9 @@ const state = %s;
 const m = document.getElementById('m');
 if (state.user) {
   m.innerHTML = '<div data-testid="v2-shell"><button data-testid="v2-sign-out">' + state.user + '</button></div>';
+} else if (!state.says && !location.search.includes('auth_error=')) {
+  // nothing to say: straight on to the realm's sign-in, the console's own address not kept
+  location.replace('/api/auth/oidc/login?next=' + encodeURIComponent(location.pathname));
 } else {
   const pending = location.search.includes('auth_error=auth.account_pending');
   const label = english ? 'Sign in' : '统一登录';
@@ -68,7 +73,8 @@ def world():
     """The stand-in console and realm. `users`: realm login -> [password, temporary];
     `accounts`: console accounts by e-mail -> status."""
     state = SimpleNamespace(
-        users={}, accounts={}, realm_user=None, console_user=None, updating=None, posts=[], patched=[],
+        users={}, accounts={}, realm_user=None, console_user=None, console_says=False, updating=None, posts=[],
+        patched=[],
         data_requests=[], admin_password="built-in-administrator-password", session="s-" + "7" * 24,
     )  # fmt: skip
 
@@ -131,7 +137,7 @@ def world():
             if url.path == "/api/users":
                 rows = [{"id": f"u-{e}", "email": e, "status": s} for e, s in state.accounts.items()]
                 return self.data({"items": [r for r in rows if query.get("q", "") in r["email"]]})
-            return self.page(CONSOLE % json.dumps({"user": state.console_user}))
+            return self.page(CONSOLE % json.dumps({"user": state.console_user, "says": state.console_says}))
 
         def do_PATCH(self):  # noqa: N802
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
@@ -195,7 +201,7 @@ def approved(world, email: str) -> None:
 
 def test_the_console_is_read_in_english_although_it_starts_in_chinese(world, page):
     """Every label the items look for is the English one; the console's own default is Chinese."""
-    page.goto("/")
+    page.goto("/?auth_error=auth.oidc_denied")  # the console's own page, not the realm's
 
     assert page.evaluate("localStorage.getItem('console.language')") == "en"
     assert page.locator(auth.SSO_BUTTON).inner_text() == "Sign in"
@@ -208,7 +214,7 @@ def test_without_the_stored_choice_the_same_console_is_chinese(world):
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_context(base_url=world.cfg.base_url, locale="en-US").new_page()
-        page.goto("/")
+        page.goto("/?auth_error=auth.oidc_denied")
         assert page.locator(auth.SSO_BUTTON).inner_text() == "统一登录"
         browser.close()
 
@@ -221,6 +227,38 @@ def test_a_sign_in_with_the_password_in_use_reaches_the_shell_and_changes_nothin
 
     assert changed is False and page.locator(auth.SHELL).is_visible()
     assert world.users["admin"] == ["Chosen-Password-1", False]
+
+
+def test_item_2_finds_the_realm_s_form_a_signed_out_visitor_is_sent_to_and_signs_in(world, page, tmp_path, monkeypatch):
+    """The acceptance item itself, not only the helper it calls: opening the console without a
+    session lands on the realm's sign-in form (the console's button shows only when it has
+    something to say), and the sign-in goes on from there to the shell."""
+    from items import flows  # noqa: PLC0415 - the items need lib on the path, set above
+    from lib.evidence import Item, Masker  # noqa: PLC0415
+
+    waited = flows._wait_visible  # noqa: SLF001 - the stand-in has no data pages: do not wait a minute for one
+    monkeypatch.setattr(flows, "_wait_visible", lambda locator, timeout=30_000: waited(locator, min(timeout, 5000)))
+    world.users["admin"] = ["Chosen-Password-1", False]
+    approved(world, "admin")
+    world.cfg.admin_password = "Chosen-Password-1"
+    world.cfg.evidence_dir, world.cfg.run_id = tmp_path / "evidence", "t"
+    world.cfg.login, world.cfg.ns_language = "keycloak", "en"
+    with Item(world.cfg, 2, "sign-in", Masker([])) as it:
+        flows.item2_login(it, world.cfg, page, {})
+    results = {check["name"]: check["status"] for check in it.checks}
+    assert results["signed-out visitor is taken straight to the realm's sign-in form"] == "pass", it.checks
+    assert results["the console's shell is shown after sign-in"] == "pass", it.checks
+
+
+def test_a_console_that_shows_its_own_page_first_is_passed_by_its_button(world, page):
+    """A session that ended for a reason, a sign-out: the console says so on its own page before
+    it goes on to the realm, and the sign-in goes on from that page's button."""
+    world.users["admin"] = ["Chosen-Password-1", False]
+    approved(world, "admin")
+    world.console_says = True
+
+    assert auth.sign_in(page, world.cfg, "admin", "Chosen-Password-1") is False
+    assert page.locator(auth.SHELL).is_visible()
 
 
 def test_a_temporary_password_is_replaced_at_the_first_sign_in_and_the_run_goes_on_with_the_new_one(world, page):
@@ -388,7 +426,7 @@ def test_the_browser_opens_the_console_and_not_the_entry(world):
 
     with open_browser(world.cfg) as (_browser, new_context, _facts):
         page = new_context().new_page()
-        page.goto("/")
+        page.goto("/?auth_error=auth.oidc_denied")
         assert page.url.startswith(world.cfg.browser_url) and page.locator(auth.SSO_BUTTON).is_visible()
 
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import json
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -16,12 +17,23 @@ from app.core.config import get_settings
 from app.core.db import DEFAULT_WORKSPACE_ID, SessionLocal
 from app.main import create_app
 from app.models.ledger import Agent, OidcSession, User
+from app.policy.interceptor import core, handler
+from app.policy.interceptor.bundle import BundleSource, bundle_key, pointer, pointer_key
+from app.services import (
+    aws_clients,
+    coa_seal,
+    oidc,
+    policy_bundle,
+    policy_gateway_state,
+    principal_mint,
+    principal_token,
+)
 from app.services import invoke as invoke_service
-from app.services import oidc, principal_mint, principal_token
 from app.services.policy_entities import Principal
 from tests import oidc_fakes
 from tests.conftest import ws_ctx
 from tests.oidc_fakes import CLIENT_SECRET, CONSOLE, ISSUER
+from tests.policy_fakes import FakeS3, publish_seal_keys
 from tests.policy_principal.conftest import signer  # noqa: F401 — the hub token's test key
 from tests.policy_principal.test_principal_token import StubKms
 
@@ -175,7 +187,11 @@ def make_agent(method: str = "harness", *, tools: list | None = None, name: str 
         db.close()
 
 
-WS = ws_ctx({"gateway_url": GATEWAY_URL, "gateway_id": "gw-t1"}, region="cn-northwest-1")
+GW, BUCKET = "gw-t1", "launchpad-artifacts-t1"
+GW_ARN = f"arn:aws-cn:bedrock-agentcore:cn-northwest-1:111122223333:gateway/{GW}"
+FUNCTION = "arn:aws-cn:lambda:cn-northwest-1:111122223333:function:launchpad-policy-interceptor-t1"
+WS = ws_ctx({"gateway_url": GATEWAY_URL, "gateway_id": GW, "artifacts_bucket": BUCKET},
+            region="cn-northwest-1")
 
 
 @pytest.fixture
@@ -201,3 +217,99 @@ def turn(agent: Agent, principal: Principal | None, *, session_id: str = SESSION
     kwargs.setdefault("actor_id", "default")  # the chain takes no default actor
     return invoke_service.invoke_agent_text(agent, "hi", session_id=session_id,
                                             principal=principal, workspace=WS, **kwargs)
+
+
+# ── a gateway with its interceptor: the hub seals, the function's own code opens ──────
+
+@pytest.fixture
+def s3(monkeypatch) -> FakeS3:
+    fake = FakeS3()
+    monkeypatch.setattr(aws_clients, "client", lambda service, ctx, **kw: fake)
+    coa_seal.reset_cache()
+    yield fake
+    coa_seal.reset_cache()
+
+
+@pytest.fixture
+def attached(s3, app, coa_target):
+    """The gateway's interceptor is verified attached (the ledger row the attach step
+    writes), the gateway has its first seal key and a live bundle names it."""
+    with SessionLocal() as db:
+        policy_gateway_state.record_attach(db, GW, FUNCTION)
+        db.commit()
+    coa_seal.ensure(WS, BUCKET, GW)
+    publish_seal_keys(WS, BUCKET, GW)
+    return s3
+
+
+class Interceptor:
+    """The Lambda's own code over the bundle the hub would publish for this gateway: the
+    hub's public key, the agent's role, the seal keys in the bucket."""
+
+    def __init__(self, s3: FakeS3, kms, agent, *, mode: str | None = None) -> None:
+        from app.services import agent_iam
+
+        role = agent_iam.role_name_for(agent.name, agent.id, "t1")
+        self.arn = f"arn:aws-cn:iam::111122223333:role/{role}"
+        signer_ = principal_mint._signer()
+        raw = policy_bundle.build_gateway_bundle(
+            gateway_id=GW, gateway_arn=GW_ARN, version=1, env="t1",
+            hub_role="launchpad-cn-ops-cn-northwest-1-t1",
+            pubkeys={signer_.kid: signer_.public_spki_b64()},
+            role_map={role: {"agent_id": agent.id, "ws": agent.workspace_id,
+                             "method": agent.method, "system": False,
+                             "byoc": False, "exempt": False}},
+            attachment=None, endpoints=["10.0.0.1:7443"], shards=1,
+            seal_keys=coa_seal.bundle_kids(WS, BUCKET, GW))
+        objects = {bundle_key(GW, 1): json.dumps(raw).encode(),
+                   pointer_key(GW): json.dumps(pointer(GW, 1, "t")).encode(),
+                   raw["engine"]["key_s3_key"]: bytes(32)}
+        self.lines: list[dict] = []
+
+        def fetch(bucket: str, key: str) -> bytes:
+            if key in objects:
+                return objects[key]
+            return s3.objects[(bucket, key)]
+
+        self.deps = core.Deps(source=BundleSource(bucket=BUCKET, gateway_id=GW, fetch=fetch),
+                              engine=lambda *_a, **_k: None, audit=self.lines.append)
+
+    def call(self, principal_token: str | None, *, carried: dict | None = None,
+             tool: str = "coa___query", arn: str | None = None) -> dict:
+        meta = dict(carried or {})
+        if principal_token is not None:
+            meta["launchpad/principal"] = principal_token
+        event = {"mcp": {"gatewayRequest": {
+            "context": {"identity": {"awsPrincipalArn": arn or self.arn}},
+            "body": {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                     "params": {"name": tool, "arguments": {"query": "revenue"},
+                                "_meta": meta}}}}}
+        context = SimpleNamespace(aws_request_id="r", client_context=SimpleNamespace(
+            custom={"GATEWAY_ARN": GW_ARN, "REQUEST_ID": "r"}))
+        return handler.handle(event, context, self.deps)["mcp"]
+
+
+def principal_token_of(data: DataPlane, index: int = -1) -> str:
+    return data.payloads()[index]["launchpad"]["principal"]
+
+
+def at_gateway(data: DataPlane, agent: Agent, s3_: FakeS3, kms: Any, index: int = -1) -> dict:
+    """``_meta`` of a COA call as COA would receive it: what the gateway's interceptor makes
+    of the principal token of the turn's Runtime request."""
+    out = Interceptor(s3_, kms, agent).call(principal_token_of(data, index))
+    assert "transformedGatewayRequest" in out, out
+    return out["transformedGatewayRequest"]["body"]["params"]["_meta"]
+
+
+def why_of(data: DataPlane, index: int = -1) -> str | None:
+    """The reason the turn's principal token states for sealing no token."""
+    from app.policy.contracts import codec
+
+    coa = codec.decode_unverified(principal_token_of(data, index))[1].get("coa") or {}
+    return coa.get("why")
+
+
+@pytest.fixture
+def coa_target(monkeypatch):
+    """The interceptor knows which target is the data service."""
+    monkeypatch.setenv(core.COA_TARGET_ENV, "coa")

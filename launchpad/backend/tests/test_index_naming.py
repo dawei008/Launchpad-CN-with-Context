@@ -34,7 +34,6 @@ REPO = Path(__file__).parents[2]
 INFRA_NAMING = REPO / "infra" / "stacks" / "naming.py"
 EC2_TEMPLATE = REPO / "infra" / "ec2" / "launchpad-cn-ec2.yaml"
 LAMBDA_DIR = REPO / "backend" / "lambdas" / "memory_extractor"
-KB_TEMPLATE = REPO / "backend" / "app" / "templates" / "direct_kb_tools.py.tmpl"
 
 # every one a named environment: there is no unprefixed (default) set of indices
 ENVS = ["a", "t1", "t10", "z", "abc", "me", "mem", "job", "doc", "kbx", "z99"]
@@ -52,7 +51,8 @@ def env_unnamed(monkeypatch):
 
 
 def _indices_of(env: str) -> list[str]:
-    """Every index name an environment can create."""
+    """Every index name an environment can have: an environment upgraded from 1.0.9 also
+    has the knowledge-base indices until `kb_retirement` deletes them."""
     return [
         naming.memory_index(env),
         naming.jobs_index(env),
@@ -77,11 +77,9 @@ def test_no_index_name_or_role_without_an_environment(env_unnamed):
                     lambda: naming.index_patterns(""), lambda: naming.security_role_name("")):
         with pytest.raises(ValueError, match="env_name is required"):
             refused()
-    for fn in (core.memory_index, core.jobs_index, core.kb_docs_index):
+    for fn in (core.memory_index, core.jobs_index):
         with pytest.raises(ValueError, match="LAUNCHPAD_ENV_NAME is required"):
             fn("")
-    with pytest.raises(ValueError, match="LAUNCHPAD_ENV_NAME is required"):
-        core.kb_index_name("KB111", "")
 
 
 def test_named_environment_prefixes_every_index_once(env_t1):
@@ -112,19 +110,15 @@ def test_the_rule_is_mirrored_byte_for_byte_into_the_opensearch_core():
     assert rule in inspect.getsource(core.index_name)
     for env, base in itertools.product(ENVS, ["memory", "jobs", "kb-docs", "kb-kb1"]):
         assert naming.index_name(base, env) == core.index_name(base, env)
-    for env, kb in itertools.product(ENVS, KB_IDS):
-        assert naming.kb_index(kb, env) == core.kb_index_name(kb, env)
     for env in ENVS:
         assert naming.memory_index(env) == core.memory_index(env)
         assert naming.jobs_index(env) == core.jobs_index(env)
-        assert naming.kb_docs_index(env) == core.kb_docs_index(env)
 
 
 def test_core_helpers_require_an_explicit_environment():
     """No default for `env_name` in the mirrored copy: a call site that forgets it must
     fail loudly rather than silently address the default environment's indices."""
-    for fn in (core.index_name, core.memory_index, core.jobs_index, core.kb_docs_index,
-               core.kb_index_name):
+    for fn in (core.index_name, core.memory_index, core.jobs_index):
         param = inspect.signature(fn).parameters["env_name"]
         assert param.default is inspect.Parameter.empty, fn.__name__
     assert core.INDEX_ENV_VAR == naming.ENV_NAME_ENV_VAR == "LAUNCHPAD_ENV_NAME"
@@ -207,11 +201,10 @@ def test_memory_bootstrap_provisions_only_this_environments_slice(env_t1):
     assert out["created"] == [
         "index launchpad-t1-memory",
         "index launchpad-t1-jobs",
-        "index launchpad-t1-kb-docs",
         "security role launchpad_memory_rw_t1",
         "role mapping launchpad_memory_rw_t1",
     ]
-    assert set(os_.indices) == {"launchpad-t1-memory", "launchpad-t1-jobs", "launchpad-t1-kb-docs"}
+    assert set(os_.indices) == {"launchpad-t1-memory", "launchpad-t1-jobs"}
     role = os_.security["/_plugins/_security/api/roles/launchpad_memory_rw_t1"]
     assert role["index_permissions"] == [
         {"index_patterns": ["launchpad-t1-*"], "allowed_actions": ["indices_all"]}
@@ -226,7 +219,7 @@ def test_memory_bootstrap_provisions_only_this_environments_slice(env_t1):
     # a second pass is a no-op
     again = mb.ensure_memory_substrate(os_, **kw)
     # the reused memory index also reports its (no-op) v2 mapping check
-    assert again["created"] == [] and len(again["reused"]) == 6
+    assert again["created"] == [] and len(again["reused"]) == 5
     assert "mapping launchpad-t1-memory v2 fields" in again["reused"]
     mb.map_agent_role(os_, "arn:aws-cn:iam::111:role/launchpad-agent-a-1234-t1")
     mapping = os_.security["/_plugins/_security/api/rolesmapping/launchpad_memory_rw_t1"]
@@ -246,13 +239,9 @@ def test_agent_role_statements_name_the_environments_indices(env_t1):
     spec = AgentSpec(
         name="probe", method="zip_runtime", system_prompt="p",
         memory={"short_term": True, "long_term": True},
-        knowledge_bases=[{"kb_id": "KB1"}],
     )
     by = {s["Sid"]: s for s in agent_iam.policy_document(spec, MEM_CTX)["Statement"]}
     assert by["MemorySearch"]["Resource"] == [f"{MEM_CTX.memory_domain_arn}/launchpad-t1-memory/*"]
-    assert by["KnowledgeSearch"]["Resource"] == [
-        f"{MEM_CTX.memory_domain_arn}/launchpad-t1-kb-kb1/*"
-    ]
 
 
 def test_runtime_environment_carries_the_env_name_whenever_it_carries_an_endpoint(
@@ -284,9 +273,7 @@ def test_extractor_lambda_resolves_its_indices_from_the_env_var(monkeypatch):
         with pytest.raises(ValueError, match="LAUNCHPAD_ENV_NAME is required"):
             _load_handler(monkeypatch, missing, "d17_handler_unnamed")
     t1 = _load_handler(monkeypatch, "t1", "d17_handler_t1")
-    assert (t1.MEMORY_INDEX, t1.JOBS_INDEX, t1.KB_DOCS_INDEX) == (
-        "launchpad-t1-memory", "launchpad-t1-jobs", "launchpad-t1-kb-docs",
-    )
+    assert (t1.MEMORY_INDEX, t1.JOBS_INDEX) == ("launchpad-t1-memory", "launchpad-t1-jobs")
     assert t1.ENV_NAME == "t1"
 
 
@@ -298,16 +285,13 @@ def test_runtime_library_resolves_its_indices_from_the_env_var(tmp_path, monkeyp
         monkeypatch.setenv(key, value)
     monkeypatch.delenv("LAUNCHPAD_ENV_NAME", raising=False)
     # without the variable the library has no index name — it stays importable (an agent
-    # without memory or KB carries no endpoint and no name) but never the unprefixed one
+    # without memory carries no endpoint and no name) but never the unprefixed one
     unnamed = load_runtime(SPEC, tmp_path, monkeypatch, "d17_rt_unnamed")
     assert unnamed.LAUNCHPAD_ENV_NAME == "" and unnamed.MEMORY_INDEX == ""
-    with pytest.raises(ValueError, match="LAUNCHPAD_ENV_NAME is required"):
-        unnamed.launchpad_kb_index("KB111")
 
     monkeypatch.setenv("LAUNCHPAD_ENV_NAME", "t1")
     t1 = load_runtime(SPEC, tmp_path, monkeypatch, "d17_rt_t1")
     assert t1.MEMORY_INDEX == "launchpad-t1-memory"
-    assert t1.launchpad_kb_index("KB111") == "launchpad-t1-kb-kb111"
     # recall really queries the prefixed index
     os_ = t1._fakes["os"]
     os_.ensure_index("launchpad-t1-memory", core.memory_index_body())
@@ -320,22 +304,6 @@ def test_runtime_library_resolves_its_indices_from_the_env_var(tmp_path, monkeyp
     assert not os_.indices.get("launchpad-memory")  # the unprefixed index was never touched
 
 
-def test_direct_kb_tools_resolve_the_index_through_the_library(tmp_path, monkeypatch):
-    from tests.test_strands_template import KB_SPEC, _import_rendered
-
-    monkeypatch.setenv("LAUNCHPAD_ENV_NAME", "t1")
-    module = _import_rendered(KB_SPEC, tmp_path, monkeypatch, "d17_kb_t1")
-    assert module._kb_index("KB111") == "launchpad-t1-kb-kb111"
-    monkeypatch.delenv("LAUNCHPAD_ENV_NAME", raising=False)
-    module = _import_rendered(KB_SPEC, tmp_path, monkeypatch, "d17_kb_unnamed")
-    with pytest.raises(ValueError, match="LAUNCHPAD_ENV_NAME is required"):
-        module._kb_index("KB111")
-    # the KB template never computes a name itself — only the library does
-    kb_template = KB_TEMPLATE.read_text(encoding="utf-8")
-    assert '_kb_lib()["launchpad_kb_index"](kb_id)' in kb_template
-    assert 'f"launchpad-' not in kb_template
-
-
 def test_rendered_agent_reads_the_env_var_outside_the_mirrored_block():
     """The core block stays byte-identical across its three copies, so the env-var read
     and the derived names live right after it (`test_memory_core_mirror.py` pins the
@@ -346,7 +314,6 @@ def test_rendered_agent_reads_the_env_var_outside_the_mirrored_block():
     tail = code[end:]
     assert 'LAUNCHPAD_ENV_NAME = os.environ.get(INDEX_ENV_VAR, "")' in tail
     assert "MEMORY_INDEX = memory_index(LAUNCHPAD_ENV_NAME)" in tail
-    assert "def launchpad_kb_index(kb_id: str) -> str:" in tail
     # no literal index name survives inside the block — only the rule
     assert '"launchpad-memory"' not in code[start:end]
     assert '"launchpad-kb-' not in code[start:end]

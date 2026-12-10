@@ -96,8 +96,8 @@ def test_vector_index_body_rewrites_only_knn_dimensions():
     memory = eb.vector_index_body(core.memory_index_body(), 768)
     assert memory["mappings"]["properties"]["embedding"]["dimension"] == 768
     assert core.memory_index_body()["mappings"]["properties"]["embedding"]["dimension"] == 1024
-    kb = eb.vector_index_body(core.kb_index_body(), 384)
-    assert kb["mappings"]["properties"]["embedding"]["dimension"] == 384
+    assert eb.vector_index_body(core.memory_index_body(), 384)["mappings"]["properties"][
+        "embedding"]["dimension"] == 384
     # the seed → identical bodies (the bootstrap's PUT-when-different sees no drift)
     assert eb.vector_index_body(core.memory_index_body()) == core.memory_index_body()
     assert eb.vector_index_body(core.jobs_index_body()) == core.jobs_index_body()

@@ -7,7 +7,7 @@ compiled-set cache, enforcement and audit are plain modules
 (``policy_store`` / ``policy_cedar`` / ``policy_bundle`` / ``policy_entities`` /
 ``policy_enforcement`` / ``policy_audit``).
 
-Exactly the Memory / Registry / Knowledge pattern: ``set_backend(engine)`` happens in
+Exactly the Memory / Registry pattern: ``set_backend(engine)`` happens in
 ``app/main.py`` when ``"policy"`` is in ``Settings.features``; until then every
 ``/api/policy-engines/**`` route answers 503 ``feature.unavailable {"feature": "policy"}``
 through ``get_backend()``.

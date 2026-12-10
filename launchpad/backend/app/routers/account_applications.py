@@ -40,7 +40,7 @@ _SEARCH_PATTERN = r"[a-z0-9._-]{1,32}"
 
 
 @router.get(oidc.APPLY_PATH)
-def apply_for_an_account() -> RedirectResponse:
+def apply_for_an_account(request: Request) -> RedirectResponse:
     """302 to the provider's registration page (code + PKCE, like a sign-in)."""
     settings = get_settings()
     auth_router._require_oidc(settings)  # noqa: SLF001 — the sign-in legs' own precondition
@@ -59,13 +59,7 @@ def apply_for_an_account() -> RedirectResponse:
     except AppError as exc:
         return auth_router._sso_failure(exc.code, settings)  # noqa: SLF001
     response = auth_router._redirect(target)  # noqa: SLF001
-    auth_router._set_oidc_cookie(  # noqa: SLF001
-        response,
-        auth_router.OIDC_TX_COOKIE,
-        auth_router._encode_transaction(tx, settings),  # noqa: SLF001
-        oidc.TRANSACTION_TTL_S,
-        settings,
-    )
+    auth_router.start_transaction(request, response, tx, settings)
     return response
 
 

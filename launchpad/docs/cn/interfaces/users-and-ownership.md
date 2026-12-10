@@ -23,7 +23,6 @@ Stamped tables (`core/db._CREATOR_COLUMN_DDL` is the authoritative list):
 | `agents` | `POST /api/agents` (caller) | system presets (`system_key`), discovered runtimes (`method=discovered_runtime`), an owner that resolved to no account. No Harness convert route exists in the CN build. |
 | `chat_sessions` (CN extra) | the first turn of a session: Chat console and the console's test invoke → the signed-in account; `/v1` invoke / invoke-stream → the account of the access credential | a row written without a creator |
 | `managed_memories`, `memory_stores` | `POST /api/memory/resources` (both rows); `POST …/{id}/adopt` records the adopter's **name only** (`created_by` NULL — the memory pre-existed) | bootstrap / default store (no row), seeded |
-| `knowledge_bases` | `POST /api/knowledge-bases` (`KnowledgeBackend.create_kb(..., creator=)`) | preset-installed KBs |
 | `identity_providers` | `POST /api/identity/connections/{oauth2,api-key}` | system providers (no row), a row whose stored creator was `""` |
 | `eval_datasets` | `POST /api/eval/datasets`, `…/upload`, `…/from-sessions` (sync and 202 job — the job payload carries the caller), a pipeline run's output dataset (the run starter, not the pipeline's creator), the evaluation-assets materializer (the plan's approver) | appends leave the target's creator alone |
 | `eval_runs` | `POST /api/eval/runs`, `POST /api/eval/online/{id}/reports` | scheduler-started runs |
@@ -31,7 +30,7 @@ Stamped tables (`core/db._CREATOR_COLUMN_DDL` is the authoritative list):
 | `online_eval_configs` | `POST /api/eval/online` | canary-owned configs |
 | `eval_evaluators` | `POST /api/eval/evaluators` (judge / derived / code), the evaluation-assets materializer (approver) | builtins are not rows |
 | `runtime_canaries` | `POST /api/runtime-canaries` | — |
-| `resource_creators` (side table) | `creators.record / lookup / forget` for kinds without a ledger row | **no kind registered in the CN build** (KBs and evaluators are ledger-backed here); kept with upstream's API so an AWS-only kind plugs in unchanged. Workspace-scoped; purged with the workspace. |
+| `resource_creators` (side table) | `creators.record / lookup / forget` for kinds without a ledger row | **no kind registered in the CN build** (evaluators are ledger-backed here); kept with upstream's API so an AWS-only kind plugs in unchanged. Workspace-scoped; purged with the workspace. |
 
 `services/creators.py` is the one helper: `Creator.of(identity)` / `Creator.of_request(request)`
 → `(user_id, name)`; `stamp(row, creator)`; `fields(row)` → `{created_by, created_by_name}` for
@@ -40,7 +39,7 @@ by id); `reject_client_creator(payload)` → 422 `validation.creator_not_settabl
 routes only — a pydantic request model such as `AgentSpecRequest` refuses the key itself as
 422 `validation.invalid_request` with the same sentence in `detail[].msg`).
 
-**Never client-settable.** `AgentSpec` and `CreateKBRequest` refuse a posted
+**Never client-settable.** `AgentSpecRequest` refuses a posted
 `created_by` / `created_by_name` with 422; open request models (datasets, pipelines, …) ignore
 the keys. Either way the server-derived creator wins.
 
@@ -53,8 +52,8 @@ the keys. Either way the server-derived creator wins.
   (rows whose `created_by` has a value while `created_by_name` is empty), so a half-migrated ledger is
   finished on the next start, never skipped; the agents copy is gated on the `owner` column
   still existing, and a row that has both columns is never overwritten.
-* **A creator column that holds a user name** is re-pointed once, in five tables
-  (managed_memories, memory_stores, knowledge_bases, identity_providers, model_providers), guarded on
+* **A creator column that holds a user name** is re-pointed once, in four tables
+  (managed_memories, memory_stores, identity_providers, model_providers), guarded on
   `created_by_name` being absent: username → `created_by_name` (`""` → NULL); `created_by` ←
   the `users.id` whose `username_key` matches case-insensitively, NULL when no account has that
   name (config admin, deleted account); adopted managed memories get `created_by = NULL`.
@@ -94,7 +93,7 @@ The Cedar `Agent.owner` attribute (`policy-backend.md`) carries
 
 ## 5. UI
 
-V2 console: a **Creator** column where a list has room (agents, KBs, memory resources,
+V2 console: a **Creator** column where a list has room (agents, memory resources,
 pipelines, experiments) or a sub-line under the created/updated cell
 (datasets, canaries, online configs, tasks), plus a row in every detail summary
 (`v2.common.creator`, `creatorLabel()` in `v2/format.ts` — "—" when unknown).
@@ -133,12 +132,12 @@ in an isolated workspace), `require_viewer` (FastAPI dependency),
 `viewer_for_account` (what a `/v1` access credential sees: its account's CURRENT visibility,
 `routers/public_api.Caller.viewer`), `sees(viewer, db, created_by)` ≡ `clause(viewer, column)`,
 `require_seen`, `hidden_aws_ids` (the `resource_creators` side table, empty in CN) and the CN
-`hidden_ledger_ids` (a kind's own `created_by` column — KBs, managed memories).
+`hidden_ledger_ids` (a kind's own `created_by` column — managed memories).
 `services/agent_access.py`: `agent_in` (workspace + visibility; deleted reads missing unless
 `include_deleted`), `agent_clause`, `agent_visible` / `require_agent_visible`,
 `hidden_agent_ids` / `hidden_agent_names`, `HiddenAgents` (actors `<agent>__<human>`,
 namespaces, span `service` via the observability resolver, ledger session ids, registry record
-ids, `mentions(payload)`), `hidden_kb_ids` (ledger), `check_pins` (KB + memory pins; redeploy
+ids, `mentions(payload)`), `check_pins` (memory pins; redeploy
 checks only pins ADDED vs the stored spec). `check_pins` also covers skill bundles attached
 without a Registry record (`hidden_skill_paths`: an `agent-skills/<id>/<name>/` path that an
 agent hidden from the caller carries and no agent the caller sees does — such a bundle has no
@@ -152,8 +151,7 @@ skill record's bundle is shared for read and never hidden).
 `_visible_row` (a canary-owned arm follows its OWNER's creator) / reports /
 results / `online_quality`, `canary_routers._canary_in` / `_eligible_agent` /
 `_visible_dataset`,
-`memory_ownership.require_managed` / `hidden_ids`, `routers/knowledge.visible_kbs` /
-`_require_visible`, `agent_names.claim_agent_name` (the 409 names the holder only when
+`memory_ownership.require_managed` / `hidden_ids`, `agent_names.claim_agent_name` (the 409 names the holder only when
 visible). Internal callers (deploy pipeline, resume, workers, purge, presets, the pipeline run
 thread, the deploy-job catalog re-validation) keep the default.
 
@@ -162,7 +160,7 @@ thread, the deploy-job catalog re-validation) keep the default.
 `/api/eval/agents/{id}/log-streams`, eval run / online config / canary create,
 observability (`HiddenAgents`, incl. the
 CN trace rail `GET /api/traces/{session_id}`), memory console actors, local-registry A2A
-records (`HiddenAgents.record_ids`), Connection `referenced_by`, KB / memory used-by, the
+records (`HiddenAgents.record_ids`), Connection `referenced_by`, memory used-by, the
 policy editor's agent picker, the overview tiles. Cross-module mutations (recommendation
 accept / inputs, canary actions other than `verdict` / `cleanup`) require the
 agent — for a canary BOTH arms — visible.
@@ -176,9 +174,9 @@ before `policy.denied` (403). No convert / inbound-auth routes exist in CN.
 
 **UI.** V2 workspace detail: `VisibilityCard` (Segmented shared / isolated, discard / save,
 hint per mode) + a summary row and list tag (`VisibilityTag`); agents discovery
-`already-managed` reason; KB `attached_agent_count` + "+n agent(s) not visible to you" tag.
+`already-managed` reason.
 
-**Tests.** `tests/test_visibility.py` (from upstream #262, CN fakes for the KB / memory / cloud-store
+**Tests.** `tests/test_visibility.py` (from upstream #262, CN fakes for the memory / cloud-store
 backends), `tests/test_agent_visibility.py` (from upstream #263, minus convert / inbound-auth),
 `tests/test_visibility_cn.py` (policy ordering, canary arms, route policy, overview assets).
 
@@ -843,7 +841,6 @@ else is answered the 404, for `verdict` too.
 | Cloud store: `DELETE /api/eval/datasets/cloud/{id}`, `DELETE …/versions/{v}`, `POST …/cloud/{id}/publish-version` | the store records no creator; its owner is **derived from the local rows that point at it** (several creators may sync into one store) and each mutation rewrites every pointing row's `cloud` blob — so the caller must be allowed to mutate **every** pointing row (the first they may not names itself); 403 before the in-use / pinned 409 | a store no local row points at (made outside the console) has no derivable owner and is open to every member who sees it; the NULL-creator rule is about stamped rows and the store is not one | `dataset.forbidden {cloud_id, dataset_id, action}` |
 | `PUT` / `DELETE /api/eval/evaluators/{id}` | edit, delete (custom rows only — managed ids keep `evaluator.builtin_immutable`) | every read | `evaluator.forbidden {evaluator_id, action}` |
 | `PATCH` / `DELETE /api/eval/online/{id}`, `POST …/pause`, `POST …/resume` | edit, delete, pause, resume of an online evaluation config. `online_eval.read_only` (a canary's arm is its canary's) is checked first — except pause / resume of an arm whose owning run is terminal (a canary `completed` / `rolled_back` / `cleaned`; a stored experiment row `promoted` / `cleaned` / `failed`): that gate is creator-or-admin against the OWNING RUN's creator, since an arm config records none, 403 `online_config.forbidden {config_id, action, owner_run}`; an arm whose run is running or cannot be resolved stays read-only. The gate runs after the visibility 404 and before any change; a config without a creator is an administrator's | every read; `POST …/reports` (an insights run the caller owns, over the sessions the config sampled); create | `online_config.forbidden {config_id, action}` |
-| `PATCH` / `DELETE /api/knowledge-bases/{kb}`, `POST …/files`, `POST` / `DELETE …/data-sources[/{ds}]`, `POST …/data-sources/{ds}/sync {"full": true}` | edit, delete, upload, add / remove a data source, full rebuild — `routers/knowledge._require_owner`, the ledger row's `created_by`; a KB with no creator or no ledger row is an administrator's | the incremental sync, `query`, every read (the service desk syncs and searches the trainer's KB) | `auth.forbidden {kb_id, action, created_by, created_by_name}` (the KB routes keep the `auth.*` code `force` already used; see knowledge-backend.md "Mutations are the creator's") |
 | `PUT` / `DELETE /api/registry/records/{id}`, `POST …/reimport` | edit (`edit` / `replace`), reimport, delete of a local MCP / skill record — the gate runs after the visibility 404 and before every type / status check. Records are stamped on `POST /api/registry/records` and `POST /api/registry/skills/import` through `registry_backend.current_creator` (a `ContextVar`, like `current_actor`; the ledger backend stamps the new row); the A2A record a deploy registers is its agent's creator's (the register stage sets the same variable from `agents.created_by`, and an A2A record without a creator whose agent has one is stamped at startup, `core/db._migrate_a2a_record_creators` — NULL when the agent records no creator); gateway imports and `sync-defaults` keep NULL = an administrator's | every read in BOTH modes (§7: records stay shared, so the other member reads 200 and is refused 403, never 404); `POST …/action` — the review workflow, not creator-gated: any member submits; approve / publish / reject / disable are an administrator's (`403 registry.approval_admin_only {action}`) | `registry.forbidden {record_id, action}` |
 
 **Order against the other 403s.** The creator-or-admin gate answers BEFORE a
@@ -851,14 +848,6 @@ route's own capability gates: on `DELETE /api/eval/datasets/{id}?force=true` a m
 the creator gets `403 dataset.forbidden` (this gate), and only the creator's own `force` reaches
 evaluation-engine.md §22's `403 auth.forbidden` (the flag is an administrator override). Both
 refuse and write nothing; the order is ownership first, capability second.
-
-**Knowledge-base `force` is the same override.** `DELETE
-/api/knowledge-bases/{kb}?force=true` strips the KB from EVERY mounting agent's spec — other
-members' agents included — so the flag is an administrator's, exactly as on datasets and
-evaluators: a member's `force` is `403 auth.forbidden` whether or not anything mounts the KB; a
-member's plain delete keeps the MEMBER route policy (`409 kb.has_attached_agents` while mounted).
-The creator-or-admin gate runs before it: only the KB's creator reaches the
-`force` refusal or the attached 409 at all.
 
 **The console learns the key.** `GET /api/auth/status` and `POST /api/auth/login` carry
 `user_id` (`users.id`; `null` for the row-less config admin and before authentication) so the
@@ -929,14 +918,47 @@ backend is the relying party and **no token ever reaches the browser**.
 
 | Route | Policy | What it does |
 |---|---|---|
-| `GET /api/auth/oidc/login?next=<path>` | PUBLIC | Asks the provider's discovery document (unless it answered within the last 5 s — so an outage is told on the console's own page, and a burst of anonymous requests is not a burst of outbound calls), creates `state`, `nonce` and a PKCE verifier, stores them in the transaction cookie and answers `302` to the authorization endpoint: `response_type=code`, `scope=openid email profile` (and the scope named by `Settings.coa_console_scope`, `coa-console` by default, while the provider's discovery document lists it: the data pages need it), `code_challenge_method=S256`, `max_age={auth_session_ttl_seconds}`, `redirect_uri={public_base_url}/api/auth/oidc/callback`. |
-| `GET /api/auth/oidc/callback?code&state` | PUBLIC | Checks `state` against the transaction (constant time) **before anything else**: a request without the transaction's `state` — whatever else it carries, `error=` included — is `auth.oidc_state_mismatch` and leaves the transaction cookie alone, so another site cannot abort a sign-in in flight. Then: `error=` → `auth.oidc_denied`; otherwise exchanges the code at the token endpoint with the client secret and the PKCE verifier, validates the ID token, maps the identity to a `users` row (9.2), issues the session cookie and answers `302` to `next`. Every refusal is `302 /?auth_error=<code>`; every outcome past the `state` check clears the transaction cookie, so a replayed callback URL finds no transaction. |
+| `GET /api/auth/oidc/login?next=<path>` | PUBLIC | Asks the provider's discovery document (unless it answered within the last 5 s — so an outage is told on the console's own page, and a burst of anonymous requests is not a burst of outbound calls), creates `state`, `nonce` and a PKCE verifier, stores them in a transaction cookie of their own (named after a digest of `state`, below) and answers `302` to the authorization endpoint: `response_type=code`, `scope=openid email profile` (and the scope named by `Settings.coa_console_scope`, `coa-console` by default, while the provider's discovery document lists it: the data pages need it), `code_challenge_method=S256`, `max_age={auth_session_ttl_seconds}`, `redirect_uri={public_base_url}/api/auth/oidc/callback`. |
+| `GET /api/auth/oidc/callback?code&state` | PUBLIC | Reads the one transaction cookie named after the `state` it brings and checks that `state` against the transaction in it (constant time) **before anything else**: a request without a transaction of its `state` — whatever else it carries, `error=` included — is `auth.oidc_state_mismatch` and leaves every transaction cookie alone, so another site cannot abort a sign-in in flight. Then: `error=` → `auth.oidc_denied`; otherwise exchanges the code at the token endpoint with the client secret and the PKCE verifier, validates the ID token, maps the identity to a `users` row (9.2), issues the session cookie and answers `302` to `next`. Every refusal is `302 /?auth_error=<code>`; every outcome past the `state` check clears that transaction's cookie and no other, so a replayed callback URL finds no transaction and the other sign-ins in flight in the browser still finish. |
 | `POST /api/auth/oidc/backchannel-logout` | PUBLIC | OIDC Back-Channel Logout 1.0, called by the provider (form field `logout_token`). A valid token ends EVERY console session of that account (9.4) and has the account looked up in the provider's directory (9.4, "Disabling a person at the provider"); `200 {"ok": true}` also when the identity has no account; `400 auth.oidc_invalid_token` otherwise. |
 | `POST /api/auth/logout` | MEMBER | Ends every session of the caller's account server-side (9.4) and clears the cookies; answers `{"ok": true, "logout_url": <provider end-session URL> \| null}`. The console navigates to `logout_url` when it is set (9.4). |
 | `POST /api/auth/login` | PUBLIC | The built-in administrator only (9.3). |
 | `GET /api/auth/status` | PUBLIC | `{auth_required, authenticated, sso_login_url, apply_url, session_ended, username, user_id, role, email, account_expires_at, permissions}`. `sso_login_url` is `/api/auth/oidc/login` while a provider is configured, else `null`; the browser NAVIGATES there, it is not a fetch target. `session_ended` is why the session this browser still carries is not accepted any more — `auth.account_disabled`, `auth.account_expired`, `auth.account_removed`, `auth.session_ended` (signed out somewhere else, ended by the provider or by a change to the account) — and `null` for a request without a cookie this console signed. The same code is `detail.reason` of the `401 auth.required` every guarded route answers such a request. It is told only to the holder of that cookie, who was signed in as that account: nothing here answers a question about a login name. The sign-in page shows it first, before the person presses anything. |
 
 All three provider routes answer `404 auth.oidc_disabled` while no provider is configured.
+
+**Opening the console goes straight to the provider's sign-in.** The console that reads
+`authenticated: false` on its first status read, with `sso_login_url` set, replaces its own
+address by `sso_login_url?next=<the page asked for>` (`location.replace`, so "back" from the
+provider does not land on a page that sends the browser there again). The provider's page has
+the login name and the password and, at the bundled provider while its registration page is
+open, its own "申请账户" link (Keycloak shows it while the realm allows registration; closing
+the page removes it at once). At the bundled provider the page is laid out like the console's
+own sign-in page: the product's introduction on the left, in the console's words, and the card
+on the right (`coa/docs/cn/interfaces/idp.md`, the login theme). The password is typed there
+only; the console never sees it
+(`frontend/src/auth/AuthGate.tsx`, `goesStraightToProvider`). The console shows its own
+sign-in page (one button to the same address, "apply" while `apply_url` is set) instead,
+when it has something to say first:
+
+| Why the console stays | What its page says |
+|---|---|
+| `session_ended` is set | why the session ended (disabled, expired, removed, ended elsewhere) |
+| the address carries `auth_error` (a refused sign-in came back) | the refusal, or "waiting for approval" for `auth.account_pending`; for `auth.oidc_unavailable` and `auth.oidc_misconfigured` also a link to the built-in administrator's form (9.3) |
+| the address carries `auth=local` | the built-in administrator's form (9.3) |
+| the person just signed out (9.4) | "你已退出登录。" |
+| no provider is configured (`sso_login_url: null`) | the built-in administrator's form, as the only way in |
+
+Only the first read decides: a session that ends under an open page shows the console's
+page and never leaves for the provider by itself, so a page whose requests keep being
+refused cannot bounce between the two. And the console has a brake of its own: a browser
+that went to the provider by itself 6 times within a minute (all its tabs, counted in
+`localStorage`) stops on the console's page and says so, with the button to go on by hand
+(`autoStartAllowed`). `GET /api/auth/status` is answered with `Cache-Control: no-store`. A provider that does not answer is not a loop
+either: `GET /api/auth/oidc/login` asks its discovery document first and answers
+`302 /?auth_error=auth.oidc_unavailable`, which the console shows. The generic adapter
+(`LAUNCHPAD_OIDC_PROVIDER=generic`) goes the same way to that provider's own page, which
+has no "apply" of the console's.
 
 **Client registration the backend expects** (the realm's maintainer creates it; the local
 end-to-end environment's `tests/e2e/oidc-local/realm.py` is a working example): client id
@@ -966,9 +988,13 @@ becomes `/`.
 
 **Cookies of the sign-in** (both `HttpOnly`, `SameSite=Lax`, `Secure` — always, a provider is
 configured —,
-`Path=/api/auth`): `launchpad_oidc_tx` — the transaction, Fernet-encrypted under a key derived
-from the session secret (`sha256("agentcore-launchpad-oidc-tx:" + secret)`), valid 10
-minutes, single use; `launchpad_oidc_session` — an opaque random handle whose SHA-256 keys an
+`Path=/api/auth`): `launchpad_oidc_tx_<the first 24 hex digits of sha256(state)>` — one per
+sign-in in flight, so that tabs opened at once without a session each finish their own (at
+most 8 and 4,096 bytes of the Cookie header together: a start beyond either drops the oldest,
+`auth.OIDC_TX_MOST` / `OIDC_TX_BYTES_MOST`, half of the 8 KB header line nginx takes by default;
+a `next` longer than 256 characters is not carried and that sign-in lands on `/`) — the transaction,
+Fernet-encrypted under a key derived from the session secret
+(`sha256("agentcore-launchpad-oidc-tx:" + secret)`), valid 10 minutes, single use; `launchpad_oidc_session` — an opaque random handle whose SHA-256 keys an
 `oidc_sessions` row (the ID token for the provider's logout and the provider's `sid`), valid
 as long as the session.
 
@@ -1136,7 +1162,7 @@ delete something there — or spend its money — is granted to that person by n
 
 | Key | Default | What it opens (`core/route_policy.py`) |
 |---|---|---|
-| `agents.deploy` | off | create / redeploy an agent, uploads, skill staging and imports, materializing an evaluation-assets plan; also the rest of the build surface: knowledge-base writes, registry records and skill imports, browser / code-interpreter sessions, runtime canaries, direct tool calls |
+| `agents.deploy` | off | create / redeploy an agent, uploads, skill staging and imports, materializing an evaluation-assets plan; also the rest of the build surface: registry records and skill imports, browser / code-interpreter sessions, runtime canaries, direct tool calls |
 | `agents.delete` | off | delete an agent (still creator-or-admin) |
 | `agents.convert` | off | nothing: no route requires it and the console shows no chip for it. It is a key of the table, so a stored value stays and a `PATCH` may name it |
 | `eval.run` | off | start, stop, rerun and delete evaluation runs and online evaluation; also datasets, evaluators, pipelines, online configurations and ad-hoc session evaluation |
@@ -1178,7 +1204,10 @@ out). `admin` is not an alias: the local form refuses it like any other name. It
 in while the provider is down and the account that approves the first users — the
 provider's `admin` included, who waits for approval like everyone. `POST /api/auth/login` accepts it and nothing else: any other name is the same
 `401 auth.invalid_credentials` as a wrong password, and the route never reads the `users`
-table. Its sign-out has no `logout_url`.
+table. Its sign-out has no `logout_url`. Its form opens at `/?auth=local` (any console
+address with that parameter), and the console does not go on to the provider there. Nothing
+on the way in an ordinary person sees names it: the console links to it only after a sign-in
+came back with `auth.oidc_unavailable` or `auth.oidc_misconfigured` (9.1).
 
 **The password is a generated secret — enforced.** The sign-in is reachable from the internet
 (the NLB) and the user name is known. In `run_mode=prod` the process **refuses to start**
@@ -1309,7 +1338,12 @@ provider does not show a confirmation page), `client_id` and
 provider's session would survive and the next "sign in" would be silent. `logout_url` is
 `null` for the built-in administrator, for a session whose kept ID token is gone, and when the
 provider's endpoints cannot be learned (never cached and unreachable) — the local sign-out
-stands either way.
+stands either way. Before it navigates the console leaves a mark in the tab
+(`sessionStorage`, read once): the console the provider sends the browser back to then says
+"你已退出登录。" with its sign-in button, and does not go straight on to the provider. That
+holds also when the provider's session survived (an end-session call that failed): nothing
+signs the person in again until somebody presses the button. The next time the console is
+opened it goes to the provider's sign-in again, which asks for the password.
 
 **The provider ending a session.** A sign-out in another application of the realm, or an
 operator's "sign out all sessions", reaches the console as a back-channel logout token and
@@ -1414,8 +1448,11 @@ console keeps nothing about them.
 | `POST /api/users/applications/{id}/reject` | ADMIN | `{ok, rejected}`: the application is deleted at the provider; the login name is free again and nothing remembers the rejection |
 | `POST /api/users/applications/reject` | ADMIN | body `{applications: [{id, username}]}`, 1 to 100: the ones selected on a page, rejected in one call. The provider checks each as it checks one rejection and keeps the ones it may not delete: `{rejected, not_found, refused}` (`refused` with `why`). How an administrator clears a flood of applications |
 
-`GET /api/auth/status` carries `apply_url` (`/api/auth/oidc/apply`, or null): the sign-in
-page shows "apply for an account" under the sign-in button only while it is set. It is null
+`GET /api/auth/status` carries `apply_url` (`/api/auth/oidc/apply`, or null): the console's
+own sign-in page (9.1: shown when the console has something to say first) shows "apply for an
+account" under the sign-in button only while it is set. The page a person usually sees is the
+provider's sign-in page, whose own "申请账户" link Keycloak shows while the realm allows
+registration. It is null
 when applications are not supported, **and when the provider last said that its page is
 closed** — the bundled provider lists `prompt=create` in its metadata only while the page is
 open (an operator closes it; the number of waiting applications does not). The status route is

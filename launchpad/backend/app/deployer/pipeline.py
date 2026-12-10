@@ -32,7 +32,7 @@ from app.core.errors import AppError
 from app.core.secret_mask import mask
 from app.deployer import teardown
 from app.models.ledger import Agent, Deployment, Job
-from app.services import kb_cleanup, memory_ownership, snapshots, workspace_bootstrap
+from app.services import memory_ownership, snapshots, workspace_bootstrap
 from app.services.creators import Creator
 from app.services.workspace import WorkspaceContext, context_for_workspace
 
@@ -220,7 +220,6 @@ class MethodCapabilities:
     native_tools: frozenset[str] = frozenset()
     protocols: frozenset[str] = frozenset({"http"})
     memory: bool = True
-    knowledge_bases: bool = True
     byoc_kinds: frozenset[str] = frozenset()
     # workspace resource keys the deploy needs from the first stage on (a gateway tool
     # additionally needs ``gateway_id`` — conditional, so not listed here)
@@ -228,7 +227,7 @@ class MethodCapabilities:
 
     SET_FIELDS = ("builtin_tools", "tool_types", "tool_auth_modes", "native_tools",
                   "protocols", "byoc_kinds", "requires")
-    FLAG_FIELDS = ("memory", "knowledge_bases")
+    FLAG_FIELDS = ("memory",)
 
     def as_dict(self) -> dict[str, Any]:
         """The creation-time domain, JSON-shaped (sorted lists) — the wire form of
@@ -1007,7 +1006,6 @@ def _finish(
         deployment.status = "succeeded"
         agent.status = "active"
         agent.error = None
-        agent.last_strip = None  # the re-publish dropped the stripped KB's tool
         # the version this publish left live, and the spec as deployed — the one the
         # job's own stages packaged (`generate` may rewrite it), carried on the Job row,
         # NEVER the agent row's current spec — a concurrent publish between
@@ -1107,9 +1105,6 @@ def resume_pending_jobs() -> list[str]:
         # a log-group settle a restart cut short re-runs its recorded schedule
         # against its recorded prefix; the agent row may be gone, the payload suffices
         teardown.SETTLE_JOB_TYPE: teardown.start_settle_resume,
-        # a KB storage cleanup a restart cut short re-runs its recorded steps
-        # against its recorded bucket/indices; the KB row is gone, the payload suffices
-        kb_cleanup.JOB_TYPE: kb_cleanup.start_cleanup_resume,
     }
     db = SessionLocal()
     try:

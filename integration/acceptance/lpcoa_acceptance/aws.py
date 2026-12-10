@@ -15,6 +15,10 @@ class AwsError(Exception):
     """云上的调用没有按预期作答。"""
 
 
+# 管理函数里只读的动作：没有拿到应答时再问一次无害。
+_READS = frozenset({"get-user"})
+
+
 @dataclass
 class Directory:
     """身份源的管理函数 ``<前缀>-<环境>-idp-init``，和它存临时密码的地方。"""
@@ -28,8 +32,22 @@ class Directory:
     applications_function: str = ""
 
     def _invoke(self, payload: dict[str, Any]) -> dict[str, Any]:
-        answer = self.lambda_.invoke(FunctionName=self.function, Payload=json.dumps(payload).encode("utf-8"))
-        body = answer["Payload"].read()
+        action = payload.get("action")
+        # 只有只读的动作再发一次：应答没回来时分不清函数改没改（1.0.9 见过函数 4 秒做完、调用等满 300 秒）。
+        attempts = 2 if action in _READS else 1
+        for attempt in range(1, attempts + 1):
+            try:
+                answer = self.lambda_.invoke(FunctionName=self.function, Payload=json.dumps(payload).encode("utf-8"))
+                body = answer["Payload"].read()
+                break
+            except Exception as error:  # noqa: BLE001 - 客户端的任何报错都是“没有拿到应答”
+                if attempt < attempts:
+                    continue
+                done = "这是只读的动作，问了两次" if action in _READS else "函数可能已经做完"
+                raise AwsError(
+                    f"{self.function} {action}：没有拿到应答（{type(error).__name__}）。{done}，"
+                    f"先看它的日志（CloudWatch 日志组 /aws/lambda/{self.function}）再决定要不要重跑"
+                ) from error
         try:
             result = json.loads(body)
         except ValueError:

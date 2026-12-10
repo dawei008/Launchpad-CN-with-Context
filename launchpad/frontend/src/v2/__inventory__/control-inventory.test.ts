@@ -48,7 +48,6 @@ describe("V2 control inventory (src/v2/__inventory__/controls.json)", () => {
       "/v2/",
       "/v2/agents",
       "/v2/registry",
-      "/v2/knowledge-bases",
       "/v2/chat",
       "/v2/memory",
       "/v2/connections",

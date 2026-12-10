@@ -176,7 +176,7 @@ aws bedrock-agentcore-control list-agent-runtimes --profile lpcoa --region cn-no
 | `host-setup` | 构建主机装工具链和依赖 | 3 分 35 秒到 3 分 38 秒 |
 | `coa-diff` | COA 的只读差异 | 4 分 48 秒到 5 分 49 秒 |
 | `coa-phase-1` | 网络、身份源和入口 | 18 到 31 分钟 |
-| `launchpad-apply` | 控制台的四个栈和主机首次启动 | 33 到 45 分钟 |
+| `launchpad-apply` | 控制台的四个栈和主机首次启动 | 33 到 45 分钟，实测到过 56 分钟（主机自己建三个支撑栈用了约 49 分钟，同时阶段二也在建搜索域），线路慢时也会更久 |
 | `coa-phase-2` | 数据语义层的全部服务 | 从启动到结束 43 到 63 分钟，大部分与上一步重叠 |
 | `protect-2` | 打开表和数据库的删除保护并读回 | 3 分 8 秒到 3 分 47 秒 |
 | `service-policy-verify` | 验证专用运行时的资源策略挡住了别人 | 86 到 89 秒 |
@@ -297,7 +297,7 @@ aws lambda invoke --profile lpcoa --region cn-northwest-1 --function-name coa3-v
 
 ### 统一登录出故障时怎么进控制台
 
-在浏览器里打开 `<控制台地址>/?auth=local`，就是控制台地址后面加上 `/?auth=local`。打开的是“内置管理员应急登录”，它不经过统一登录，只给运维用，控制台的登录页上不显示它。账户名 `local-admin`，密码是安装第 5 步随机生成、存在参数库里的那一个。它只在统一登录出故障时用，进去之后看不了数据页面。用下面第一条读出密码。应急登录返回 429 时，是公网入口上的登录被限速了，所有经公网入口来的人算同一个来源。这时从操作机走控制台主机的直连入口，它只对输入文件里填的出口地址开放：第二条打印控制台主机的地址，在浏览器里打开 `https://<这个地址>:8443/?auth=local`。
+在浏览器里打开 `<控制台地址>/?auth=local`，就是控制台地址后面加上 `/?auth=local`。打开的是“内置管理员应急登录”，它不经过统一登录，只给运维用。平时打开控制台看不到它；统一登录连不上时，控制台的提示页上有它的链接。这台电脑的浏览器打不开统一登录的地址时（CA 证书没导入、网络不通），每次打开控制台看到的都是浏览器自己的错误页，控制台显示不了提示，这时也直接打开这个地址。账户名 `local-admin`，密码是安装第 5 步随机生成、存在参数库里的那一个。它只在统一登录出故障时用，进去之后看不了数据页面。用下面第一条读出密码。应急登录返回 429 时，是公网入口上的登录被限速了，所有经公网入口来的人算同一个来源。这时从操作机走控制台主机的直连入口，它只对输入文件里填的出口地址开放：第二条打印控制台主机的地址，在浏览器里打开 `https://<这个地址>:8443/?auth=local`。
 
 ```sh
 aws ssm get-parameter --profile lpcoa --region cn-northwest-1 --name launchpad-console-password-v3 --with-decryption --query Parameter.Value --output text
@@ -306,7 +306,7 @@ integration/deploy/lpcoa-deploy inputs show --coa-prefix coa3 --env v3 --profile
 
 ### 怎么给别人开账户
 
-别人打开控制台地址，在登录页点“申请账户”，在统一登录的页面上填登录名、密码和邮箱。你在“配置中心”的“用户”里看到申请，批准之后他们才能登录。新批准的账户是业务用户，能对话、能用别人建好的 Agent。建 Agent 和别的管理权限，由你在同一页上逐项开。
+别人打开控制台地址，会直接到统一登录的登录页。他们在这一页上点“申请账户”，填登录名、密码和邮箱。你在“配置中心”的“用户”里看到申请，批准之后他们才能登录。新批准的账户是业务用户，能对话、能用别人建好的 Agent。建 Agent 和别的管理权限，由你在同一页上逐项开。
 
 要让一个业务的人自己建数据域、管自己建的，又不把所有人的数据域交给他：批准他的申请时，在对话框最下面的“数据服务”里勾上“自建数据域”；已经批准的账户，在“用户”里点开他，同一栏里勾。勾上之后他是数据服务里的“数据域创建者”：建的人就是那个数据域的所有者，所有者能做的他在自己的数据域里都能做；别人的数据域他看不到、改不了，也不能给人授平台角色。一个人同时最多有 5 个自己建的数据域，要改这个数，或者授给一个用户组，从这个账户页上“数据服务里的角色”一栏的“全部持有人”进“数据服务的平台角色”，那里按登录名授。这一项记在数据服务里，勾它的人自己得是数据服务的平台管理员，`admin` 是。
 
@@ -322,7 +322,7 @@ aws lambda invoke --profile lpcoa --region cn-northwest-1 --function-name coa3-v
   --payload '{"action":"set-applications","open":false}' /dev/stdout
 ```
 
-打印的内容里有 `"open": false` 和 `"reason": "closed by an operator"` 就是关上了。不用重新部署：统一登录的申请页当时就打不开，一分钟之内控制台登录页上的“申请账户”也不再出现。已经提交的申请还在“用户”里，照常批准或拒绝。升级和重新部署不会把它打开。要给人开账户时把 `false` 换成 `true` 再敲一次，申请批准之后再关上。
+打印的内容里有 `"open": false` 和 `"reason": "closed by an operator"` 就是关上了。不用重新部署：统一登录的申请页当时就打不开，登录页上的“申请账户”也当时就不再出现。控制台自己的登录页（退出登录之后看到的那一页）上的“申请账户”，一分钟之内不再出现。已经提交的申请还在“用户”里，照常批准或拒绝。升级和重新部署不会把它打开。要给人开账户时把 `false` 换成 `true` 再敲一次，申请批准之后再关上。
 
 ### 删除一个账户之后，他在数据服务里的权限还在吗
 
@@ -472,7 +472,8 @@ aws ec2 delete-network-interface --profile lpcoa --region cn-northwest-1 --netwo
 |---|---|
 | 退出码 2 | 有栈还开着终止保护，卸载第 3 步没有做完。回去做完再跑 |
 | 退出码 1，末尾说联邦目录或授权没删掉 | 见[下一条](#destroysh-说联邦目录删不掉) |
-| 退出码 3 | AgentCore 还占着运行时的网卡，运行时删掉后最长 8 小时它才放。这时持续计费的资源都已经删掉，隔一小时原样再跑一次，直到退出码 0 |
+| 退出码 3 | AgentCore 还占着运行时的网卡。运行时删掉之后平台放掉它们，官方说最长 8 小时，实测见过一个多小时的，也见过略超过 8 小时的。这时数据服务自己持续计费的资源都已经删掉；VPC 是部署新建的，它的 NAT 网关、接口端点和弹性 IP 一直计费到卸载第 7、8 步删掉 VPC 栈和地址栈。隔一小时原样再跑一次，直到退出码 0 |
+| 退出码 1，前面说 `Security group sg-… was made for one of this deployment's stacks, which is gone. Not deleted:` | 这是这套环境的栈建的安全组，那个栈已经删了，安全组还在。下一行说 VPC 不知道时，运行命令前加上 `SCL_VPC_ID=<VPC 的 ID>`（卸载第 1 步记下的那个）再跑；说它不在这套环境的 VPC 里时，不要删它，查清它是谁的 |
 | 退出码 1，末尾说 `GuardDuty Runtime Monitoring left`，后面是 `Not deleting them:` 和原因 | VPC 里还有这套环境之外的网卡，比如构建主机栈还没删（卸载第 5 步）。照它写的原因处理，等 VPC 里没有别的网卡了，照它打印的那一行再跑 |
 | 其他退出码，栈停在 `DELETE_FAILED`，事件里说表删不掉 | 表的删除保护还开着。脚本末尾列出了表名，用 `aws dynamodb update-table --profile lpcoa --region cn-northwest-1 --table-name <表名> --no-deletion-protection-enabled` 逐张关掉，再原样跑 |
 
@@ -514,7 +515,9 @@ aws iam get-role --profile lpcoa-admin --region cn-northwest-1 --role-name <角�
 
 ### VPC 栈删不掉
 
-卸载第 7 步等待的那一条报错，栈 `lpcoa-v3-vpc` 停在 `DELETE_FAILED`：VPC 里还有网卡，CloudFormation 删不掉它们所在的子网。运行时的网卡在运行时删掉之后最长 8 小时才被平台放掉，Glue 连接的 20 分钟。用卸载第 7 步里列网卡的那一条看 VPC 里还剩哪些，`<VPC 的 ID>` 是卸载第 1 步打印的那个。类型是 `agentic_ai` 的是运行时的，等它们没了，把卸载第 7 步删栈和等待的两条再敲一遍。剩下的是 GuardDuty 的端点时，卸载第 6 步没有带第五行的两个开关，带上再跑一次那一步。不要手工删 VPC 和它里面的东西。卸载第 7 步在真实环境上做过一次，栈一次删成，没有遇到这个报错，所以这里没有 CloudFormation 报错的原文。
+卸载第 7 步等待的那一条报错，栈 `lpcoa-v3-vpc` 停在 `DELETE_FAILED`：VPC 里还有网卡，CloudFormation 删不掉它们所在的子网。运行时的网卡在运行时删掉之后由平台放掉，官方说最长 8 小时（实测见过一个多小时的，也见过略超过 8 小时的），Glue 连接的 20 分钟。用卸载第 7 步里列网卡的那一条看 VPC 里还剩哪些，`<VPC 的 ID>` 是卸载第 1 步打印的那个。类型是 `agentic_ai` 的是运行时的，等它们没了，把卸载第 7 步删栈和等待的两条再敲一遍。剩下的是 GuardDuty 的端点时，卸载第 6 步没有带第五行的两个开关，带上再跑一次那一步。不要手工删 VPC 和它里面的东西。
+
+网卡都没了、栈还是删不掉，而卸载第 7 步列安全组的那一条里有一行的第三列是这套环境的栈名时，原因是那个安全组：它由这套环境的栈建出来，栈删掉时它被留下了。常见的是身份栈 `coa3-v3-identity` 的 `JwksClientSG`：运行时也用它，网卡没赶在身份栈删除之前放掉时，`destroy.sh` 删身份栈时把它留下。1.0.9 及以前的脚本留下它之后就不再管它，1.0.10 起的脚本记住它，之后每一遍都去删。用 1.0.10 或更新的检出，带卸载第 6 步的同样的变量再跑一次 `destroy.sh`。环境装在你给的 VPC 里时，还要带上 `SCL_VPC_ID=<VPC 的 ID>`。脚本只在这套环境的 VPC 里、只找这套环境的栈建出来的、栈已经删掉的安全组。它还被网卡占着时，脚本列出它和删它的命令，以 3 结束；网卡放掉后，脚本删掉它。之后再把第 7 步删栈和等待的两条敲一遍。卸载第 7 步在真实环境上做过一次，栈一次删成，没有遇到这个报错，所以这里没有 CloudFormation 报错的原文。
 
 ### 卸载之后账户里还留着什么
 
@@ -588,15 +591,41 @@ aws cloudformation update-termination-protection --profile lpcoa --region cn-nor
 
 控制台的台账没有备份，产品不做，也没有恢复的步骤。账户的批准和权限、Agent 的记录、全部对话都在控制台主机的那块数据卷上，卷没了就没了。所以主机状态栈 `launchpad-cn-host-state-v3` 和它的卷，除了照[卸载](uninstall.md)那一篇卸掉整套环境，任何时候都不要删。
 
+### 网关的应用日志会不会记下提问人的数据令牌
+
+会，在有人给 Gateway 开了应用日志投递的时候；照这本手册装出来的环境没有开，安装和升级也不开。提问人的数据令牌由 Gateway 上的拦截器写在发给数据服务的那一次请求上，15 分钟内有效。产品自己的代码不把它写进任何日志，AgentCore 默认也不记请求的内容。给 Gateway 开了 `APPLICATION_LOGS` 的日志投递之后（AgentCore 控制台里这个 Gateway 的“Log delivery”一栏，或者 CloudWatch Logs 的 `put-delivery-source` 加 `create-delivery`），Gateway 的应用日志逐条记下它发出去的请求，请求体在 `body.requestBody` 里，令牌就在其中：每次查数调用一行，读得到投递目标（日志组、S3 桶或 Firehose 流）的人都读得到。这一点在真实环境上验过，第一个公开发布的版本起就是这样；同一次验证里，Gateway 的追踪（`TRACES`）、`aws/spans`，拦截器函数、Agent 运行时和数据服务运行时各自的日志组里都没有令牌。AgentCore 的文档写明运行时的应用日志也带请求体，所以数据服务的专用运行时开了这种投递按同样对待；这一处在真实环境上也验过，令牌在请求体 `body.request_payload` 里。
+
+**怎么查。** 三处都只读，读的是投递的配置，不读日志。部署和升级命令的预检里有一项 `gateway.application_logs_not_delivered`，在挂拦截器之前跑，升级时在开始关口之后还先跑一遍：有投递时这一项不过，命令停下；读不到投递的配置时摘要里另有一行“没能确认的”，命令不因此停，但那不是“没有开”。控制台主机上敲 `sudo scripts/attach-interceptor.sh --root <控制台的检出目录> --check`：有投递时打印 `NOT WHOLE: AgentCore delivers application logs …`，退出码不是 0，读不到时打印 `NOT CONFIRMED: …`；挂接（`--apply`）遇到投递也拒绝。控制台的“工具与网关”里打开这个 Gateway：有投递时“策略引擎”一栏有一条红色的提示，写着是哪个资源、投到哪一类目标，没能读到时是一条黄色的提示。也可以自己列：第一条列出账户里的投递源，找 `logType` 是 `APPLICATION_LOGS`、`resourceArns` 是这个 Gateway（`…:gateway/launchpad-gw-v3-…`）或专用运行时（`…:runtime/coa3_v3_mcp_svc_launchpad-…`）的；第二条列出投递，`deliverySourceName` 是那个投递源的就是它。
+
+```sh
+aws logs describe-delivery-sources --profile lpcoa --region cn-northwest-1
+aws logs describe-deliveries --profile lpcoa --region cn-northwest-1
+```
+
+**开着怎么关。** 先删投递，再删投递源。改的是账户里的日志设置，由账户的管理员敲，`lpcoa-admin` 是他的配置名；不动 Gateway，不影响查数。第三条看这项投递投到了哪（日志组、桶或流的 ARN）。删完再查一遍，三处都不再报。排障时确实要看 Gateway 的应用日志：这一版没有不记请求体的开法，只能短时间开、用完就删，开着的时候把日志目标的读权限收到排障的人；开着期间三处核对都会报，挂接和升级会停。
+
+```sh
+aws logs delete-delivery --profile lpcoa-admin --region cn-northwest-1 --id <投递的 id>
+aws logs delete-delivery-source --profile lpcoa-admin --region cn-northwest-1 --name <投递源的名字>
+aws logs get-delivery-destination --profile lpcoa-admin --region cn-northwest-1 --name <投递目标的名字>
+```
+
+**已经记下的日志怎么办。** 记下的令牌签发 15 分钟之后失效，过了这段时间不能再拿来查数；令牌里另有那个人的邮箱和所在的用户组。先收读权限：账户里对这个日志组有 `logs:GetLogEvents`、`logs:FilterLogEvents`、`logs:StartQuery` 的身份都读得到，挂着 `CloudWatchLogsReadOnlyAccess` 或 `ReadOnlyAccess` 的也在内，由管理员看一遍，不该读的收掉；投到 S3 或 Firehose 的，看那个桶和下游的读权限。再定留不留：不用留的删掉日志组（第二条）或桶里那一段对象；要留作排障记录的，给日志组设一个短的保留期（第一条，这里是 1 天）。日志组的默认名字是 `/aws/vendedlogs/bedrock-agentcore/gateway/APPLICATION_LOGS/<Gateway 的 ID>`；开投递的人另起了名字的，以上面第三条打印的为准。
+
+```sh
+aws logs put-retention-policy --profile lpcoa-admin --region cn-northwest-1 --log-group-name <日志组名> --retention-in-days 1
+aws logs delete-log-group --profile lpcoa-admin --region cn-northwest-1 --log-group-name <日志组名>
+```
+
 ### 怎么让 Agent 查业务数据
 
 Agent 查数据的通道在部署时已经接好，剩下的都在控制台里做。
 
-在“数据语义中心”点“创建数据域”，照引导接上数据源，等它扫描完、本体生成好。数据源是 Glue 数据目录、JDBC 数据库，或者 S3 上的文档。接 JDBC 数据库之前要在库那一侧做的事见[怎么准备一个 JDBC 数据源](#怎么准备一个-jdbc-数据源)。创建的表单里“开放给 Agent”默认勾着，新建的数据域建好就能被 Agent 查。已有的数据域在它自己的页面上有“Agent 访问”一栏，点“开放给 Agent”或“收回”，下一次查询起生效。这两个按钮，数据域的所有者、维护者和平台管理员能点。开放的数据域多于一个之后，查询必须指明数据域：提问的人在问题里说查哪个，Agent 用 `list_data_domains` 工具列出这个人能查的数据域再选。
+在“数据语义中心”点“创建数据域”，照引导接上数据源，等它扫描完、本体生成好。数据源是 Glue 数据目录、JDBC 数据库，或者 S3 上的文档。接 JDBC 数据库之前要在库那一侧做的事见[怎么准备一个 JDBC 数据源](#怎么准备一个-jdbc-数据源)。创建的表单里“开放给 Agent”默认勾着，新建的数据域建好就能被 Agent 查。已有的数据域在它自己的页面上有“Agent 访问”一栏，点“开放给 Agent”或“收回”，下一次查询起生效。这两个按钮，数据域的所有者、维护者和平台管理员能点。开放的数据域多于一个之后，查询必须指明数据域：提问的人在问题里说查哪个，Agent 用 `list_data_domains` 工具列出这个人能查的数据域再选。让 Agent 读数据域里的文档，见[让 Agent 读文档](agent-documents.md)。
 
 Agent 用提问人自己的身份去查，这个人在数据域里没有授权，查询就被拒绝。授权在数据域的“权限”页上做，点“授予访问权限”，把角色授给人或用户组。只读的角色有两个，“数据分析师”能问数、看指标、检索文档，“本体分析师”还能看本体。要让所有已批准的用户都能问，就授给用户组 `launchpad-users`。
 
-新建 Agent 的第一步“选择方式”是 Agent 的构建方式，默认的“自建 Harness（基于运行时）”在页面上配置模型、提示词、工具、技能、知识库和记忆，别的方式用来部署自己写的 Agent 代码。然后让 Agent 带上数据工具，它们是工具列表里名字以 `coa___` 开头的七个。新建 Agent 时在工具里勾上它们。已有的 Agent 在它的配置里勾上，再点“保存并重新部署”。
+新建 Agent 的第一步“选择方式”是 Agent 的构建方式，默认的“自建 Harness（基于运行时）”在页面上配置模型、提示词、工具、技能和记忆，别的方式用来部署自己写的 Agent 代码。然后让 Agent 带上数据工具：新建 Agent 时在“网关工具”一栏里勾上 `coa` 这一条，它把数据服务的七个数据工具（名字以 `coa___` 开头）一起挂上。已有的 Agent 在它的配置里勾上，再点“保存并重新部署”。
 
 ### 怎么准备一个 JDBC 数据源
 

@@ -1767,7 +1767,7 @@ def next_steps(run: Run, options: Options) -> list[str]:
         f"  控制台地址      {show} 里的 SCL_LAUNCHPAD_ORIGIN（COA 入口是 LPCOA_ENTRY_ORIGIN）",
         f"  CA 证书         {_ca_file(run)}；用户从 <控制台地址>/downloads/coa-entry-ca.pem 下载，导入之前核对指纹：",
         f"                  栈 {names.coa_stack('identity')} 的输出 EntryCaFingerprintSha256",
-        f"  第一个管理员    登录名 {run.value('SCL_IDP_ADMIN_USERNAME')}。在控制台点“通过统一登录进入”，用临时密码登录后改成自己的；",
+        f"  第一个管理员    登录名 {run.value('SCL_IDP_ADMIN_USERNAME')}。打开控制台就是统一登录的登录页，用临时密码登录后改成自己的；",
         f"                  临时密码在密钥对象 {names.coa}-idp/initial-admin-password 里，由本人去读",
         f"  应急管理员      local-admin，密码在你存的参数 {run.value('LPCOA_CONSOLE_PASSWORD_PARAMETER')} 里",
         f"  这次的文件      {run.work}（状态文件、每一步的输出、Launchpad 的配置和状态文件：以后改主机栈要这一对，留着）",

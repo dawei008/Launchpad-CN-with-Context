@@ -3,7 +3,7 @@
 The dsh runtime takes no tools from outside its process, but it ships an MCP client. This
 module is the MCP server on the other side: the runtime's `launchpad` MCP server row
 (launchpad_dsh_overlay.yml) points here, so the model reaches every tool the AgentSpec
-declares (Gateway targets, knowledge bases, builtins, A2A peers) while execution stays in
+declares (Gateway targets, builtins, A2A peers) while execution stays in
 this Python process — with the runtime role, the SigV4 Gateway transport and the policy
 principal carrier exactly as the self-built Harness has them.
 

@@ -94,8 +94,44 @@ DEFAULT_LOCALE = "zh-CN"
 # The built-in keys for a sign-in refused for its credentials: a wrong name or password, and the
 # two lock-outs Keycloak words the same so that they tell nobody which login names exist.
 SIGN_IN_REFUSED = ("invalidUserMessage", "accountTemporarilyDisabledMessage", "accountPermanentlyDisabledMessage")
+# The sign-in page's own words: its title, and the product's introduction beside the card
+# (keycloak/themes/platform/login/platform-hero.ftl). The introduction is the console's
+# (launchpad/frontend/src/locales, auth.v2.heroTitle, heroBody and steps): the two are the same
+# words, and idp/tests/test_login_theme.py fails when one side changes alone.
+SIGN_IN_PAGE: dict[str, dict[str, str]] = {
+    "zh-CN": {
+        "loginAccountTitle": "登录",
+        "doLogIn": "登录",
+        "lpHeroTitle": "在 Amazon Bedrock AgentCore 上构建、运行和评估 Agent",
+        "lpHeroBody": "一个控制台覆盖 Agent 全生命周期：从需求到部署、观测和持续评估，全部运行在你自己的 AWS 账户中。",
+        "lpStepCreateTitle": "创建",
+        "lpStepCreateBody": "Claude Agent SDK、托管 Harness 或自带代码。",
+        "lpStepDeployTitle": "部署",
+        "lpStepDeployBody": "统一管道构建并部署到 AgentCore Runtime 或 Harness。",
+        "lpStepInvokeTitle": "调用",
+        "lpStepInvokeBody": "在控制台对话，或让程序以你本人的身份调用 /v1 接口。",
+        "lpStepObserveTitle": "观测与评估",
+        "lpStepObserveBody": "链路追踪、Token 用量、评估任务和 A/B 实验。",
+    },
+    "en": {
+        "loginAccountTitle": "Sign in",
+        "doLogIn": "Sign in",
+        "lpHeroTitle": "Build, run and evaluate agents on Amazon Bedrock AgentCore",
+        "lpHeroBody": "One console for the whole agent lifecycle — from a requirement to a deployed, observed and "
+        "continuously evaluated agent in your own AWS account.",
+        "lpStepCreateTitle": "Create",
+        "lpStepCreateBody": "Claude Agent SDK, managed Harness or your own code.",
+        "lpStepDeployTitle": "Deploy",
+        "lpStepDeployBody": "One pipeline builds and deploys to AgentCore Runtime or Harness.",
+        "lpStepInvokeTitle": "Invoke",
+        "lpStepInvokeBody": "Chat in the console, or call the /v1 API from a program as yourself.",
+        "lpStepObserveTitle": "Observe & evaluate",
+        "lpStepObserveBody": "Traces, token usage, evaluation runs and A/B experiments.",
+    },
+}
 MESSAGES: dict[str, dict[str, str]] = {
     "zh-CN": {
+        **SIGN_IN_PAGE["zh-CN"],
         MESSAGE_SUBMITTED: "申请已提交。管理员批准之后，请回到控制台，用刚才的登录名和密码登录；"
         "在此之前这个账户不能登录。",
         MESSAGE_PENDING: "这个账户正在等待管理员批准，批准之前不能登录。",
@@ -135,6 +171,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "invalidPasswordNotUsernameMessage": "密码不能和登录名相同。",
     },
     "en": {
+        **SIGN_IN_PAGE["en"],
         MESSAGE_SUBMITTED: "Your application was received. Once an administrator has approved it, go back to the "
         "console and sign in with the login name and password you just chose; until then this account cannot "
         "sign in.",

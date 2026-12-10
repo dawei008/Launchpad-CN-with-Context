@@ -10,9 +10,9 @@ Who attaches it: **a command, never this process on its own** (
 logged). ``attach`` is what that command does — ``backend/scripts/attach_policy_interceptor.py``,
 which ``lpcoa-deploy up`` / ``upgrade`` run as a step. The hub's part:
 
-* ``status`` — which way a person's token travels on a gateway right now (``sealed``: the
-  interceptor is verified attached; ``carried``: it is not, and the runtime is handed
-  the token), for the console to tell an administrator;
+* ``status`` — whether a person's token travels on a gateway right now (``sealed``: the
+  interceptor is verified attached; ``none``: it is not, no token is sent and nobody
+  reads data there), for the console to tell an administrator;
 * ``keeps_interceptor`` — detaching a policy engine does not take the interceptor off a
   gateway that has the COA target (``policy_engines.detach``).
 
@@ -32,11 +32,12 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import AppError
+from app.services import gateway_log_delivery
 
 logger = logging.getLogger("launchpad.policy")
 
 PATH_SEALED = "sealed"
-PATH_CARRIED = "carried"
+PATH_NONE = "none"
 CODE_NOT_READY = "gateway.coa_interceptor_not_ready"
 
 
@@ -53,15 +54,18 @@ def status(db: Session, gateway_id: str, *,
     settings alone; with ``facts`` (a gateway the caller has just read) one
     ``ListGatewayTargets`` adds ``has_target`` — ``None`` when it cannot be told —,
     ``target_problem`` — a target carries the data service's name and is not it
-    (``target_problem``; then ``has_target`` is false) — and ``needs_attach``: the gateway
-    has the COA target and no interceptor, so a person's token still goes to the runtime
-    itself (``carried``) and nothing but a Harness reads data."""
+    (``target_problem``; then ``has_target`` is false) —, ``needs_attach``: the gateway
+    has the COA target and no interceptor, so no person's token is sent (``none``) and
+    nobody reads data through it — and, on a gateway that has the target,
+    ``application_logs``: whether AgentCore delivers application logs for the gateway or the
+    data service's runtime (``on`` | ``off`` | ``unknown``; coa-delegation.md §7), which
+    records every data call's request with the person's token in it."""
     from app.services import policy_gateway_state
 
     switch = bool(get_settings().policy_gateway_interceptor)
     attached = switch and policy_gateway_state.gateway_interceptor_attached(db, gateway_id)
     out: dict[str, Any] = {"target": target_name() or None, "interceptor_attached": attached,
-                           "path": PATH_SEALED if attached else PATH_CARRIED}
+                           "path": PATH_SEALED if attached else PATH_NONE}
     if facts is None:
         return out
     has_target: bool | None = None
@@ -75,8 +79,12 @@ def status(db: Session, gateway_id: str, *,
         except Exception as exc:  # noqa: BLE001 — a display field: unknown, not an error
             logger.info("policy: the targets of gateway %s cannot be listed (%s)",
                         gateway_id, type(exc).__name__)
-    return out | {"has_target": has_target, "target_problem": problem,
-                  "needs_attach": bool(has_target) and not attached}
+    out |= {"has_target": has_target, "target_problem": problem,
+            "needs_attach": bool(has_target) and not attached}
+    if has_target:
+        # a person's token travels here: is AgentCore recording the requests it is on?
+        out["application_logs"] = gateway_log_delivery.summary(application_logs(facts, detail))
+    return out
 
 
 PROBLEM_NOT_MCP = "not_an_mcp_server_target"
@@ -144,6 +152,21 @@ def coa_target(facts: dict[str, Any], *,
     return None, None
 
 
+def application_logs(facts: dict[str, Any],
+                     target: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Whether AgentCore delivers application logs for a resource a person's data token
+    passes through on this gateway (``gateway_log_delivery.read``): the gateway itself and,
+    where ``target`` — the data target's detail — names it, the data service's runtime."""
+    resources = {gateway_log_delivery.GATEWAY: str(facts.get("gateway_arn") or "")}
+    server = (((target or {}).get("targetConfiguration") or {}).get("mcp") or {}).get(
+        "mcpServer")
+    runtime = runtime_arn_of((server or {}).get("endpoint"), facts["context"]) \
+        if isinstance(server, dict) else None
+    if runtime:
+        resources[gateway_log_delivery.DATA_RUNTIME] = runtime
+    return gateway_log_delivery.read(facts["context"], resources)
+
+
 def has_coa_target(facts: dict[str, Any]) -> bool:
     """Whether the live gateway has the data service's target: a target of the configured
     name that IS the data service (``target_problem``). A target that only carries the name
@@ -159,8 +182,8 @@ def has_coa_target(facts: dict[str, Any]) -> bool:
 
 def keeps_interceptor(facts: dict[str, Any]) -> bool:
     """Asked when a policy engine is detached from a gateway: the interceptor stays where
-    the COA target is — taking it off would send every person's data call back to the
-    carried path (and stop the ``zip_runtime`` agents reading data at all). A gateway whose
+    the COA target is — taking it off would stop every person's data call there (the token
+    is sealed for the interceptor and sent no other way). A gateway whose
     targets cannot be listed keeps it too: the cautious reading."""
     try:
         return has_coa_target(facts)
@@ -184,7 +207,12 @@ def attach(db: Session, workspace_id: str, gateway_id: str, *, apply: bool,
     ``UpdateGateway`` with the read-back of ``gateway_bootstrap.set_interceptor``, and the
     verified state in the ledger — from which moment the hub seals (``coa_seal.for_workspace``).
 
-    ``apply=False`` changes nothing and reports what would be done."""
+    ``apply=False`` changes nothing and reports what would be done.
+
+    Refused, dry run included, while AgentCore delivers application logs for the gateway or
+    the data service's runtime: each data call's request would be recorded with the
+    person's token in it (coa-delegation.md §7). A state that cannot be read does not stop
+    the step — it is said, as not confirmed."""
     from app.services import (
         coa_seal,
         gateway_bootstrap,
@@ -208,8 +236,24 @@ def attach(db: Session, workspace_id: str, gateway_id: str, *, apply: bool,
         raise AppError(CODE_NOT_READY, "the policy-interceptor bootstrap stage has not run "
                        "for this environment (no function / no artifacts bucket)",
                        status_code=409)
+    try:
+        target = coa_target(facts)[0]
+    except Exception:  # noqa: BLE001 — not wired yet, or not listable: the gateway alone
+        target = None
+    logs = application_logs(facts, target)
+    if logs["state"] == gateway_log_delivery.ON:
+        # attaching is what puts a person's token on this gateway's calls: not onto a
+        # gateway whose requests AgentCore records — in a dry run either, so that the
+        # operator reads it before the step that changes something
+        raise AppError(CODE_NOT_READY, gateway_log_delivery.finding(logs)
+                       + " — this step changed nothing",
+                       {"gateway_id": gateway_id}, status_code=409)
+    if logs["state"] == gateway_log_delivery.UNKNOWN:
+        log(f"coa-interceptor: gateway {gateway_id} — "
+            + gateway_log_delivery.unconfirmed(logs))
     report: dict[str, Any] = {
         "gateway_id": gateway_id, "function_arn": function_arn, "apply": apply,
+        "application_logs": logs,
         "seal_keys": len(coa_seal.list_keys(ctx, bucket, gateway_id, fresh=True)),
         "live_attached": bool(facts.get("live_attached")),
         "ledger_attached": policy_gateway_state.gateway_interceptor_attached(db, gateway_id),
@@ -274,7 +318,11 @@ def verify(db: Session, workspace_id: str, gateway_id: str, *,
     * the hub can seal for the gateway now — a seal key exists and the live bundle names it;
     * the gateway HAS a target of the data service's name, and it is the data service
       (``target_problem``; with ``runtime_arn`` — the deployment tool knows it — exactly
-      that runtime). No such target is a finding too: the hub then seals for nothing.
+      that runtime). No such target is a finding too: the hub then seals for nothing;
+    * AgentCore delivers no application logs for the gateway or for the data service's
+      runtime — a delivery records each data call's request with the person's token in it
+      (coa-delegation.md §7). When the deliveries cannot be read that is no finding: it is
+      listed under ``unconfirmed``, which never means "none".
 
     Nothing is changed, and nothing of a key or a token is read into the answer."""
     from app.policy.interceptor.core import COA_TARGET_ENV
@@ -353,6 +401,7 @@ def verify(db: Session, workspace_id: str, gateway_id: str, *,
 
     # the data target: the name, and what is behind it
     target: dict[str, Any] = {"name": target_name() or None, "present": None, "problem": None}
+    detail: dict[str, Any] | None = None
     try:
         detail, problem = coa_target(facts, runtime_arn=runtime_arn)
     except Exception as exc:  # noqa: BLE001
@@ -376,4 +425,13 @@ def verify(db: Session, workspace_id: str, gateway_id: str, *,
                 f"environment's data service ({problem}) — every person's data token would "
                 "go to it; find out where it came from before anything else")
     out["data_target"] = target
-    return out | {"problems": problems, "ok": not problems}
+
+    # what records the request the token is on
+    unconfirmed: list[str] = []
+    logs = application_logs(facts, detail)
+    if logs["state"] == gateway_log_delivery.ON:
+        problems.append(gateway_log_delivery.finding(logs))
+    elif logs["state"] == gateway_log_delivery.UNKNOWN:
+        unconfirmed.append(gateway_log_delivery.unconfirmed(logs))
+    out["application_logs"] = logs
+    return out | {"problems": problems, "unconfirmed": unconfirmed, "ok": not problems}

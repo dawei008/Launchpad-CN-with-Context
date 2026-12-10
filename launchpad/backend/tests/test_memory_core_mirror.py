@@ -1,5 +1,4 @@
-"""One core, three byte-identical copies — and the shared
-transient predicate `runtime_invoke.py` shipped into the Lambda bundle as a fourth copy."""
+"""One core, three byte-identical copies."""
 
 import re
 from pathlib import Path
@@ -30,17 +29,17 @@ def test_lambda_bundle_carries_the_core_verbatim():
     )
 
 
-def test_lambda_bundle_carries_the_shared_transient_predicate_verbatim():
-    """`process_kb_ingest` retries a transient embedding fault with the
-    ONE shared predicate (`runtime_invoke.is_upstream_transient`, also shipped into the eval
-    worker zip); the Lambda cannot import `app.*`, so the module travels as a sibling copy —
-    stdlib + botocore only, byte-identical."""
+def test_the_extractor_bundle_is_the_handler_and_the_core():
+    """The Lambda ships what it imports and nothing else: the handler and the core."""
+    bundle = sorted(p.name for p in (BACKEND / "lambdas/memory_extractor").iterdir()
+                    if p.suffix == ".py")
+    assert bundle == ["handler.py", "opensearch_http.py"], bundle
+
+
+def test_the_shared_transient_predicate_imports_no_app_module():
+    """`runtime_invoke.py` travels into the evaluation worker's zip, which has no `app`
+    package: stdlib + botocore only."""
     src = (BACKEND / "app/services/strands_eval/runtime_invoke.py").read_text(encoding="utf-8")
-    copy = (BACKEND / "lambdas/memory_extractor/runtime_invoke.py").read_text(encoding="utf-8")
-    assert copy == src, (
-        "re-sync: cp backend/app/services/strands_eval/runtime_invoke.py "
-        "backend/lambdas/memory_extractor/"
-    )
     forbidden = [line for line in src.splitlines()
                  if line.startswith(("from app", "import app"))]
     assert not forbidden, forbidden  # the Lambda packaging rule: no app.* imports

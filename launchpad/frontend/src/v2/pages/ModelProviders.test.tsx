@@ -861,7 +861,7 @@ describe("model roles tab (upstream #275 subset)", () => {
     fireEvent.click(screen.getByTestId("v2-mp-role-save-embedding"));
     await waitFor(() => expect(roles.set).toHaveBeenCalledWith("embedding", "amazon.titan-embed-text-v1"));
     await waitFor(() => expect(toasts).toContainEqual(["error", en.modelProviders.roles.embeddingReindex]));
-    expect(zh.modelProviders.roles.embeddingReindex).toBe("已有知识库/记忆索引含文档，更换向量模型需先重建索引。");
+    expect(zh.modelProviders.roles.embeddingReindex).toBe("已有记忆索引含记录，更换向量模型需先重建索引。");
     // an empty substrate: the same save goes through and reloads the tab
     roles.set.mockImplementationOnce(async () => roleRow({ role: "embedding", field: "", model_id: "amazon.titan-embed-text-v1", default: "amazon.titan-embed-text-v2:0", kind: "embedding", overridden_by: "ops" }));
     fireEvent.click(screen.getByTestId("v2-mp-role-save-embedding"));

@@ -112,7 +112,7 @@ def plan(values: dict[str, str], location: store.Location) -> list[str]:
         ],
         [
             "destroy|coa/scripts/destroy.sh（在操作者的机器上，要 COA 的工具链）。退出码 3 是有东西要稍后才能删",
-            "（runtime 的网卡最长约 8 小时才被平台释放）：过一段时间原样再跑。",
+            "（runtime 的网卡由平台释放，官方说最长 8 小时，实测见过略超过 8 小时的）：过一段时间原样再跑。",
             f"它在删任何栈之前，调用数据服务的函数 {names.coa}-sources-federation-provisioner 删掉数据库数据源留下的",
             "联邦目录、Lake Formation 登记和 Glue 连接，撤掉这个函数在 Glue 库上发给查询角色的授权（只有创建它们的",
             "角色做得了，操作身份不用是数据湖管理员）。有一项没做成就以退出码 1 停在这里，一个栈都不删：照它列出的",
@@ -129,7 +129,7 @@ def plan(values: dict[str, str], location: store.Location) -> list[str]:
     if not given:
         steps.append([
             f"vpc|人：VPC 栈 {vpc_stack}。解除终止保护、删栈。VPC、子网、NAT 网关和它的弹性 IP、端点都只随这个栈删。",
-            "删不掉多半是 VPC 里还有网卡：runtime 的网卡最长约 8 小时才被平台释放，Glue 连接的约 20 分钟。",
+            "删不掉多半是 VPC 里还有网卡：runtime 的网卡由平台释放，官方说最长 8 小时（实测见过一个多小时的，也见过略超过 8 小时的），Glue 连接的约 20 分钟。",
             "等它们没了再删一次，不要手工删 VPC 或它里面的东西。",
         ])
     steps += [
@@ -151,7 +151,7 @@ def plan(values: dict[str, str], location: store.Location) -> list[str]:
         lines += [
             f"{given} 里不该剩下这套环境的东西。做完上面的顺序之后只读地看三样：",
             "  网卡（aws ec2 describe-network-interfaces，按 vpc-id 过滤）：没有描述或安全组的名字带这个前缀和环境名的。",
-            "    类型是 agentic_ai 的是 runtime 的网卡，平台最长约 8 小时放掉；Glue 连接的约 20 分钟。等它们没了再看下一样。",
+            "    类型是 agentic_ai 的是 runtime 的网卡，平台放掉它们官方说最长 8 小时（实测见过略超过 8 小时的）；Glue 连接的约 20 分钟。等它们没了再看下一样。",
             "  安全组（aws ec2 describe-security-groups，按 vpc-id 过滤）：没有 aws:cloudformation:stack-name 标签是这套环境的栈的。",
             f"  私有域名（aws route53 list-hosted-zones-by-vpc）：没有 {names.coa}-services.local。",
             "  有剩下的：先找它属于哪个栈、哪一步没做完，重做那一步。名字不带这个前缀和环境名的不是这套环境的，不要动。",
@@ -167,7 +167,7 @@ def plan(values: dict[str, str], location: store.Location) -> list[str]:
         "会丢的数据（没有任何办法恢复）：",
         "  身份源：所有账户和密码、登录客户端、CA（重建之后每个浏览器要重新导入新的 CA）。",
         "  COA：数据域、数据源的登记、本体、指标、授权、查询轨迹；图数据库和搜索域里的内容；上传的文件。",
-        "  控制台：账户的批准和权限、Agent 的记录、全部对话、记忆和知识库。",
+        "  控制台：账户的批准和权限、Agent 的记录、全部对话、记忆。",
         "  三个公网地址：释放之后拿不回来。登录的签发者地址、两张证书、发给用户的控制台地址随之作废。",
     ]
     if not given:

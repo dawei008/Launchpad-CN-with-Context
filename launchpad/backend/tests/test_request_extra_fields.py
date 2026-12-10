@@ -77,10 +77,29 @@ def test_a_stored_spec_dump_round_trips_as_a_request():
     every dumped key must be a field the request body accepts (harness and A2A shapes)."""
     harness = AgentSpec(name="proposal", method="harness", system_prompt="x",
                         tools=[{"type": "builtin", "name": "code-interpreter"}],
-                        knowledge_bases=[{"kb_id": "kb1", "name": "n", "description": "d"}],
                         max_iterations=5, timeout_seconds=60)
     a2a = AgentSpec(name="peer", method="zip_runtime", system_prompt="x", protocol="a2a",
                     a2a_skills=[{"id": "faq", "name": "FAQ", "description": "d", "tags": []}])
     for spec in (harness, a2a):
         again = AgentSpecRequest.model_validate(spec.model_dump())
         assert again.model_dump() == spec.model_dump()
+
+
+def test_a_request_naming_knowledge_bases_is_refused_and_a_stored_one_still_reads(
+    client, no_real_deploy,
+):
+    """Knowledge bases are gone: a create or a re-publish that names the key — an empty
+    list as well — is 422 naming it, nothing is created; a stored spec that still carries
+    one (a spec snapshot of an earlier release) parses, the key ignored."""
+    mounted = {**SPEC, "knowledge_bases": [{"kb_id": "KB1", "name": "n", "description": "d"}]}
+    for body in (mounted, {**SPEC, "knowledge_bases": []}):
+        res = client.post("/api/agents", json=body)
+        assert res.status_code == 422, res.text
+        assert _extra_keys(res.json()) == ["knowledge_bases"]
+    assert no_real_deploy == []
+    created = client.post("/api/agents", json=SPEC)
+    assert created.status_code == 202, created.text
+    agent_id = created.json()["agent"]["id"]
+    res = client.post(f"/api/agents/{agent_id}/redeploy", json=mounted)
+    assert res.status_code == 422 and _extra_keys(res.json()) == ["knowledge_bases"], res.text
+    assert "knowledge_bases" not in AgentSpec.model_validate(mounted).model_dump()

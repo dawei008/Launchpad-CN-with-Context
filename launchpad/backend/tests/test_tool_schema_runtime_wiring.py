@@ -4,7 +4,7 @@ The normalizer rides in the shared model-helpers block (`_launchpad_chat_model` 
 model it builds), so the zip runtime, the Harness `model/load.py`, the
 A2A runtime and the evaluation worker all get it from one text; the hub's
 `aws_clients.build_chat_model` imports the same module. The end-to-end case renders a
-Harness agent with code-interpreter + KB + gateway + skills, builds its Agent offline on the
+Harness agent with code-interpreter + gateway + skills, builds its Agent offline on the
 REAL strands / strands_tools with a stubbed bedrock-runtime client
 and asserts on the ConverseStream request the model would send to Kimi K3."""
 
@@ -15,7 +15,7 @@ import json
 import pytest
 
 from app.deployer import harness_local
-from app.schemas.agent import AgentSpec, KnowledgeBaseRef, ToolRef
+from app.schemas.agent import AgentSpec, ToolRef
 from app.services import aws_clients
 from app.templates import model_support
 from app.templates.strands_agent import render_main_py
@@ -62,7 +62,6 @@ def _harness_spec() -> AgentSpec:
                     config={"record_id": "rec-1", "gateway_id": GW_ID,
                             "tools": ["hr-database___get_employee"]}),
         ],
-        knowledge_bases=[KnowledgeBaseRef(kb_id="KB1", name="travel", description="policy")],
         skills=["s3://b/skills/expense-report-writer/"],
     )
 
@@ -119,7 +118,7 @@ def test_hub_chat_model_is_wrapped(monkeypatch):
 
 # ---- the agent, end to end offline ------------------------------------------------
 
-def test_harness_bundle_with_ci_kb_gateway_skills_sends_normalized_tool_specs(
+def test_harness_bundle_with_ci_gateway_skills_sends_normalized_tool_specs(
     tmp_path, monkeypatch,
 ):
     from strands import Agent, AgentSkills
@@ -137,7 +136,7 @@ def test_harness_bundle_with_ci_kb_gateway_skills_sends_normalized_tool_specs(
         assert ast.unparse(model_kw.value) == "load_model()"
     assert WRAP_CALL in bundle.files["model/load.py"]
 
-    for rel in ("model/load.py", "launchpad_builtin_tools.py", "launchpad_kb_tools.py"):
+    for rel in ("model/load.py", "launchpad_builtin_tools.py"):
         path = tmp_path / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(bundle.files[rel], encoding="utf-8")
@@ -145,7 +144,6 @@ def test_harness_bundle_with_ci_kb_gateway_skills_sends_normalized_tool_specs(
     load._PROVIDER_API_KEYS["launchpad-modelgw-t1"] = "stub-key"
     builtins = _load(tmp_path / "launchpad_builtin_tools.py", f"wired_ci_{tmp_path.name}")
     monkeypatch.syspath_prepend(str(tmp_path))
-    kb = _load(tmp_path / "launchpad_kb_tools.py", f"wired_kb_{tmp_path.name}")
 
     # a gateway tool carrying the same constructs (an MCP target schema is the target's own)
     gw_name = "launchpad_gw_hr-database___get_employee"
@@ -192,8 +190,7 @@ def test_harness_bundle_with_ci_kb_gateway_skills_sends_normalized_tool_specs(
     model = load.load_model()
     assert model.get_config()["model_id"] == "kimi-k3"  # the upstream name the gateway gets
     agent = Agent(model=model, system_prompt="p", callback_handler=None,
-                  tools=[builtins.code_interpreter, kb.kb_search, kb.kb_deep_search,
-                         gateway_tool],
+                  tools=[builtins.code_interpreter, gateway_tool],
                   plugins=[AgentSkills(skills=[str(skill)])])
     # the tool registry itself still holds the tools' own (strict) schemas
     raw = json.dumps(agent.tool_registry.get_all_tool_specs())
@@ -204,7 +201,7 @@ def test_harness_bundle_with_ci_kb_gateway_skills_sends_normalized_tool_specs(
     assert len(sent) == 1
     tools = sent[0]["tools"]
     names = {t["function"]["name"] for t in tools}
-    assert {"code_interpreter", "kb_search", "kb_deep_search", gw_name} <= names
+    assert {"code_interpreter", gw_name} <= names
     assert _strict_violations(json.dumps(tools)) == []
     by_name = {t["function"]["name"]: t["function"]["parameters"] for t in tools}
     action = by_name["code_interpreter"]["$defs"]["CodeInterpreterInput"]["properties"]["action"]

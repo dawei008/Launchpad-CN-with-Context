@@ -13,7 +13,7 @@ deployed**: a deploy stage may rewrite it mid-job (the harness package stage pin
 
 CN: the rows are the agent *version ledger* the evaluation scorecards read
 (`evaluation/scorecard.py`: a run evaluates the newest deployed `seq`). Upstream's
-rollback route (a redeploy of a stored spec) and its stale-KB pre-check are not ported.
+rollback route (a redeploy of a stored spec) is not ported.
 """
 
 from __future__ import annotations

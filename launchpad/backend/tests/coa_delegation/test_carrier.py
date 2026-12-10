@@ -1,8 +1,10 @@
-"""The COA delegation inside the runtime (docs/cn/interfaces/coa-delegation.md):
-the carrier both Harness templates ship puts ``coa/user-token`` / ``coa/caller-ref``
-into ``_meta`` of the ``tools/call`` requests to the COA target on the workspace's Gateway —
-and into nothing else: no other tool, no ``tools/list``, no other server, no later turn; the
-payload the turn's own code sees no longer holds the token."""
+"""What the runtime holds for a turn's COA calls (docs/cn/interfaces/coa-delegation.md):
+NO token of the person — the gateway's interceptor writes that. The carrier both Harness
+templates ship holds the principal token, taken out of the payload the turn's own code sees,
+and, on a gateway without its interceptor, the caller reference that names the reason:
+``coa/caller-ref`` goes into ``_meta`` of the ``tools/call`` requests to the COA target on
+the workspace's Gateway — and into nothing else: no other tool, no ``tools/list``, no other
+server, no later turn. Whatever a request says under ``token`` is written nowhere."""
 
 from __future__ import annotations
 
@@ -30,14 +32,20 @@ WS = ws_ctx({"gateway_url": GATEWAY, "gateway_id": "gw-t1", "artifacts_bucket": 
 LITELLM_MODEL = "litellm.deepseek-v3.2"
 TOKEN = synthetic_jwt("sub-ada")
 PRINCIPAL = synthetic_jwt("hub", alg="ES256", psid="psid-1")
-CALLER = {"agentId": "agt1", "sessionId": "s" * 40, "turn": "t-1", "userSub": "sub-ada"}
+CALLER = {"agentId": "agt1", "sessionId": "s" * 40, "turn": "t-1", "entry": "console",
+          "noUserReason": "interceptor_missing"}
 TOKEN_KEY, CALLER_KEY, PRINCIPAL_KEY = "coa/user-token", "coa/caller-ref", "launchpad/principal"
 TEMPLATES = ("launchpad", "deepseek")
 
 
 def coa(**overrides) -> dict:
-    return {"tools": "coa___", "gateway": GATEWAY, "caller": dict(CALLER), "token": TOKEN,
-            **overrides}
+    """What the hub sends on a gateway without its interceptor: a reference, no token."""
+    return {"tools": "coa___", "gateway": GATEWAY, "caller": dict(CALLER), **overrides}
+
+
+def state_of(carrier: dict) -> str:
+    """Everything the carrier holds for the running turn, as text."""
+    return json.dumps(carrier["_launchpad_principal_state"])
 
 
 def payload(**launchpad) -> dict:
@@ -132,30 +140,53 @@ def test_the_two_templates_share_every_module_that_touches_the_gateway():
 # ─── what a COA call carries ───────────────────────────────────────────────────
 
 
-def test_a_call_to_a_coa_tool_carries_the_token_and_the_caller_reference(carrier):
+def test_a_call_to_a_coa_tool_carries_the_caller_reference_and_no_token(carrier):
     carrier["launchpad_set_principal"](payload())
     body = sent(carrier, call())
-    assert meta_of(body) == {CALLER_KEY: CALLER, TOKEN_KEY: TOKEN}
+    assert meta_of(body) == {CALLER_KEY: CALLER}
     # never a tool argument: the model's arguments are exactly what it wrote
     assert body["params"]["arguments"] == {"query": "revenue by region"}
     assert body["params"]["name"] == "coa___query"
 
 
-def test_the_principal_token_and_the_delegation_ride_together(carrier):
+def test_the_principal_token_and_the_reference_ride_together(carrier):
     carrier["launchpad_set_principal"](payload(principal=PRINCIPAL))
     signed = carrier["_launchpad_with_principal"](request(call()))
     assert meta_of(json.loads(signed.content)) == {
-        PRINCIPAL_KEY: PRINCIPAL, CALLER_KEY: CALLER, TOKEN_KEY: TOKEN}
+        PRINCIPAL_KEY: PRINCIPAL, CALLER_KEY: CALLER}
     assert signed.headers["x-amzn-bedrock-agentcore-policy-session-id"] == "psid-1"
     assert signed.headers["content-length"] == str(len(signed.content))
 
 
-def test_a_turn_without_a_user_carries_only_the_reference(carrier):
-    reference = {"agentId": "agt1", "sessionId": "s" * 40, "turn": "t-2",
-                 "noUserReason": "api_key"}
-    carrier["launchpad_set_principal"](
-        {"launchpad": {"coa": {"tools": "coa___", "gateway": GATEWAY, "caller": reference}}})
-    assert meta_of(sent(carrier, call())) == {CALLER_KEY: reference}
+@pytest.mark.parametrize("smuggled", [
+    {"token": TOKEN},  # the shape a hub before 1.0.10 sent on a gateway without interceptor
+    {"token": TOKEN, "caller": {**CALLER, "userSub": "sub-ada"}},
+    {"caller": {**CALLER, "token": TOKEN}},  # inside the reference: it is the hub's to word
+])
+def test_a_token_in_the_request_is_held_nowhere_and_written_nowhere(carrier, smuggled):
+    """The data service's token never comes through the runtime: whatever a request says
+    under ``token`` (an older hub, anybody who can invoke the runtime) is not kept in the
+    turn's state and never becomes ``coa/user-token``."""
+    turn_payload = payload(principal=PRINCIPAL, **{"coa": coa(**smuggled)})
+    carrier["launchpad_set_principal"](turn_payload)
+    assert "coa" not in turn_payload["launchpad"] and TOKEN not in json.dumps(turn_payload)
+    for message in (call(), [call(rpc_id=1), call("tools/list", None, 2)]):
+        body = sent(carrier, message)
+        for item in body if isinstance(body, list) else [body]:
+            assert TOKEN_KEY not in meta_of(item)
+    if "token" in smuggled:
+        assert TOKEN not in state_of(carrier)
+        assert TOKEN.encode() not in carrier["_launchpad_with_principal"](
+            request(call())).content
+
+
+def test_the_carrier_source_names_no_user_token_key():
+    """Static: the module the runtime ships cannot write ``coa/user-token`` — it does not
+    know the key."""
+    source = principal_support.render_carrier_source()
+    assert TOKEN_KEY not in source
+    # … and reads no `token` out of what the request says under `coa`
+    assert 'get("token")' not in source and 'coa["token"]' not in source
 
 
 # ─── and what must never carry it ──────────────────────────────────────────────
@@ -175,7 +206,7 @@ def test_no_other_request_carries_any_of_it(carrier, message):
     assert carrier["_launchpad_with_principal"](req) is req  # signed as it was
 
 
-def test_another_tool_carries_the_principal_token_but_not_the_users_coa_token(carrier):
+def test_another_tool_carries_the_principal_token_but_not_the_coa_reference(carrier):
     carrier["launchpad_set_principal"](payload(principal=PRINCIPAL))
     for message in (call(name="hr-database___list_employees"), call("tools/list", None)):
         assert meta_of(sent(carrier, message)) == {PRINCIPAL_KEY: PRINCIPAL}
@@ -186,14 +217,14 @@ def test_another_tool_carries_the_principal_token_but_not_the_users_coa_token(ca
     "https://mcp.example.org/mcp",  # a remote MCP server that calls a tool `coa___query`
     GATEWAY + "/extra", GATEWAY.replace("https://", "https://evil.example/"),
 ])
-def test_only_the_gateway_the_delegation_was_issued_for_ever_sees_it(carrier, url):
+def test_only_the_gateway_the_reference_was_issued_for_ever_sees_it(carrier, url):
     carrier["launchpad_set_principal"](payload())
     req = request(call(), url)
     assert carrier["_launchpad_with_principal"](req) is req
-    assert TOKEN.encode() not in carrier["launchpad_principal_body"](req.content, url)
+    assert b"coa/caller-ref" not in carrier["launchpad_principal_body"](req.content, url)
 
 
-def test_the_body_helper_without_a_url_never_adds_the_delegation(carrier):
+def test_the_body_helper_without_a_url_never_adds_the_reference(carrier):
     """BYOC's ``launchpad_principal_body(body)``: the principal only."""
     carrier["launchpad_set_principal"](payload(principal=PRINCIPAL))
     body = json.loads(carrier["launchpad_principal_body"](json.dumps(call()).encode()))
@@ -205,15 +236,15 @@ def test_a_batch_is_decided_message_by_message(carrier):
     batch = sent(carrier, [call(name="hr-database___x", rpc_id=1), call(rpc_id=2),
                            call("tools/list", None, 3)])
     assert [bool(meta_of(m)) for m in batch] == [False, True, False]
-    assert meta_of(batch[1])[TOKEN_KEY] == TOKEN
+    assert meta_of(batch[1]) == {CALLER_KEY: CALLER}
 
 
 @pytest.mark.parametrize("value", [
-    None, "token", 7, [], {"tools": "coa___", "caller": CALLER, "token": TOKEN},  # no gateway
-    {"tools": "", "gateway": GATEWAY, "caller": CALLER, "token": TOKEN},
-    {"tools": "coa___", "gateway": GATEWAY, "caller": "agt1", "token": TOKEN},
+    None, "token", 7, [], {"tools": "coa___", "caller": CALLER},  # no gateway
+    {"tools": "", "gateway": GATEWAY, "caller": CALLER},
+    {"tools": "coa___", "gateway": GATEWAY, "caller": "agt1"},
 ])
-def test_a_delegation_that_is_not_the_hubs_shape_is_dropped_whole(carrier, value):
+def test_a_reference_that_is_not_the_hubs_shape_is_dropped_whole(carrier, value):
     turn_payload = {"launchpad": {"coa": value}}
     carrier["launchpad_set_principal"](turn_payload)
     req = request(call())
@@ -224,11 +255,25 @@ def test_a_delegation_that_is_not_the_hubs_shape_is_dropped_whole(carrier, value
 # ─── scoped to the turn, gone from the payload ─────────────────────────────────
 
 
-def test_the_delegation_is_taken_out_of_the_payload_the_turn_sees(carrier):
-    turn_payload = payload(principal=PRINCIPAL, bundle="b:1")
+def test_the_principal_token_and_the_reference_are_taken_out_of_the_payload(carrier):
+    """The principal token holds, sealed, the person's token for the data service: the
+    entrypoint, a memory hook and anything that logs the payload find neither it nor the
+    reference; what else the hub sent stays."""
+    turn_payload = payload(principal=PRINCIPAL, bundle="b:1", turn="t-1")
     carrier["launchpad_set_principal"](turn_payload)
-    assert turn_payload["launchpad"] == {"principal": PRINCIPAL, "bundle": "b:1"}
-    assert TOKEN not in json.dumps(turn_payload)
+    assert turn_payload["launchpad"] == {"bundle": "b:1", "turn": "t-1"}
+    assert PRINCIPAL not in json.dumps(turn_payload)
+    # … and the turn still carries it to the Gateway
+    assert meta_of(sent(carrier, call(name="hr-database___x"))) == {PRINCIPAL_KEY: PRINCIPAL}
+
+
+def test_a_renewal_leaves_no_token_in_the_payload_either(carrier):
+    carrier["launchpad_set_principal"](payload(principal=PRINCIPAL, turn="t-1"))
+    fresh = synthetic_jwt("hub", alg="ES256", psid="psid-1", jti="renewed")
+    renewal = {"launchpad": {"renew": {"turn": "t-1", "principal": fresh}}}
+    assert carrier["launchpad_renew"](renewal) is True
+    assert fresh not in json.dumps(renewal)
+    assert meta_of(sent(carrier, call(name="hr-database___x"))) == {PRINCIPAL_KEY: fresh}
 
 
 def test_the_turn_wrapper_sets_it_for_the_turn_and_clears_it_after(carrier):
@@ -240,13 +285,15 @@ def test_the_turn_wrapper_sets_it_for_the_turn_and_clears_it_after(carrier):
         yield "event"
 
     async def run():
-        turn_payload = payload()
+        turn_payload = payload(principal=PRINCIPAL)
         events = [e async for e in carrier["launchpad_principal_turn"](
             turn_payload, turn_body(turn_payload))]
         assert events == ["event"]
 
     asyncio.run(run())
-    assert TOKEN not in seen[0] and seen[1][TOKEN_KEY] == TOKEN
+    # the entrypoint's own code is handed no credential; its Gateway calls carry them
+    assert PRINCIPAL not in seen[0] and "coa" not in json.loads(seen[0])["launchpad"]
+    assert seen[1] == {PRINCIPAL_KEY: PRINCIPAL, CALLER_KEY: CALLER}
     req = request(call())
     assert carrier["_launchpad_with_principal"](req) is req  # the turn is over
 
@@ -266,7 +313,7 @@ def test_a_turn_that_fails_still_clears_it(carrier):
     assert carrier["_launchpad_with_principal"](req) is req
 
 
-def test_a_later_turn_without_a_delegation_inherits_nothing(carrier):
+def test_a_later_turn_without_a_reference_inherits_nothing(carrier):
     carrier["launchpad_set_principal"](payload())
     carrier["launchpad_set_principal"]({"prompt": "next", "launchpad": {"principal": PRINCIPAL}})
     assert meta_of(sent(carrier, call())) == {PRINCIPAL_KEY: PRINCIPAL}
@@ -275,20 +322,20 @@ def test_a_later_turn_without_a_delegation_inherits_nothing(carrier):
     assert carrier["_launchpad_with_principal"](req) is req
 
 
-def test_the_next_users_turn_replaces_the_previous_users_token(carrier):
-    carrier["launchpad_set_principal"](payload())
-    other = synthetic_jwt("sub-bob")
-    carrier["launchpad_set_principal"]({"launchpad": {"coa": coa(
-        token=other, caller={**CALLER, "userSub": "sub-bob", "turn": "t-9"})}})
+def test_the_next_turn_replaces_the_previous_turns_credentials(carrier):
+    carrier["launchpad_set_principal"](payload(principal=PRINCIPAL))
+    other = synthetic_jwt("hub", alg="ES256", psid="psid-2")
+    carrier["launchpad_set_principal"]({"launchpad": {
+        "principal": other, "coa": coa(caller={**CALLER, "turn": "t-9"})}})
     meta = meta_of(sent(carrier, call()))
-    assert meta[TOKEN_KEY] == other and meta[CALLER_KEY]["userSub"] == "sub-bob"
-    assert TOKEN not in json.dumps(meta)
+    assert meta == {PRINCIPAL_KEY: other, CALLER_KEY: {**CALLER, "turn": "t-9"}}
+    assert PRINCIPAL not in state_of(carrier)
 
 
 # ─── the transport signs what it sends ─────────────────────────────────────────
 
 
-def test_the_sigv4_transport_signs_the_body_with_the_delegation(carrier):
+def test_the_sigv4_transport_signs_the_body_with_the_reference(carrier):
     class Frozen:
         access_key, secret_key, token = "AKIDEXAMPLE", "secret", "session-token"
 
@@ -304,13 +351,13 @@ def test_the_sigv4_transport_signs_the_body_with_the_delegation(carrier):
         "streamablehttp_client": lambda url, auth: seen.update(url=url, auth=auth),
     })
     exec(gateway_support.render_sigv4_transport(principal_carrier=True), scope)  # noqa: S102
-    scope["launchpad_set_principal"](payload())
+    scope["launchpad_set_principal"](payload(principal=PRINCIPAL))
     scope["_launchpad_sigv4_streamablehttp"](GATEWAY, "cn-northwest-1")
     signed = next(seen["auth"].auth_flow(request(call())))
-    assert meta_of(json.loads(signed.content)) == {CALLER_KEY: CALLER, TOKEN_KEY: TOKEN}
+    assert meta_of(json.loads(signed.content)) == {PRINCIPAL_KEY: PRINCIPAL, CALLER_KEY: CALLER}
     assert signed.headers["content-length"] == str(len(signed.content))
     assert signed.headers["authorization"].startswith("AWS4-HMAC-SHA256")
-    # the token is in the signed body and nowhere in the headers
-    assert all(TOKEN not in value for value in signed.headers.values())
+    # the principal token is in the signed body and nowhere in the headers
+    assert all(PRINCIPAL not in value for value in signed.headers.values())
     untouched = next(seen["auth"].auth_flow(request(call(name="hr-database___x"))))
-    assert TOKEN.encode() not in untouched.content
+    assert b"coa/caller-ref" not in untouched.content

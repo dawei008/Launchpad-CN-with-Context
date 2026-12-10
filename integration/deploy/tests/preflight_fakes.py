@@ -212,6 +212,9 @@ class World:
         )
         self.calls: list[tuple[str, str, dict[str, Any]]] = []
         self.account = ACCOUNT
+        #: CloudWatch Logs 的日志投递：默认一个也没有（照手册装出来的环境就是这样）
+        self.delivery_sources: list[dict[str, Any]] = []
+        self.deliveries: list[dict[str, Any]] = []
         self.stacks: dict[str, dict[str, Any]] = {}
         for name in FROZEN_STACKS:
             self.stacks[name] = _stack(name)
@@ -491,6 +494,10 @@ class World:
             return {"Quota": {"Value": self.quotas[params["QuotaCode"]]}}
         if key == ("logs", "describe_resource_policies"):
             return {"resourcePolicies": self.logs_policies}
+        if key == ("logs", "describe_delivery_sources"):
+            return {"deliverySources": self.delivery_sources}
+        if key == ("logs", "describe_deliveries"):
+            return {"deliveries": self.deliveries}
         if key == ("logs", "describe_log_groups"):
             return {"logGroups": [g for g in self.log_groups if g["logGroupName"].startswith(params["logGroupNamePrefix"])]}
         if key == ("ssm", "describe_parameters"):

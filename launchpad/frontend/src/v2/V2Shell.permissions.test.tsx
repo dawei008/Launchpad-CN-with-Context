@@ -28,7 +28,7 @@ vi.mock("../lib/capabilities", async (importOriginal) => ({
 }));
 
 const PAGES = [
-  "/v2", "/v2/agents", "/v2/registry", "/v2/knowledge-bases", "/v2/chat", "/v2/memory",
+  "/v2", "/v2/agents", "/v2/registry", "/v2/chat", "/v2/memory",
   "/v2/connections", "/v2/governance", "/v2/policy", "/v2/observability", "/v2/eval/insights", "/v2/eval/data",
   "/v2/eval/evaluators", "/v2/eval/tasks", "/v2/eval/online", "/v2/eval/experiments", "/v2/workspaces", "/v2/users",
   "/v2/settings/model-providers", "/v2/videos", "/agents/new", "/v2/announcements", "/namespaces",
@@ -168,7 +168,7 @@ describe("what each person finds in the top bar and the sidebar", () => {
     await waitFor(() => expect(topBar()).toEqual(["工作台", "对话", "Agent 中心", "数据语义中心", "评估中心"]));
     expect(openEntry()).toBe("Agent 中心");
     expect(screen.getByTestId("v2-side-title").textContent).toBe("Agent 中心");
-    expect(entries()).toEqual(["Agent", "知识库", "记忆", "工具与网关", "外部凭证", "资产目录", "运行监控"]);
+    expect(entries()).toEqual(["Agent", "记忆", "工具与网关", "外部凭证", "资产目录", "运行监控"]);
     expect(crumbs()).toEqual(["Agent 中心", "Agent"]);
   });
 
@@ -233,7 +233,7 @@ describe("what each person finds in the top bar and the sidebar", () => {
     const first = open(ADMIN, "/v2/policy");
     await screen.findByTestId("page", undefined, LOADED);
     expect(openEntry()).toBe("Agent 中心");
-    expect(entries()).toEqual(["Agent", "知识库", "记忆", "工具与网关", "工具策略", "外部凭证", "资产目录", "运行监控"]);
+    expect(entries()).toEqual(["Agent", "记忆", "工具与网关", "工具策略", "外部凭证", "资产目录", "运行监控"]);
     expect(sidebar()!.querySelector("a.active")?.textContent).toBe("工具策略");
     first.unmount();
     // a member whose one management permission is the tool policy: the Agent centre is that

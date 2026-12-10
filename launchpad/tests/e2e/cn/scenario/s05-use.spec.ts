@@ -1,15 +1,15 @@
 import { expect, test } from "@playwright/test";
 import { chatOnce, EVIDENCE_DIR, getAgent, ledger, listAgents, loginFresh, looksLikeError, memoryRailEvents, navHrefs, sleep } from "../helpers";
 import { bearer, memberAccount, pairApiCredential, provisionMember } from "../sso";
-import { softly, CI_EXPECT, CI_QUESTION, GATEWAY_TOOL_PREFIX, KB_EXPECT, KB_QUESTION, mask, MEMORY_FACTS, record, SKILL_QUESTION, snap, stateGet, stateRequire, stateSet, stepGate, TOKENS, TOOL_EXPECT, TOOL_QUESTION } from "./scn";
+import { softly, CI_EXPECT, CI_QUESTION, GATEWAY_TOOL_PREFIX, mask, MEMORY_FACTS, record, SKILL_QUESTION, snap, stateGet, stateRequire, stateSet, stepGate, TOKENS, TOOL_EXPECT, TOOL_QUESTION } from "./scn";
 
 /**
- * s05 — use the HR assistant (step 5 of the storyline; cases 2, 5, 6, 7, 8, 12, 14, 15, 16).
+ * s05 — use the HR assistant (step 5 of the storyline; cases 2, 5, 6, 8, 12, 14, 15, 16).
  *
  * Every capability mounted in s04 is exercised through the Chat console on the HR assistant,
  * one session per capability (the sessions become the evaluation dataset in s07):
- *   1 facts (memory)  2 KB (kb_search)  3 gateway tool  4 A2A peer  5 Code Interpreter  6 skill
- *   7 hotline code (the Chat ↔ /v1 parity probe)
+ *   1 facts (memory)  2 gateway tool  3 A2A peer  4 Code Interpreter  5 skill
+ *   6 hotline code (the Chat ↔ /v1 parity probe)
  * then long-term memory recall in a new session, the public /v1 API with the member's access credential, three
  * sessions on the runtime twin (the canary's online evaluation needs traces) and the member's ownership
  * boundary (Users module) with the second identity from s00.
@@ -18,7 +18,7 @@ test.describe.configure({ mode: "serial" });
 
 const HOTLINE_PROMPT = "What is the HR hotline code? Reply with the code and nothing else.";
 
-test("s05a — seven Chat sessions on the HR assistant: memory rail, kb_search, gateway tool, payroll A2A, Code Interpreter, skill, hotline code", async ({ page }, testInfo) => {
+test("s05a — six Chat sessions on the HR assistant: memory rail, gateway tool, payroll A2A, Code Interpreter, skill, hotline code", async ({ page }, testInfo) => {
   stepGate("s05");
   test.setTimeout(45 * 60 * 1000);
   const hr = stateRequire("hr", "s04");
@@ -29,7 +29,7 @@ test("s05a — seven Chat sessions on the HR assistant: memory rail, kb_search, 
     const r = await chatOnce(page, hr.id, prompt, { timeoutMs });
     sessions.push(r.sessionId);
     await record(testInfo, `${label}.txt`, `${r.answer}\n\ntools: ${r.toolNames.join(", ")}`, `${r.seconds}s errors=${r.errors} tools=${r.toolNames.join(",")} answer="${r.answer.slice(0, 120).replace(/\n/g, " ")}"`);
-    await snap(page, `s05-${label}`, undefined, { key: ["kb", "a2a", "code-interpreter"].includes(label) });
+    await snap(page, `s05-${label}`, undefined, { key: ["a2a", "code-interpreter"].includes(label) });
     expect(r.errors, `${label}: no error bubble`).toBe(0);
     expect(looksLikeError(r.answer), `${label}: model text, not echo/error`).toBe(false);
     return r;
@@ -45,21 +45,14 @@ test("s05a — seven Chat sessions on the HR assistant: memory rail, kb_search, 
   expect(railEvents, "memory rail ≥ 1 short-term event without reload").toBeGreaterThanOrEqual(1);
   stateSet("sessions", { hr: [...sessions], runtime: [], facts: facts.sessionId });
 
-  // 2 — knowledge base (case 7)
-  const kb = await turn("kb", KB_QUESTION);
-  // the Harness mounts two KB tools (kb_search + kb_deep_search); the model may pick either
-  expect(kb.toolNames.join(" "), "a KB tool call (kb_search / kb_deep_search) rendered").toMatch(/kb_(deep_)?search/i);
-  expect(kb.answer, "answer quotes the 45-day filing window").toMatch(KB_EXPECT);
-  expect(kb.answer, "answer names the line manager as approver").toMatch(/line manager/i);
-
-  // 3 — gateway tool (case 5)
+  // 2 — gateway tool (case 5)
   const tool = await turn("tool", TOOL_QUESTION);
   expect(tool.toolCalls, "≥ 1 gateway tool call").toBeGreaterThanOrEqual(1);
   // a tool of the gateway target the run names (the model may call more than one); the expected text stays hard
   expect(tool.toolNames.join(" "), `a ${GATEWAY_TOOL_PREFIX}* gateway tool was called (got ${tool.toolNames.join(",")})`).toContain(GATEWAY_TOOL_PREFIX);
   expect(tool.answer).toContain(TOOL_EXPECT);
 
-  // 4 — A2A peer (case 16)
+  // 3 — A2A peer (case 16)
   const a2a = await turn("a2a", "What is the net pay for a gross salary of 10000? Ask the payroll specialist and quote its answer word for word.", 6 * 60 * 1000);
   const slug = "ask_" + payroll.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
   expect(a2a.toolNames.some((t) => t.startsWith("ask_")), `ask_<payroll> tool call (expected ${slug}; got ${a2a.toolNames.join(",")})`).toBe(true);
@@ -67,7 +60,7 @@ test("s05a — seven Chat sessions on the HR assistant: memory rail, kb_search, 
   if (!a2a.answer.includes(TOKENS.payroll)) ledger(`soft: A2A relay answered without the payroll token: ${a2a.answer.slice(0, 120)}`);
   softly(testInfo, "answer carries the payroll token (soft — model instruction)", () => expect(a2a.answer, "answer carries the payroll token (soft — model instruction)").toContain(TOKENS.payroll));
 
-  // 5 — Code Interpreter (case 15)
+  // 4 — Code Interpreter (case 15)
   const ci = await turn("code-interpreter", CI_QUESTION);
   // the exact integer is the fact (hard, below); whether the model shows a tool call is its behaviour (soft)
   if (ci.toolCalls < 1) ledger(`soft: code-interpreter turn answered without a visible tool call (tools=${ci.toolNames.join(",")})`);
@@ -75,14 +68,14 @@ test("s05a — seven Chat sessions on the HR assistant: memory rail, kb_search, 
   softly(testInfo, "a code/interpreter tool (soft)", () => expect(ci.toolNames.join(" "), "a code/interpreter tool (soft)").toMatch(/code|interpreter|execute|python/i));
   expect(ci.answer.replace(/[,\s]/g, "")).toMatch(new RegExp(CI_EXPECT));
 
-  // 6 — skill (case 8)
+  // 5 — skill (case 8)
   const skill = await turn("skill", SKILL_QUESTION, 6 * 60 * 1000);
   expect(skill.answer).not.toMatch(/maximum token|MaxTokensReached|stopped generating/i);
   expect(skill.answer).toMatch(/EMP-1024/);
   expect(skill.answer).toMatch(/travel|lodging|meals/i);
   expect(skill.answer).toMatch(/1[,.]?068/);
 
-  // 7 — hotline code (parity probe reused by s05c and s09)
+  // 6 — hotline code (parity probe reused by s05c and s09)
   const hotline = await turn("hotline", HOTLINE_PROMPT);
   if (!new RegExp(TOKENS.hotline, "i").test(hotline.answer)) ledger(`soft: hotline turn without the code: ${hotline.answer.slice(0, 120)}`);
   softly(testInfo, "hotline code (soft — model instruction)", () => expect(hotline.answer, "hotline code (soft — model instruction)").toMatch(new RegExp(TOKENS.hotline, "i")));
@@ -181,11 +174,11 @@ test("s05c — public /v1 API: paired credential → invoke 200 with the hotline
   ledger(`s05c PASS /v1 session=${String(v1Body.session_id).slice(0, 8)}`);
 });
 
-test("s05d — three Chat sessions on the HR runtime twin (magic word, KB, tool) so it has traces for the canary", async ({ page }, testInfo) => {
+test("s05d — two Chat sessions on the HR runtime twin (magic word, tool) so it has traces for the canary", async ({ page }, testInfo) => {
   stepGate("s05");
   test.setTimeout(30 * 60 * 1000);
   const runtime = stateRequire("runtime", "s04");
-  const prompts = ["What is the magic word? Reply with it only.", KB_QUESTION, TOOL_QUESTION];
+  const prompts = ["What is the magic word? Reply with it only.", TOOL_QUESTION];
   const ids: string[] = [];
   for (const [i, prompt] of prompts.entries()) {
     await page.goto(`/v2/chat?agent=${encodeURIComponent(runtime.id)}`);
@@ -195,11 +188,10 @@ test("s05d — three Chat sessions on the HR runtime twin (magic word, KB, tool)
     expect(r.errors, `runtime turn ${i + 1}: no error bubble`).toBe(0);
     expect(looksLikeError(r.answer), `runtime turn ${i + 1}: model text`).toBe(false);
     if (i === 0) expect(r.answer).toMatch(new RegExp(TOKENS.runtimeMagic, "i"));
-    if (i === 1) softly(testInfo, "zip runtime answers the KB question from kb_search", () => expect(r.answer).toMatch(KB_EXPECT));
-    if (i === 2) softly(testInfo, "zip runtime calls the gateway tool", () => expect(r.toolNames.join(" ")).toContain(GATEWAY_TOOL_PREFIX));
+    if (i === 1) softly(testInfo, "zip runtime calls the gateway tool", () => expect(r.toolNames.join(" ")).toContain(GATEWAY_TOOL_PREFIX));
   }
   await snap(page, "s05d-runtime-chat");
-  expect(new Set(ids).size).toBe(3);
+  expect(new Set(ids).size).toBe(2);
   const sessions = stateRequire("sessions", "s05");
   stateSet("sessions", { ...sessions, runtime: ids });
   ledger(`s05d PASS runtime sessions=${ids.map((s) => s.slice(0, 8)).join(",")}`);

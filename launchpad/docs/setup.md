@@ -207,7 +207,7 @@ editing `route_policy.py`.
 Each deployed agent gets its own IAM execution role, derived from its spec, instead of
 every agent assuming the one shared execution role. The point is
 isolation: on the shared role, any agent could mount any other agent's file systems,
-read every agent's skill bundles, retrieve from every knowledge base, and rewrite
+read every agent's skill bundles, and rewrite
 gateway routing.
 
 Roles are named `launchpad-agent-{name}-{agent-id-prefix}-<env>` and tagged

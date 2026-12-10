@@ -4,11 +4,10 @@ import { awsRead, E2E_PREFIX, evidence, getAgent, isE2E, ledger, listAgents, sle
 /**
  * Tear down the e2e test data through the console, exactly as a user would:
  * every `e2ec-…` agent except the kept one (E2E_KEEP, default `harness` — the
- * case-2/6 agent whose sessions back the observability evidence), every
- * `e2ec-…` knowledge base, the imported sample skill record and the case-12 member
- * account.
+ * case-2/6 agent whose sessions back the observability evidence), the imported sample
+ * skill record and the case-12 member account.
  */
-test("cleanup: delete e2e agents (except the kept one), KBs and the skill record via the UI", async ({ page }) => {
+test("cleanup: delete e2e agents (except the kept one) and the skill record via the UI", async ({ page }) => {
   // E2E_KEEP: a prefix ("harness" → keep every e2ec-harness-*) or an exact agent name. By default the run keeps
   // nothing of its own.
   const keep = process.env.E2E_KEEP ?? "none";
@@ -60,25 +59,6 @@ test("cleanup: delete e2e agents (except the kept one), KBs and the skill record
     }
   }
 
-  // knowledge bases
-  const kbs = ((await (await page.request.get("/api/knowledge-bases")).json()).items as Array<{ kb_id: string; name: string }>).filter((k) => isE2E(k.name));
-  if (kbs.length) {
-    await page.goto("/v2/knowledge-bases");
-    for (const kb of kbs) {
-      const btn = page.getByTestId(`v2-kb-delete-${kb.name}`);
-      if (await btn.isVisible().catch(() => false)) {
-        await btn.click();
-        await page.getByTestId("v2-confirm-ok").click();
-        ledger(`cleanup kb ${kb.name} (${kb.kb_id}) delete requested`);
-        await page.waitForTimeout(2000);
-      } else {
-        ledger(`cleanup kb ${kb.name}: no delete button`);
-      }
-    }
-    await page.reload();
-    await evidence(page, "cleanup-kbs-after");
-  }
-
   // registry: the imported sample skill and any A2A records left by deleted agents
   const records = (await (await page.request.get("/api/registry/records")).json()).records as Array<{ record_id: string; name: string }>;
   // `expense-report-writer` is platform-seeded — kept (there must be exactly one APPROVED sample record)
@@ -116,7 +96,6 @@ test("cleanup: delete e2e agents (except the kept one), KBs and the skill record
     }
   }
   const remainingAgents = (await listAgents(page.request)).map((a) => `${a.name}:${a.status}`);
-  const remainingKbs = ((await (await page.request.get("/api/knowledge-bases")).json()).items as Array<{ name: string }>).map((k) => k.name);
   const remainingRecords = ((await (await page.request.get("/api/registry/records")).json()).records as Array<{ name: string; status: string }>).map((r) => `${r.name}:${r.status}`);
-  ledger(`cleanup end agents=${JSON.stringify(remainingAgents)} kbs=${JSON.stringify(remainingKbs)} records=${JSON.stringify(remainingRecords)}`);
+  ledger(`cleanup end agents=${JSON.stringify(remainingAgents)} records=${JSON.stringify(remainingRecords)}`);
 });

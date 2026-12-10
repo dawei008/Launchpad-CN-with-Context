@@ -4,7 +4,7 @@ import { attach, evidence, ledger, navHrefs, rawI18nKeys, setLanguage } from "./
 // feature → the V2 nav routes that belong to it (frontend/src/v2/nav.ts). The
 // catalogue is read from GET /api/capabilities, never a literal.
 const FEATURE_PATHS: Record<string, string[]> = {
-  agents: ["/v2/agents"], registry: ["/v2/registry"], knowledge_bases: ["/v2/knowledge-bases"],
+  agents: ["/v2/agents"], registry: ["/v2/registry"],
   chat: ["/v2/chat"], memory: ["/v2/memory"], identity: ["/v2/connections"], gateway: ["/v2/governance"],
   observability: ["/v2/observability"], workspaces: ["/v2/workspaces"], users: ["/v2/users"],
   evaluation: ["/v2/eval/insights", "/v2/eval/plan", "/v2/eval/data", "/v2/eval/tasks", "/v2/eval/online", "/v2/eval/evaluators"],

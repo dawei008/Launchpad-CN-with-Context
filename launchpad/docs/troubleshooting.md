@@ -8,7 +8,7 @@ about each.
 ## Account & environment
 
 - **The platform deploys in `cn-northwest-1` only.** The deployment script refuses
-  another region. Harness, Registry, Knowledge Bases, Memory and Cedar policy are the
+  another region. Harness, Registry, Memory and Cedar policy are the
   platform's own implementations there, so the deployment notes of the managed
   services in other partitions do not apply.
 - **No model is built in.** Models come from the model gateway an administrator
@@ -42,6 +42,18 @@ about each.
   cannot reach the identity provider or does not trust its certificate
   (`LAUNCHPAD_OIDC_CA_BUNDLE`). [api.md](api.md#console-accounts-api) lists the other
   codes.
+- **Opening the console stops on the console's own sign-in page.** Without a session the
+  console goes straight to the identity provider's sign-in page. It stops on its own page
+  when it has something to say first: you just signed out, the session ended for a reason
+  (the page names it), a sign-in came back refused, or the provider cannot be reached.
+  Press the sign-in button to go on. It also stops there after it went to the provider by
+  itself several times within a minute, and says so. A page opened with `?auth=local` shows
+  the built-in administrator's form instead.
+- **Opening the console always shows the browser's own error page.** The console sends the
+  browser on to the identity provider's address, and this computer cannot open it (the CA
+  certificate is not imported, the network or the name lookup fails), while the console's
+  back end can. The console has no page of its own to show then. Open `<console address>/?auth=local`
+  for the built-in administrator's way in, and fix the browser's access to the provider.
 - **The sign-in page shows only the administrator's form, or no link to apply for an
   account.** Read `GET /api/auth/status`. `sso_login_url: null` means no identity
   provider is configured (`LAUNCHPAD_OIDC_ISSUER`), so only the built-in administrator
@@ -177,12 +189,6 @@ about each.
   Logs permissions. Traces only: the OTLP logs exporter is turned off by the layer. See
   evaluation-engine.md §33.7.
 
-## Knowledge Bases
-
-- **A full rebuild is refused with `409 kb.sync_in_progress`.** A sync of the same
-  data source is still running. Wait for that job to finish (`detail.job_id` names
-  it), then start the rebuild again. An incremental sync is not refused.
-
 ## Local dev
 
 - **Vite auto-shifts the frontend port.** If `5173` is taken, the platform
@@ -236,5 +242,5 @@ about each.
   roles, accounts and resources of the deployment). The answer's `detail` has the AWS error
   code and the operation; the AWS message is in the backend log, one line per failure on
   logger `launchpad.errors` (`journalctl -u launchpad-backend | grep "launchpad.errors: aws"`),
-  and for a failure a route reports itself (a KB lookup, a policy write, a dataset publish …)
+  and for a failure a route reports itself (a memory lookup, a policy write, a dataset publish …)
   one WARNING naming what failed.

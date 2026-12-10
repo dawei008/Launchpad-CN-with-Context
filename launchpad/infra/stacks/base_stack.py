@@ -82,7 +82,7 @@ class LaunchpadBaseStack(Stack):
         # ---- artifacts bucket (agent source zips, codebuild inputs) ----
         # Exposed as `self.artifacts` (and `self.exec_role` below) so the sibling
         # `launchpad-memory` stack can grant itself scoped read/write on the
-        # memory/ and kb/ prefixes without this stack knowing that stack exists.
+        # memory/ prefix without this stack knowing that stack exists.
         artifacts = s3.Bucket(
             self,
             "ArtifactsBucket",
@@ -262,7 +262,7 @@ class LaunchpadBaseStack(Stack):
         self.exec_role = exec_role
         # The platform trusts an execution role for additive grants only when it carries
         # this marker (workspace roles created by the backend carry it too); scoped to
-        # this one construct so the gateway/KB/build roles stay unmarked.
+        # this one construct so the gateway/build roles stay unmarked.
         Tags.of(exec_role).add("launchpad:managed", "true")
         exec_role.add_to_policy(
             iam.PolicyStatement(

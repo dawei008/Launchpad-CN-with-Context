@@ -14,16 +14,18 @@
 
 审计行按内容认（邮箱、原因），不按先后：控制台不把这一次调用的 ``turn`` 还给调用者。
 
-**内置管理员的那一次由谁拒，取决于网关上有没有拦截器**（部署和升级会挂上；``coa-delegation.md`` 第 4 节）。这一行
-要保证的一直是同一件事：没带本人身份的调用读不到任何数据，被拒是因为“没有点名的人”，不是别的故障，而且没有按服务
-身份替它执行。先读 ``GetGateway`` 认出是哪一种，两种各自只接受自己那一种答法：
+**网关上必须挂着拦截器**（部署和升级会挂上；``coa-delegation.md`` 第 4 节）。一个人的数据令牌只由拦截器写到查数调用上：
+没挂的网关上后端不换任何人的令牌，三次调用都被 COA 以 ``coa.identity.no_user``（原因 ``interceptor_missing``）拒绝，
+有授权的人也读不到。这一项先读 ``GetGateway``：没挂就在这里停下，说明原因和怎么挂，不再往下判。
 
-| 网关 | 谁拒 | 控制台的答复 | COA 一侧 |
-|---|---|---|---|
-| 没挂拦截器 | COA 的专用服务 | 工具结果，被拒，文字里有 `coa.identity.no_user` | 审计行 `refused` / `user_token_missing`，没有身份、没有最终用户，自报的原因 `builtin_admin` |
-| 挂着拦截器 | 拦截器（调用到不了 COA） | `gateway.data_identity_required`，原因 `builtin_admin`，文字里有 `coa_identity_required` | 这个工具自三次调用以来**没有**一行不带最终用户的审计行：既没有被它拒的，也没有按服务身份执行的 |
+内置管理员的那一次由拦截器拒（调用到不了 COA）。这一行要保证的是：没带本人身份的调用读不到任何数据，被拒是因为
+“没有点名的人”，不是别的故障，而且没有按服务身份替它执行。
 
-挂着拦截器时等的不是 COA 的拒绝——那样的调用经网关到不了它；COA 自己那道拒绝由没挂拦截器的环境、COA 的单元测试和
+| 谁拒 | 控制台的答复 | COA 一侧 |
+|---|---|---|
+| 拦截器（调用到不了 COA） | `gateway.data_identity_required`，原因 `builtin_admin`，文字里有 `coa_identity_required` | 这个工具自三次调用以来**没有**一行不带最终用户的审计行：既没有被它拒的，也没有按服务身份执行的 |
+
+等的不是 COA 的拒绝——那样的调用经网关到不了它；COA 自己那道拒绝由 COA 的单元测试、接线工具不带令牌的直连调用和
 本机走查里“拦截器之后”的篡改担着。
 """
 
@@ -48,6 +50,8 @@ NO_USER_REASON = coa_service.NO_USER_AUDIT_REASON
 #: 用户没有授权，或授权不允许这个工具。
 NO_GRANT_REASONS = ("no_grant", "action_denied")
 BUILTIN_ADMIN_REASON = "builtin_admin"
+#: 网关上没挂拦截器时，后端在调用方引用里写的原因（COA 的拒绝里也是这个词）。
+INTERCEPTOR_MISSING_REASON = "interceptor_missing"
 #: 网关上挂着拦截器时，没带本人身份的调用由它先拒。它的码，和控制台对“试调一个工具”的人的答复：
 #: ``detail.reason`` 是拦截器说的原因词，``message`` 是它那段文字。
 INTERCEPTOR_CODE = wiring_steps.INTERCEPTOR_NO_PERSON
@@ -131,6 +135,16 @@ def end_user(ctx: Any, it: Item, tool: str = TOOL) -> None:
     call = next(entry for entry in planned if entry.label == f"ok.{tool}")
     name = ids.tool(tool)
 
+    # 网关上有没有拦截器（只读）：没挂就谁也读不了数，这一项在这里停下，什么都还没有改
+    behind = wiring_steps.gateway_has_interceptor(wiring_gateway.find_gateway(ctx.deps.aws("bedrock-agentcore-control"), ids.gateway_name))
+    it.highlight("the gateway carries the interceptor (who refuses a call that names nobody)", "yes: the interceptor" if behind else "no")
+    it.require("gateway.carries_the_interceptor", behind,
+               {"found": "the gateway has no interceptor attached",
+                "what it means": "a person's data token reaches COA only through the interceptor, so no agent and no console call reads data here: "
+                                 f"COA refuses every call ({NO_USER}, reason {INTERCEPTOR_MISSING_REASON})",
+                "hint": "attach it (launchpad/scripts/attach-interceptor.sh, or lpcoa-deploy upgrade), check it (attach-interceptor.sh --check) "
+                        "and run this item again"})
+
     login, password, admin_email = ctx.first_admin()
     granted = ctx.new_console()
     signed = granted.sso_sign_in(idp.Account(login, password), ctx.issuer)
@@ -150,10 +164,6 @@ def end_user(ctx: Any, it: Item, tool: str = TOOL) -> None:
         builtin.patch_user(first["id"], {"permissions": {TRY_A_TOOL: True}})
         it.highlight("the first administrator's console account", f"had no {TRY_A_TOOL}: granted for the three calls and taken back afterwards")
 
-    # 内置管理员的那一次由谁拒：看网关上有没有拦截器（只读）
-    behind = wiring_steps.gateway_has_interceptor(wiring_gateway.find_gateway(ctx.deps.aws("bedrock-agentcore-control"), ids.gateway_name))
-    it.highlight("the gateway carries the interceptor (who refuses a call that names nobody)", "yes: the interceptor" if behind else "no: COA's service")
-
     started = ctx.deps.now()
     try:
         refused, text = _result(granted.call_tool(name, call.arguments))
@@ -166,13 +176,10 @@ def end_user(ctx: Any, it: Item, tool: str = TOOL) -> None:
         refused, text = _result(answer)
         # 内置管理员不在身份源里，没有用户令牌：数据不按服务身份替它读
         it.check("no_user_token.call_is_refused", refused, {"refused": refused, "text": text[:300]})
-        if behind:
-            said = _refused_by_the_interceptor(answer)
-            it.check("no_user_token.refusal_names_the_code",
-                     said is not None and said["names_the_code"] and said["reason"] == BUILTIN_ADMIN_REASON,
-                     {"expected": f"{CONSOLE_NO_PERSON}, reason {BUILTIN_ADMIN_REASON}, the text names {INTERCEPTOR_CODE}", "answered": said or text[:300]})
-        else:
-            it.check("no_user_token.refusal_names_the_code", NO_USER in text, text[:300])
+        said = _refused_by_the_interceptor(answer)
+        it.check("no_user_token.refusal_names_the_code",
+                 said is not None and said["names_the_code"] and said["reason"] == BUILTIN_ADMIN_REASON,
+                 {"expected": f"{CONSOLE_NO_PERSON}, reason {BUILTIN_ADMIN_REASON}, the text names {INTERCEPTOR_CODE}", "answered": said or text[:300]})
     finally:
         # 借给测试成员的那一项也收回：后面的项（37）要看"新批准的成员不能建 Agent"
         taken = ctx.admin().patch_user(row["id"], {"permissions": {TRY_A_TOOL: False}})
@@ -189,7 +196,6 @@ def end_user(ctx: Any, it: Item, tool: str = TOOL) -> None:
     lines: list[dict[str, Any]] = []
     of_admin: list[dict[str, Any]] = []
     of_member: list[dict[str, Any]] = []
-    of_nobody: list[dict[str, Any]] = []
     #: 这个工具自三次调用以来，说明“一次没点名任何人的调用到了 COA”的行
     without_a_user: list[dict[str, Any]] = []
 
@@ -198,17 +204,13 @@ def end_user(ctx: Any, it: Item, tool: str = TOOL) -> None:
         lines[:] = [record for record in map(audit_record, messages) if record is not None and record.get("tool") == tool]
         of_admin[:] = [line for line in lines if str(line.get("end_user_email") or "").lower() == admin_email]
         of_member[:] = [line for line in lines if str(line.get("end_user_email") or "").lower() == member_email]
-        of_nobody[:] = [line for line in lines if line.get("no_user_reason") == BUILTIN_ADMIN_REASON]
         without_a_user[:] = [line for line in lines if _names_nobody(line)]
-        return bool(of_admin and of_member and (behind or of_nobody))
+        return bool(of_admin and of_member)
 
     took = ctx.poll(arrived, ctx.args.audit_wait_seconds, 5)
-    if behind:
-        it.highlight("seconds until COA's audit lines of the two users' calls were in the log", took)
-        # 内置管理员那一次是三次里最后发的：前两行到了之后再等一小段，它要是到了 COA，这一行也该到了
-        ctx.poll(lambda: arrived() and bool(without_a_user), SETTLE_SECONDS, 5)
-    else:
-        it.highlight("seconds until COA's audit lines of the three calls were in the log", took)
+    it.highlight("seconds until COA's audit lines of the two users' calls were in the log", took)
+    # 内置管理员那一次是三次里最后发的：前两行到了之后再等一小段，它要是到了 COA，这一行也该到了
+    ctx.poll(lambda: arrived() and bool(without_a_user), SETTLE_SECONDS, 5)
     it.save_json("audit-lines.json", _brief(lines))
 
     def subject(email: str) -> str | None:
@@ -227,16 +229,9 @@ def end_user(ctx: Any, it: Item, tool: str = TOOL) -> None:
              _brief(of_admin))
     it.check("user_without_a_grant.audit_line_says_refused_for_want_of_a_grant",
              bool(of_member) and all(line.get("outcome") == "refused" and line.get("reason") in NO_GRANT_REASONS for line in of_member), _brief(of_member))
-    if behind:
-        # 拦截器拒的调用到不了 COA：既没有“被 COA 拒”的行，也没有按服务身份执行的行。前两个人的行在，说明读到的是这段时间的日志
-        it.check("no_user_token.coa_has_no_line_of_a_call_that_names_nobody", bool(of_admin and of_member) and not without_a_user,
-                 {"lines of this tool since the calls that show a call for nobody reached COA": _brief(without_a_user),
-                  "lines of the two users (they show the log was read)": len(of_admin) + len(of_member)})
-    else:
-        it.check("no_user_token.audit_line_says_refused_for_naming_nobody",
-                 bool(of_nobody) and all(not line.get("identity") and not line.get("end_user") and not line.get("end_user_email")
-                                         and (line.get("principal"), line.get("outcome"), line.get("reason")) == (ids.principal, "refused", NO_USER_REASON)
-                                         for line in of_nobody),
-                 _brief(of_nobody) or {"lines of this tool since the calls": _brief(lines)})
-    it.observe("the calling side's own label on the lines of these calls (verified by nothing)", sorted({str(line.get("caller_agent_id")) for line in of_admin + of_member + of_nobody}))
+    # 拦截器拒的调用到不了 COA：既没有“被 COA 拒”的行，也没有按服务身份执行的行。前两个人的行在，说明读到的是这段时间的日志
+    it.check("no_user_token.coa_has_no_line_of_a_call_that_names_nobody", bool(of_admin and of_member) and not without_a_user,
+             {"lines of this tool since the calls that show a call for nobody reached COA": _brief(without_a_user),
+              "lines of the two users (they show the log was read)": len(of_admin) + len(of_member)})
+    it.observe("the calling side's own label on the lines of these calls (verified by nothing)", sorted({str(line.get("caller_agent_id")) for line in of_admin + of_member}))
     it.highlight("not covered here", "a user whose grant is narrowed to some tables or metrics (COA's own acceptance), and an agent's turn (the full-chain item)")

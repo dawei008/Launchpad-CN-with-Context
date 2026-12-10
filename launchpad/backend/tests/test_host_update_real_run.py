@@ -1171,7 +1171,8 @@ def test_finished_jobs_and_short_cleanup_jobs_do_not_stop_an_update(host, origin
     _real_ledger(host.root / "data" / "launchpad.db", [
         ("deploy_agent", "succeeded"), ("deploy_agent", "failed"),
         ("uninstall_system_agent", "succeeded"),
-        # resumed from recorded checkpoints at the next start; not waited for
+        # resumed from recorded checkpoints at the next start; not waited for — and a
+        # type nothing resumes any more (an older ledger's knowledge-base cleanup)
         ("log_group_settle", "running"), ("kb_cleanup", "queued"),
     ])
     out = host.update("--ref", "v1.0.10")

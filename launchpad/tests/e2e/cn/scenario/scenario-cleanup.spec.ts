@@ -9,7 +9,7 @@ import { isScn, isScnEvaluator, record, runtimeIdOf, SCN_PREFIX, stateAll, state
  *   canaries (rollback if running, cleanup) → runs (stop, delete the
  *   deletable) → online configs → datasets (cloud snapshots, then local) → evaluators →
  *   agents (HR assistant → runtime twin → payroll specialist; a consumer before its A2A
- *   provider) → knowledge bases → orphan registry records → the member account.
+ *   provider) → orphan registry records → the member account.
  * Never: system presets (`eval-worker`), the platform-seeded skill
  * records (`expense-report-writer` stays APPROVED after s03 — product-intended), the
  * bootstrap gateway records. Ends with read-only AWS checks: no `e2es` runtime, role or log group.
@@ -115,20 +115,16 @@ test("scenario cleanup — every e2es- / e2es_ object removed in reverse order; 
     if (runtimeId) logGroups.push({ name: String(a.name), group: `/aws/bedrock-agentcore/runtimes/${runtimeId}-DEFAULT`, removed: body.removed ?? [] });
     for (let i = 0; i < 30 && (await listAgents(api)).some((x) => x.id === a.id); i++) await sleep(10_000);
   }
-  // 8 knowledge bases
-  for (const kb of (((await (await api.get("/api/knowledge-bases", { timeout: 60_000 })).json()) as { items: Array<{ kb_id: string; name: string }> }).items)) {
-    if (isScn(kb.name)) await del(api, "kb", `/api/knowledge-bases/${kb.kb_id}`, kb.kb_id, kb.name, done);
-  }
-  // 9 orphan registry records (A2A rows the teardown may have left) — never the seeded skills / gateway records
+  // 8 orphan registry records (A2A rows the teardown may have left) — never the seeded skills / gateway records
   for (const r of (await registryRecords(api)).filter((r) => isScn(r.name))) await del(api, "registry-record", `/api/registry/records/${r.record_id}`, r.record_id, r.name, done);
   // No state file (an interrupted run cleaned from a fresh checkout): bound the time-scoped deletion (API keys)
   // by SCENARIO_CLEANUP_SINCE or by the `-<MMDDHHmm>` stamp of the discovered e2es agents — never by epoch 0,
   // which would delete every key in the workspace.
   const runStart = state.run_start ?? process.env.SCENARIO_CLEANUP_SINCE ?? stampStart(agents.map((a) => String(a.name)));
   ledger(`cleanup time-scoped deletions since ${runStart ?? "(unknown — skipped)"}`);
-  // 10 the /v1 access credentials paired by this run are the member's: s05c / s09 revoke theirs, and deleting the
+  // 9 the /v1 access credentials paired by this run are the member's: s05c / s09 revoke theirs, and deleting the
   //    member account below ends whatever is left (a credential never outlives its account)
-  // 11 the member account
+  // 10 the member account
   // (the console account of this run's identity-provider address — the account at the provider is the operator's and stays)
   const memberEmail = (process.env.LAUNCHPAD_E2E_MEMBER_EMAIL ?? "").trim().toLowerCase();
   for (const u of (((await (await api.get("/api/users", { timeout: 60_000 })).json()) as { items: Array<{ id: string; username: string; email?: string }> }).items).filter((u) => u.username.startsWith(`${SCN_PREFIX}member-`) || (memberEmail !== "" && u.email === memberEmail))) {
@@ -139,7 +135,6 @@ test("scenario cleanup — every e2es- / e2es_ object removed in reverse order; 
   await sleep(15_000);
   const left = {
     agents: (await listAgents(api)).filter((a) => isScn(a.name)).map((a) => `${a.name}:${a.status}`),
-    kbs: (((await (await api.get("/api/knowledge-bases", { timeout: 60_000 })).json()) as { items: Array<{ name: string }> }).items).filter((k) => isScn(k.name)).map((k) => k.name),
     datasets: (((await (await api.get("/api/eval/datasets", { timeout: 60_000 })).json()) as { datasets: Array<{ name: string }> }).datasets).filter((d) => isScn(d.name)).map((d) => d.name),
     evaluators: (((await (await api.get("/api/eval/evaluators", { timeout: 60_000 })).json()) as { evaluators: Array<{ name?: string }> }).evaluators).filter((e) => isScnEvaluator(e.name)).map((e) => e.name),
     online: (((await (await api.get("/api/eval/online", { timeout: 60_000 })).json()) as { configs: Array<{ description?: string; agent_id?: string }> }).configs).filter((c) => isScn(c.description) || agentIds.has(String(c.agent_id))).map((c) => c.description),
@@ -165,7 +160,6 @@ test("scenario cleanup — every e2es- / e2es_ object removed in reverse order; 
   const refused = done.filter((d) => !isDeleted(d));
   await record(testInfo, "cleanup-summary.json", { deleted, refused, left, runtimes_left: scnRuntimes, roles_left: roles.slice(0, 300), log_groups_left: logLeft }, `deleted ${deleted.length}; refused ${refused.length}${refused.length ? ` (${refused.map((d) => `${d.kind} ${d.id} ${d.status}`).join(", ")})` : ""}; left ${JSON.stringify(left)}; runtimes=${scnRuntimes.length} logGroups=${logLeft.length}`);
   expect(left.agents, "no e2es agents left").toEqual([]);
-  expect(left.kbs, "no e2es knowledge bases left").toEqual([]);
   expect(left.datasets, "no e2es datasets left").toEqual([]);
   expect(left.evaluators, "no e2es evaluators left").toEqual([]);
   expect(left.online, "no e2es online configs left").toEqual([]);

@@ -10,7 +10,7 @@ No reindex job lifts it yet.
 
 Counting: for every workspace with the self-hosted substrate (one count per endpoint) the
 guard lists ``_cat/indices`` for `naming.index_patterns()` — this environment's
-``launchpad-<env>-memory``, ``-kb-docs`` and every ``-kb-<id>`` — and skips the jobs index
+``launchpad-<env>-memory`` — and skips the jobs index
 (no vectors). No AWS call happens in tests: the OpenSearch client is an
 injectable factory.
 """
@@ -119,7 +119,7 @@ def guard(db: Session, row: Any, *, factory: OpenSearchFactory | None = None) ->
         REINDEX_REQUIRED,
         "the embedding model cannot change while vector indices hold documents — "
         + ", ".join(f"{c['name']} ({c['docs']})" for c in non_empty)
-        + "; delete the memory records / KB documents (or run a reindex) first",
+        + "; delete the memory records (or run a reindex) first",
         {
             "indices": non_empty,
             "dimension_from": active.embedding_dimension if active else None,

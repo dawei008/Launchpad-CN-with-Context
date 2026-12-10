@@ -3,7 +3,7 @@
 The `agentcore export` CLI's codegen for a Strands runtime agent is vendored under
 `templates/harness_runtime/` (contract: docs/cn/interfaces/harness-template.md).
 `deployer/harness_local.py` renders an AgentSpec into that code with the anchored,
-idempotent grafts below — the config-bundle contract, direct KB tools, native tools
+idempotent grafts below — the config-bundle contract, native tools
 from the CLI's own template, the attachments contract, the SigV4 shared-Gateway client,
 soft-failing MCP construction, the platform actor, loop bounds and skill sources. A
 missing anchor FAILS the render (ConversionError) instead of shipping a runtime that
@@ -33,8 +33,6 @@ _TOOLS_COLLECTION_RE = re.compile(r"^tools = \[\]\s*$", re.MULTILINE)
 
 GRAFT_START = "# <launchpad-config-bundle:v2>"
 GRAFT_END = "# </launchpad-config-bundle:v2>"
-KB_GRAFT_START = "# <launchpad-direct-kb:v1>"
-KB_GRAFT_END = "# </launchpad-direct-kb:v1>"
 NATIVE_GRAFT_START = "# <launchpad-native-tools:v1>"
 NATIVE_GRAFT_END = "# </launchpad-native-tools:v1>"
 # The vendored CLI export's own codegen template: grafted native tools are the exact
@@ -245,15 +243,6 @@ def _rewrite_prompt_constant_body(main_py: str, resolved: str) -> str:
     # later re-graft finds the closing delimiter at the right place.
     escaped = resolved.replace("\\", "\\\\").replace(quote[0], "\\" + quote[0])
     return main_py[:body_start] + escaped + main_py[body_end:]
-
-
-def graft_direct_kb_tools(main_py: str) -> str:
-    """Register the materialized direct KB tools on an exported Harness."""
-    return graft_tool_module(
-        main_py, start=KB_GRAFT_START, end=KB_GRAFT_END,
-        import_line="from launchpad_kb_tools import kb_deep_search, kb_search",
-        tool_names=["kb_search", "kb_deep_search"],
-    )
 
 
 def native_tool_block(template: str, name: str) -> str:
@@ -581,7 +570,7 @@ def render_skill_sources(main_py: str, skills: list[str]) -> str:
 def graft_tool_module(
     main_py: str, *, start: str, end: str, import_line: str, tool_names: list[str]
 ) -> str:
-    """Register tools from a bundled module on the A2 collection (shape of the KB graft)."""
+    """Register tools from a bundled module on the A2 collection."""
     if start in main_py and end in main_py:
         return main_py
     match = _TOOLS_COLLECTION_RE.search(main_py)
@@ -814,7 +803,7 @@ def graft_missing_gateway_clients(
     into the env. A ``remote_mcp`` tool (no Gateway at all — e.g. the public
     `knowledge-mcp.global.api.aws`) gets a plain, unauthenticated streamable-HTTP
     client that `graft_lazy_gateway_token` wraps in the soft-failing subclass.
-    Gateways in ``skip_gateway_arns`` (the KB gateway, replaced by direct retrieval)
+    Gateways in ``skip_gateway_arns`` (the caller serves them another way)
     and aliases the allowlist does not select are left out. Idempotent; a no-op when
     the export already constructs clients.
     """

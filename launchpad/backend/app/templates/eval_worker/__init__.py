@@ -39,7 +39,12 @@ LIBRARY_PACKAGE = "launchpad_eval"
 # (`services/strands_eval/principal_tokens.py`); a worker older than 1.2.0 sends a
 # `System::"eval"` token the Gateway does not accept and nothing to COA, so it is handed no
 # replay either.
-EVAL_WORKER_VERSION = "1.2.0"
+# 1.3.0: the job's credential is ONE token. The initiator's COA token rides sealed inside
+# the principal token (for the interceptor of the tested agent's Gateway) and the worker
+# reads nothing else out of the file: a `coa` entry in it is not looked at, and a job that
+# asks for one is not sent. A 1.2.0 worker is still handed replays — this hub writes no
+# such entry and no job that asks for one.
+EVAL_WORKER_VERSION = "1.3.0"
 RELEASE_ENV = "LAUNCHPAD_EVAL_WORKER_RELEASE"
 # the worker's code-evaluator switch (main.py reads it); in the preset spec env only
 # while `Settings.eval_code_evaluators_enabled` is on (`spec_env`)

@@ -33,7 +33,7 @@ from app.schemas.agent import AgentSpec, Method
 from app.services import aws_clients, method_validation, registry_console
 from tests import test_visibility as tv
 from tests.evaluation.test_run_recommendations import _rec, _run, _stub
-from tests.test_registry_manage import FakeS3
+from tests.skill_records import SkillBucketS3
 
 app, admin, ada, bob = tv.app, tv.admin, tv.ada, tv.bob
 
@@ -54,7 +54,7 @@ REFUSED = ["DRAFT", "PENDING_APPROVAL", "REJECTED", "DEPRECATED"]
 
 @pytest.fixture
 def s3(monkeypatch):
-    fake = FakeS3()
+    fake = SkillBucketS3()
     monkeypatch.setattr(aws_clients, "client", lambda *a, **k: fake)
     # the attach list also walks the account's gateways; none here
     monkeypatch.setattr(registry_console, "_list_live_mcp_gateways", lambda workspace: [])

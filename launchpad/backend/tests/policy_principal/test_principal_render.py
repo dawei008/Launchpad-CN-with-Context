@@ -253,7 +253,7 @@ def test_the_eval_worker_release_is_unchanged_by_the_carrier_placeholders(monkey
 
     rel = eval_worker.release()
     assert rel["files"]["model_support"] == (
-        "97abad89d0d53dcbe6d7875f2419be95834415d676ca4a302e8bf11e63a6e36c")
+        "6ffdae004a002a07f38e8349b13359b7b2e404a8120a41daa28298aa684f66bc")
     raw = (eval_worker.APP_DIR / "templates" / "strands_agent" / "main.py.tmpl").read_text(
         encoding="utf-8")
     stripped = "".join(line for line in raw.splitlines(keepends=True)

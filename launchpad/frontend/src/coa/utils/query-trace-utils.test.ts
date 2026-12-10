@@ -113,7 +113,7 @@ describe("enumeration labels", () => {
     expect(QUERY_TRACE_ENTRIES.map((e) => entryLabel(e, en))).toEqual([
       "Playground",
       "MCP",
-      "MCP (service identity)",
+      "MCP (an Agent, as the asker)",
       "REST API",
     ]);
   });
@@ -153,7 +153,7 @@ describe("enumeration labels", () => {
   });
 
   it("follows the UI language", () => {
-    expect(entryLabel("mcp-service", zh)).toBe("MCP（服务身份）");
+    expect(entryLabel("mcp-service", zh)).toBe("MCP（Agent 代提问人）");
     expect(queryStatusLabel("timeout", zh)).toBe("超时");
     expect(answeredByLabel("none", zh)).toBe("无回答");
     expect(withheldLabel("steps.detail", zh)).toBe("步骤详情");

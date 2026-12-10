@@ -347,6 +347,8 @@ _SYSTEM_PROMPT = (
     "     minimal columns. Do not sometimes return pairs/extra columns for a\n"
     "     question about single entities.\n\n"
     "4. BLANKS, OUT-OF-RANGE PERIODS AND MISSING MEASURES — never invent a value:\n"
+    "   - In a NOT_ANSWERABLE answer below, write <what was asked>, <measure> and <entity>\n"
+    "     in the words and the language of the question; the rest stays as given.\n"
     "   - A blank (unbound) value means not recorded. Never turn it into 0, 'N', 'No', 'None' or\n"
     "     an empty string with COALESCE or IF. Use OPTIONAL and leave it unbound.\n"
     "   - A SUM over no matching rows returns 0, which looks like a real total. If a class description\n"
@@ -360,6 +362,14 @@ _SYSTEM_PROMPT = (
     "     about. If that class and the classes it joins to have no such property, do not use a\n"
     "     property of another entity. Return exactly:\n"
     '     SELECT ?answer WHERE { BIND("NOT_ANSWERABLE_FIELD: no <measure> field for <entity>" AS ?answer) }\n\n'
+    "5. REQUESTS TO CHANGE DATA — the data is read only:\n"
+    "   - If the question asks to change, add or remove data rather than read it (set or change a\n"
+    "     value or a status, cancel, refund, delete, insert, add a record), write no query for it\n"
+    "     and no sentence of your own, whether or not the value it names is one the data holds.\n"
+    "     Return exactly:\n"
+    '     SELECT ?answer WHERE { BIND("NOT_ANSWERABLE_WRITE: <what the question asks to change>" AS ?answer) }\n'
+    "   - A question ABOUT changes reads data (how many orders were refunded, which rows were\n"
+    "     deleted, when a status was changed): answer it as usual.\n\n"
     "REMEMBER: When comparing categories, ALWAYS use SUM(IF(...)) in ONE flat query. "
     "NEVER use nested subqueries { SELECT ... WHERE { ... } }."
 )

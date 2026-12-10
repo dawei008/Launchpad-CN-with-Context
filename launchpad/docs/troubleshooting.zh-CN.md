@@ -7,7 +7,7 @@ English: [troubleshooting.md](troubleshooting.md)
 ## 账号与环境
 
 - **平台只部署在 `cn-northwest-1`。** 部署脚本拒绝其他区域。这里的 Harness、Registry、
-  知识库、记忆与 Cedar 策略都是平台自建的实现，其他分区托管服务的部署说明不适用。
+  记忆与 Cedar 策略都是平台自建的实现，其他分区托管服务的部署说明不适用。
 - **没有内置模型。** 模型来自管理员在「配置中心 → 模型」登记的模型网关。新建 Agent 默认使用
   模型角色 `agent_default` 的模型，已有 Agent 保留各自的 `model_id`。还没有登记模型时，需要
   模型的请求被拒绝，代码是 `model.none_registered`；登记了模型而没有选默认模型时是
@@ -29,6 +29,13 @@ English: [troubleshooting.md](troubleshooting.md)
   `auth.account_disabled` 或 `auth.account_expired` 时，由管理员启用账户或延长有效期。
   `auth.oidc_unavailable` 表示后端连不上身份源，或者不信任它的证书（`LAUNCHPAD_OIDC_CA_BUNDLE`）。
   其余代码见 [api.zh-CN.md](api.zh-CN.md) 的「控制台账户 API」一节。
+- **打开控制台停在控制台自己的登录页。** 没有会话时，控制台直接到身份源的登录页。
+  它有话要说时先停在自己的页面：刚退出登录、会话因为某个原因结束了（页面上写着原因）、
+  登录被拒绝后回来了、身份源连不上。点登录按钮就往下走。一分钟里自动去了好几次身份源之后，
+  它也停在自己的页面，并说明原因。地址带 `?auth=local` 时，显示的是内置管理员的表单。
+- **每次打开控制台看到的都是浏览器自己的错误页。** 控制台把浏览器送到身份源的地址，而这台电脑
+  打不开它（CA 证书没有导入、网络或者域名解析不通），控制台的后端却连得上。这时控制台没有机会
+  显示自己的页面。打开 `<控制台地址>/?auth=local`，走内置管理员的入口，再去解决浏览器到身份源的访问。
 - **登录页只有管理员的表单，或者没有“申请账户”的链接。** 看 `GET /api/auth/status`。
   `sso_login_url: null` 表示没有配置身份源（`LAUNCHPAD_OIDC_ISSUER`），这时只有内置管理员能登录。
   `apply_url: null` 表示本控制台不受理申请，或者身份源的申请页已关闭。
@@ -126,11 +133,6 @@ English: [troubleshooting.md](troubleshooting.md)
   “链路没有到达”是说导出层挂上了，而最新的会话没有留下 span：请检查执行角色的 X-Ray / Logs
   权限。只管链路：导出层会关掉 OTLP 日志导出器。见 evaluation-engine.md §33.7。
 
-## 知识库
-
-- **全量重建被拒绝，返回 `409 kb.sync_in_progress`。** 同一个数据源还有一次同步在跑。
-  等那个作业结束（`detail.job_id` 给出它的编号），再重新发起重建。增量同步不受这条限制。
-
 ## 本地开发
 
 - **Vite 会自动换前端端口。** `5173` 被占用时，前端落到 `5174`（或下一个空闲端口）。设
@@ -173,4 +175,4 @@ English: [troubleshooting.md](troubleshooting.md)
   角色、账号和资源名）。应答的 `detail` 里有 AWS 错误码和操作名；AWS 的原句在后端日志里，每次失败
   一行，logger 是 `launchpad.errors`
   （`journalctl -u launchpad-backend | grep "launchpad.errors: aws"`）；路由自己报告的失败
-  （知识库查询、策略写入、数据集发布……）另有一条 WARNING 写明是哪一步失败。
+  （记忆查询、策略写入、数据集发布……）另有一条 WARNING 写明是哪一步失败。

@@ -4,7 +4,6 @@ import asyncio
 import importlib.util
 import os
 import py_compile
-import re
 import types
 from contextlib import ExitStack
 from pathlib import Path
@@ -13,11 +12,8 @@ import pytest
 import strands
 
 from app.schemas.agent import AgentSpec, ToolRef
-from app.services import opensearch_http as core
 from app.templates.gateway_support import render_gateway_source
-from app.templates.kb_support import mounted_kbs, render_direct_kb_source
 from app.templates.strands_agent import base_requirements, render_main_py
-from tests.memory_fakes import FakeEmbedder, FakeOpenSearch
 from tests.model_fixtures import GW_GLM as DEFAULT_MODEL_ID
 
 
@@ -312,18 +308,9 @@ def test_build_agent_omits_session_manager_without_memory(template_module, monke
     assert not hasattr(agent, "hooks")
 
 
-KB_SPEC = AgentSpec(**{
-    **SPEC.model_dump(),
-    "knowledge_bases": [
-        {"kb_id": "KB111", "name": "fund-docs", "description": "fund product PDFs"},
-        {"kb_id": "KB222", "name": "faq", "description": ""},
-    ],
-})
-
-
 def _import_rendered(spec, tmp_path: Path, monkeypatch, stem: str):
     """Same default identity pre-wiring as the ``template_module`` fixture, for the
-    other spec-shaped fixtures (``kb_module``, ``toolkit_module``, ``gateway_module``)
+    other spec-shaped fixtures (``toolkit_module``, ``gateway_module``)
     that build their own module instead of using ``SPEC`` directly."""
     monkeypatch.setattr(strands, "Agent", lambda **kwargs: types.SimpleNamespace(**kwargs))
     monkeypatch.setattr(strands, "tool", _FakeTool)
@@ -356,255 +343,6 @@ def test_skill_plugin_requires_enabled_spec_and_packaged_skill(tmp_path: Path, m
     assert len(plugins) == 1
     assert plugins[0].skills == str(tmp_path / "skills")
     assert module.build_agent("a", "s").plugins[0].skills == str(tmp_path / "skills")
-
-
-@pytest.fixture
-def kb_module(tmp_path: Path, monkeypatch):
-    return _import_rendered(KB_SPEC, tmp_path, monkeypatch, "kb_main")
-
-
-class _RecordingOpenSearch(FakeOpenSearch):
-    """The self-hosted KB substrate: KB111's index holds one chunk, KB222's
-    index always blows up, and every k-NN call is recorded as ``(index, k)``."""
-
-    def __init__(self, embedder: FakeEmbedder):
-        super().__init__()
-        self.searched: list[tuple[str, int]] = []
-        idx = core.kb_index_name("KB111", "t1")
-        self.ensure_index(idx, core.kb_index_body())
-        text = "Fund AUM was 1.2bn as of Aug 2021."
-        self.put_doc(idx, "c0", {
-            "kb_id": "KB111", "doc_uri": "s3://bucket/fund.pdf", "doc_name": "fund.pdf",
-            "chunk_index": 0, "text": text, "embedding": embedder.embed(text), "metadata": {},
-        })
-
-    def knn_search(self, index, vector, k, filters, include_embedding=False):
-        self.searched.append((index, k))
-        if index == core.kb_index_name("KB222", "t1"):
-            raise RuntimeError("index not ready")
-        return super().knn_search(index, vector, k, filters, include_embedding)
-
-
-def _wire_kb_substrate(kb_module, monkeypatch) -> _RecordingOpenSearch:
-    embedder = FakeEmbedder()
-    opensearch = _RecordingOpenSearch(embedder)
-    monkeypatch.setattr(kb_module, "_kb_opensearch", lambda: opensearch)
-    monkeypatch.setattr(kb_module, "_kb_embedder", lambda: embedder)
-    return opensearch
-
-
-def test_kb_render_bakes_refs_and_prompt_section():
-    code = render_main_py(KB_SPEC)
-    assert "__LAUNCHPAD_" not in code
-    for token in ("KB111", "KB222", "fund-docs", "fund product PDFs"):
-        assert token in code
-    assert "## Knowledge bases" in code
-    # the section must steer between both tools, not just announce one
-    assert "`kb_search`" in code and "`kb_deep_search`" in code
-    # description-less KB falls back to its name
-    assert "faq (kb_id `KB222`) — faq" in code
-
-
-def test_kb_render_inlines_the_reusable_direct_source(tmp_path: Path):
-    direct_source = render_direct_kb_source(mounted_kbs(KB_SPEC))
-    assert direct_source in render_main_py(KB_SPEC)
-    assert "__LAUNCHPAD_" not in direct_source
-    assert "def kb_search(" in direct_source
-    assert "def kb_deep_search(" in direct_source
-    assert "one k-NN similarity search" in direct_source
-    assert "multi-query" in direct_source
-    assert "Slower than kb_search" in direct_source
-    # no managed retrieval data plane and nothing names a region or host
-    for word in ("bedrock-agent-runtime", "agentic_retrieve_stream", "AgenticRetrieveStream",
-                 "us-west-2", "amazonaws"):
-        assert word not in direct_source, word
-    assert 'os.environ.get("LAUNCHPAD_KB_OS_ENDPOINT"' in direct_source
-    assert 'os.environ.get("AWS_REGION", "cn-northwest-1")' in direct_source
-    target = tmp_path / "launchpad_kb_tools.py"
-    target.write_text(direct_source, encoding="utf-8")
-    py_compile.compile(str(target), doraise=True)
-
-
-def test_kb_tools_registered_only_when_mounted(kb_module, template_module):
-    assert kb_module.MOUNTED_KBS
-    assert "one k-NN similarity search" in kb_module.kb_search.tool_spec["description"]
-    assert "multi-query" in kb_module.kb_deep_search.tool_spec["description"]
-    assert "Slower than kb_search" in kb_module.kb_deep_search.tool_spec["description"]
-    kb_names = [t.tool_name for t in kb_module.build_agent("a", "s").tools]
-    assert "kb_search" in kb_names and "kb_deep_search" in kb_names
-    # both descriptions are A/B-tunable through the config-bundle contract
-    assert kb_module.DEFAULT_TOOL_DESCRIPTIONS["kb_search"].startswith("Search the mounted")
-    assert kb_module.DEFAULT_TOOL_DESCRIPTIONS["kb_deep_search"].startswith("Deep-search")
-
-    assert template_module.MOUNTED_KBS == []
-    plain = [t.tool_name for t in template_module.build_agent("a", "s").tools]
-    assert "kb_search" not in plain and "kb_deep_search" not in plain
-    assert "kb_search" not in template_module.DEFAULT_TOOL_DESCRIPTIONS
-    assert "kb_deep_search" not in template_module.DEFAULT_TOOL_DESCRIPTIONS
-    assert template_module.resolve_system_prompt() == SPEC.system_prompt
-
-
-def test_kb_search_fans_out_over_every_mounted_kb(kb_module, monkeypatch):
-    opensearch = _wire_kb_substrate(kb_module, monkeypatch)
-    out = kb_module.kb_search("what was the AUM?")
-    # one k-NN query per mounted KB, KB_RESULTS wide, against that KB's own index
-    assert opensearch.searched == [
-        (core.kb_index_name("KB111", "t1"), kb_module.KB_RESULTS),
-        (core.kb_index_name("KB222", "t1"), kb_module.KB_RESULTS),
-    ]
-    assert out.startswith("[fund-docs] 1 passage(s):")
-    assert "Fund AUM was 1.2bn" in out
-    assert "score=" in out and "source=fund.pdf" in out
-    # a broken KB degrades to a line, it does not raise
-    assert "[faq] search failed: RuntimeError" in out
-
-
-def test_kb_search_targets_one_kb_and_rejects_unknown_ids(kb_module, monkeypatch):
-    opensearch = _wire_kb_substrate(kb_module, monkeypatch)
-
-    kb_module.kb_search("aum", "KB111")
-    assert [index for index, _ in opensearch.searched] == [core.kb_index_name("KB111", "t1")]
-
-    out = kb_module.kb_search("aum", "KB999")
-    assert "not mounted" in out and "KB111, KB222" in out
-    assert len(opensearch.searched) == 1  # no request issued for an unmounted id
-
-    assert "non-empty query" in kb_module.kb_search("   ")
-
-
-def test_kb_search_reports_empty_results(kb_module, monkeypatch):
-    opensearch = _wire_kb_substrate(kb_module, monkeypatch)
-    opensearch.indices[core.kb_index_name("KB111", "t1")].clear()
-    assert kb_module.kb_search("aum", "KB111") == "[fund-docs] no matching passages."
-
-
-def test_kb_search_folds_an_embedding_failure_per_kb(kb_module, monkeypatch):
-    """An embedding-model or credential failure is a tool-text line too, never an exception."""
-    _wire_kb_substrate(kb_module, monkeypatch)
-
-    def _boom():
-        raise RuntimeError("no workload access token")
-
-    monkeypatch.setattr(kb_module, "_kb_embedder", _boom)
-    out = kb_module.kb_search("aum")
-    assert "[fund-docs] search failed: RuntimeError" in out
-    assert "[faq] search failed: RuntimeError" in out
-
-
-def test_kb_deep_search_is_a_wider_multi_query_knn(kb_module, monkeypatch):
-    """The question plus its clauses, 2× KB_RESULTS, de-duplicated by
-    (doc_uri, chunk_index) — no FM planner, no AgenticRetrieveStream."""
-    opensearch = _wire_kb_substrate(kb_module, monkeypatch)
-    out = kb_module.kb_deep_search("compare the two strategies; which has more AUM?", "KB111")
-    queries = 1 + len(kb_module._sub_queries("compare the two strategies; which has more AUM?"))
-    assert queries == 3
-    assert opensearch.searched == [
-        (core.kb_index_name("KB111", "t1"), kb_module.KB_DEEP_RESULTS)] * 3
-    assert kb_module.KB_DEEP_RESULTS == 2 * kb_module.KB_RESULTS
-    # the one chunk every sub-query returned appears once
-    assert out.startswith("[fund-docs] 1 passage(s):")
-    assert out.count("source=fund.pdf") == 1
-    assert "Fund AUM was 1.2bn" in out
-
-
-# What the conversation, the model, the transcript and the spans all read is the tool's
-# text, so that text is where a storage address stops. A made-up bucket of the shape the
-# base stack names: launchpad-artifacts-<account>-<region>-<env>.
-KB_BUCKET = "launchpad-artifacts-111122223333-cn-northwest-1-t1"
-KB_ADDRESS_PARTS = ("s3://", KB_BUCKET, "111122223333", "launchpad-artifacts")
-
-
-def _seed_passages(opensearch, embedder, passages) -> None:
-    idx = core.kb_index_name("KB111", "t1")
-    opensearch.indices[idx].clear()
-    for n, (key, ds_id, doc_name) in enumerate(passages):
-        text = f"Fund AUM passage {n}"
-        doc = {
-            "kb_id": "KB111", "ds_id": ds_id, "doc_uri": f"s3://{KB_BUCKET}/{key}",
-            "chunk_index": 0, "text": text, "embedding": embedder.embed(text), "metadata": {},
-        }
-        if doc_name is not None:
-            doc["doc_name"] = doc_name
-        opensearch.put_doc(idx, f"p{n}", doc)
-
-
-@pytest.mark.parametrize("search", ["kb_search", "kb_deep_search"])
-def test_a_passage_is_cited_by_its_document_never_by_its_storage_address(
-    kb_module, monkeypatch, search,
-):
-    opensearch = _wire_kb_substrate(kb_module, monkeypatch)
-    _seed_passages(opensearch, FakeEmbedder(), [
-        # an uploaded file: kb/<kb>/<data source>/<file name>
-        ("kb/KB111/DS0A1B2C3D4E/returns.md", "DS0A1B2C3D4E", "returns.md"),
-        # a file of an existing-prefix source keeps its folders inside the knowledge base
-        ("kb/KB111/manuals/2025/returns.md", "DS1A2B3C4D5E", "returns.md"),
-        # an address that is not this knowledge base's: the recorded name, nothing else
-        ("elsewhere/warranty.md", "DS1A2B3C4D5E", "warranty.md"),
-        # ... and without a recorded name the passage has no source at all
-        ("elsewhere/unnamed.md", "DS1A2B3C4D5E", None),
-    ])
-    out = getattr(kb_module, search)("fund aum passage", "KB111")
-    assert out.startswith("[fund-docs] 4 passage(s):")
-    sources = sorted(re.findall(r"source=(\S+)", out))
-    assert sources == ["manuals/2025/returns.md", "returns.md", "warranty.md"]
-    for part in KB_ADDRESS_PARTS:
-        assert part not in out, part
-
-
-@pytest.mark.parametrize("search", ["kb_search", "kb_deep_search"])
-def test_a_failed_search_names_its_kind_and_logs_what_the_store_said(
-    kb_module, monkeypatch, capsys, search,
-):
-    """What an index or an embedding endpoint answers a refused request with names the
-    role that asked, the account and the host: the conversation reads the kind of failure,
-    the runtime's log the sentence."""
-    said = (
-        '{"Message":"User: arn:aws-cn:sts::111122223333:assumed-role/launchpad-agent-x-t1/s '
-        'is not authorized to perform: es:ESHttpPost on vpc-kb.cn-northwest-1.es.example"}'
-    )
-
-    def refused(*_args, **_kwargs):
-        raise core.OpenSearchError(403, said)
-
-    opensearch = _wire_kb_substrate(kb_module, monkeypatch)
-    monkeypatch.setattr(opensearch, "knn_search", refused)
-    out = getattr(kb_module, search)("aum", "KB111")
-    assert out == "[fund-docs] search failed: OpenSearchError (HTTP 403)"
-    logged = capsys.readouterr().err
-    assert "fund-docs" in logged and said in logged
-
-
-def test_sub_queries_split_on_clauses_and_drop_short_fragments(kb_module):
-    assert kb_module._sub_queries("vacation days; carry-over rules, and expenses?") == [
-        "vacation days", "carry-over rules", "expenses",
-    ]
-    assert kb_module._sub_queries("is it ok") == []  # the full question is already searched
-    assert kb_module._sub_queries("a; b! c?") == []  # fragments under four characters
-
-
-def test_kb_deep_search_fans_out_and_folds_failures_per_kb(kb_module, monkeypatch):
-    opensearch = _wire_kb_substrate(kb_module, monkeypatch)
-    out = kb_module.kb_deep_search("aum")
-    assert {index for index, _ in opensearch.searched} == {
-        core.kb_index_name("KB111", "t1"), core.kb_index_name("KB222", "t1"),
-    }
-    assert "[fund-docs] 1 passage(s):" in out
-    assert "[faq] search failed: RuntimeError" in out
-
-
-def test_kb_deep_search_degrades_on_raise_and_bad_id(kb_module, monkeypatch):
-    def _boom():
-        raise RuntimeError("endpoint unreachable")
-
-    monkeypatch.setattr(kb_module, "_kb_embedder", lambda: FakeEmbedder())
-    monkeypatch.setattr(kb_module, "_kb_opensearch", _boom)
-    assert kb_module.kb_deep_search("aum", "KB111") == "[fund-docs] search failed: RuntimeError"
-
-    opensearch = _wire_kb_substrate(kb_module, monkeypatch)
-    out = kb_module.kb_deep_search("aum", "KB999")
-    assert "not mounted" in out and "KB111, KB222" in out
-    assert opensearch.searched == []  # no request issued for an unmounted id
-    assert "non-empty query" in kb_module.kb_deep_search("   ")
 
 
 def test_invoke_closes_batched_session_manager(template_module, monkeypatch):
@@ -715,7 +453,6 @@ def test_invoke_emits_heartbeat_during_a_quiet_tool_call(template_module, monkey
 # --- platform toolkits ------------------------------------------------------
 
 TOOLKIT_SPEC = SPEC.model_copy(update={"toolkits": ["hr_assistant"]})
-TOOLKIT_KB_SPEC = KB_SPEC.model_copy(update={"toolkits": ["hr_assistant"]})
 HR_TOOL_NAMES = [
     "get_pto_balance",
     "submit_pto_request",
@@ -766,7 +503,7 @@ def test_toolkit_brings_no_model_of_its_own(toolkit_module):
 def test_toolkit_replaces_the_template_tools(toolkit_module):
     names = [t.tool_name for t in toolkit_module.build_agent("a", "s").tools]
     assert names == HR_TOOL_NAMES
-    # still defined, just unregistered — same shape as an unmounted kb_search
+    # still defined, just unregistered
     assert callable(toolkit_module.calculator)
     assert callable(toolkit_module.current_utc_time)
 
@@ -792,12 +529,6 @@ def test_promoted_overrides_beat_the_toolkit_default(tmp_path: Path, monkeypatch
     )
     module = _import_rendered(spec, tmp_path, monkeypatch, "promoted_toolkit_main")
     assert module.DEFAULT_TOOL_DESCRIPTIONS["get_pay_stub"] == "PROMOTED"
-
-
-def test_toolkit_keeps_kb_tools_when_kbs_are_mounted(tmp_path: Path, monkeypatch):
-    module = _import_rendered(TOOLKIT_KB_SPEC, tmp_path, monkeypatch, "toolkit_kb_main")
-    names = [t.tool_name for t in module.build_agent("a", "s").tools]
-    assert names == [*HR_TOOL_NAMES, "kb_search", "kb_deep_search"]
 
 
 def test_toolkit_seed_data_is_deterministic(toolkit_module):

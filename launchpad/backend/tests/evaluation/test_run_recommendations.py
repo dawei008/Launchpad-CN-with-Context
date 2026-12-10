@@ -547,31 +547,41 @@ def test_accept_republishes_the_harness_with_the_recommended_prompt(client, monk
     assert len(started) == 1
 
 
-def test_accept_drops_the_kb_section_the_deployer_appends(client, monkeypatch):
-    """The recommendation revises the LIVE prompt (spec prompt + the platform's KB
-    section); storing that verbatim would make the next deploy append the section twice."""
+# The section a 1.0.9 deployer appended to the prompt of an agent that mounted a knowledge
+# base, as it rendered it: such an agent's LIVE prompt still carries it until it is re-published.
+KB_SECTION_1_0_9 = "\n".join([
+    "",
+    "## Knowledge bases",
+    "Two retrieval tools are mounted for you. Never answer from memory when a "
+    "question touches the content below.",
+    "- `kb_deep_search` — runs several similarity searches (the question "
+    "plus its clauses) across every mounted knowledge base and returns the "
+    "best-scoring passages with their sources, de-duplicated. Prefer it for "
+    "comparisons, exhaustive lists, and anything whose evidence is spread "
+    "across documents. Slower.",
+    "- `kb_search` — one similarity search. Prefer it for a single fact "
+    "you can name.",
+    "Mounted knowledge bases:",
+    "- earnings (kb_id `KB12345678`) — ",
+    "Ground answers on the retrieved passages and cite their sources; say so "
+    "explicitly when retrieval returns nothing relevant.",
+])
+
+
+def test_accept_drops_the_kb_section_a_1_0_9_deployer_appended(client, monkeypatch):
+    """The recommendation revises the LIVE prompt; for an agent published by 1.0.9 with a
+    knowledge base that prompt ends in the section its deployer appended. Stored verbatim it
+    would publish a section about tools the agent no longer has."""
     from app.schemas.agent import AgentSpec
-    from app.templates.kb_support import kb_prompt_section, mounted_kbs
 
     _stub(monkeypatch)
     _no_deploy(monkeypatch)
-    from app.models.ledger import KnowledgeBase
-
-    spec = AgentSpec(name="rec-agent", method="harness", system_prompt="old prompt",
-                     knowledge_bases=[{"kb_id": "KB12345678", "name": "earnings"}])
-    db = SessionLocal()  # a re-publish refuses a KB this workspace has no row for
-    try:
-        db.add(KnowledgeBase(kb_id="KB12345678", workspace_id=DEFAULT_WORKSPACE_ID,
-                             name="earnings", status="ACTIVE"))
-        db.commit()
-    finally:
-        db.close()
+    spec = AgentSpec(name="rec-agent", method="harness", system_prompt="old prompt")
     agent_id = _agent(method="harness", spec=spec.model_dump(), version="1",
                       arn="arn:aws-cn:bedrock-agentcore:cn-northwest-1:1:runtime/rec_agent-abc",
                       resource_id="rec_agent-abcdefghij")
     run_id = _run(agent_id)
-    live = "revised prompt" + kb_prompt_section(mounted_kbs(spec))
-    rec_id = _rec(run_id, result={"recommended_prompt": live})
+    rec_id = _rec(run_id, result={"recommended_prompt": "revised prompt" + KB_SECTION_1_0_9})
 
     res = client.post(f"/api/eval/runs/{run_id}/recommendations/{rec_id}/accept")
 
@@ -585,16 +595,14 @@ def test_accept_drops_the_kb_section_the_deployer_appends(client, monkeypatch):
 
 def test_strip_generated_prompt_tolerates_a_reflowed_kb_section():
     from app.evaluation.generated_prompt import strip_generated_prompt
-    from app.schemas.agent import AgentSpec
 
-    spec = AgentSpec(name="rec-agent", method="harness", system_prompt="p",
-                     knowledge_bases=[{"kb_id": "KB12345678", "name": "earnings"}])
     reflowed = ("keep me\n## Knowledge bases\nTwo retrieval tools are mounted for you. "
                 "(edited)\n- earnings …\nGround answers on the retrieved passages and cite "
                 "their sources; say so explicitly when retrieval returns nothing relevant."
                 "\nand this tail")
-    assert strip_generated_prompt(spec, reflowed) == "keep me\nand this tail"
-    assert strip_generated_prompt(spec, "no section") == "no section"
+    assert strip_generated_prompt(reflowed) == "keep me\nand this tail"
+    assert strip_generated_prompt("no section") == "no section"
+    assert strip_generated_prompt("p" + KB_SECTION_1_0_9) == "p"
 
 
 @pytest.mark.parametrize(("rec_fields", "code", "status"), [

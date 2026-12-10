@@ -62,7 +62,7 @@ def uses_gateway(spec: AgentSpec) -> bool:
 
     Deliberately narrower than ``agent_iam._uses_gateway()``: that one also fires
     for ``type="mcp"`` (remote MCP servers, whose auth story is unresolved on the
-    harness path too) and for harness knowledge bases (which ride the KB gateway).
+    harness path too).
     This is only the shared-Gateway client.
     """
     return any(tool.type == "gateway" for tool in spec.tools)

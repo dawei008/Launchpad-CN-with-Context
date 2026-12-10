@@ -16,8 +16,12 @@ import en from "../locales/en/common.json";
 import zh from "../locales/zh-CN/common.json";
 import { useAccessWatch, useAuth } from "./auth-context";
 import {
+  AUTO_STARTS_MOST,
+  AUTO_STARTS_WINDOW_MS,
   AuthGate,
+  autoStartAllowed,
   browserNavigation,
+  goesStraightToProvider,
   LOCAL_SIGN_IN_URL,
   loginErrorKey,
   ssoErrorKey,
@@ -25,11 +29,14 @@ import {
 } from "./AuthGate";
 
 /**
- * The sign-in page under unified sign-in: everyone signs in at the identity provider
- * (one button, a plain navigation to `sso_login_url`), the built-in administrator's local
- * password form is not offered on the page and opens by its own address (`/?auth=local`), a refused provider sign-in comes back as
- * `/?auth_error=<code>`, and sign-out follows the provider's `logout_url`. There is no
- * self-registration.
+ * The sign-in page under unified sign-in: everyone signs in at the identity provider. A
+ * console opened without a session goes straight on to the provider's sign-in (a
+ * `location.replace` to `sso_login_url`) unless it has something to say first: then it shows
+ * its own page with one button, a plain navigation to the same place. The built-in
+ * administrator's local password form opens by its own address (`/?auth=local`) and is linked
+ * only when a sign-in found the provider unusable; a refused provider sign-in comes back as
+ * `/?auth_error=<code>`, and sign-out follows the provider's `logout_url`. The console has no
+ * registration of its own.
  */
 
 const SSO_LOGIN_URL = "/api/auth/oidc/login";
@@ -47,6 +54,8 @@ beforeAll(async () => {
 afterEach(async () => {
   cleanup();
   vi.restoreAllMocks();
+  window.sessionStorage.clear();
+  window.localStorage.removeItem(AUTO_STARTS_KEY);
   window.history.replaceState(null, "", "/");
   await i18next.changeLanguage("en");
 });
@@ -124,9 +133,167 @@ function renderGate(status: AuthStatus, url = "/") {
   );
 }
 
+/** Where the console counts its automatic starts of a sign-in, for all tabs of the browser. */
+const AUTO_STARTS_KEY = "console.autoSignIns";
+
+/** The mark the console leaves in the tab before it goes to the provider's end-session page. */
+const SIGNED_OUT_MARK = "console.signedOut";
+
+/**
+ * The console's own sign-in page for somebody without a session and with nothing else to be
+ * told: what the console shows when it comes back from the provider's end-session page (the
+ * one case in which such a person is not sent straight on to the provider).
+ */
+function renderSignInPage(status: AuthStatus, url = "/") {
+  window.sessionStorage.setItem(SIGNED_OUT_MARK, "1");
+  vi.spyOn(browserNavigation, "replace").mockImplementation(() => undefined);
+  renderGate(status, url);
+}
+
+/** Render the gate and wait for its first read of the session to have been answered. */
+async function renderGateRead(status: AuthStatus, url = "/") {
+  renderGate(status, url);
+  await waitFor(() => expect(api.authStatus).toHaveBeenCalled());
+}
+
+describe("opening the console without a session goes straight to the provider's sign-in", () => {
+  it("replaces the console's address by the provider sign-in, with the current page as next", async () => {
+    const replace = vi.spyOn(browserNavigation, "replace").mockImplementation(() => undefined);
+    const assign = vi.spyOn(browserNavigation, "assign").mockImplementation(() => undefined);
+    renderGate({ ...loggedOut(), apply_url: "/api/auth/oidc/apply" }, "/v2/agents?view=detail&id=a1");
+    await waitFor(() =>
+      expect(replace).toHaveBeenCalledWith(
+        `${SSO_LOGIN_URL}?next=${encodeURIComponent("/v2/agents?view=detail&id=a1")}`,
+      ),
+    );
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(assign).not.toHaveBeenCalled();
+    // nothing of the console's sign-in page in between: the spinner stays until the page goes
+    expect(screen.queryByTestId("auth-page")).toBeNull();
+    expect(screen.getByTestId("v2-auth-loading").textContent).toBe(en.auth.leavingForSso);
+  });
+
+  it("does the same for another provider (the generic adapter: no applying through the console)", async () => {
+    const replace = vi.spyOn(browserNavigation, "replace").mockImplementation(() => undefined);
+    renderGate({ ...loggedOut(), apply_url: null });
+    await waitFor(() =>
+      expect(replace).toHaveBeenCalledWith(`${SSO_LOGIN_URL}?next=${encodeURIComponent("/")}`),
+    );
+  });
+
+  it.each([
+    ["a refused sign-in came back", loggedOut(), "/?auth_error=auth.oidc_denied", "auth-sso-error"],
+    ["the provider could not be reached", loggedOut(), "/?auth_error=auth.oidc_unavailable", "auth-sso-error"],
+    ["the account waits for approval", loggedOut(), "/?auth_error=auth.account_pending", "auth-sso-pending"],
+    ["the session was ended", { ...loggedOut(), session_ended: "auth.account_disabled" }, "/", "auth-ended"],
+    ["the built-in administrator's form was asked for", loggedOut(), LOCAL_SIGN_IN_URL, "auth-local-form"],
+    ["no provider is configured", loggedOut(null), "/", "auth-local-form"],
+  ])("stays on the console's page when %s", async (_why, status, url, shown) => {
+    const replace = vi.spyOn(browserNavigation, "replace").mockImplementation(() => undefined);
+    renderGate(status, url);
+    expect(await screen.findByTestId(shown)).toBeTruthy();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("stays on the console's page once after a sign-out at the provider, and says so", async () => {
+    const replace = vi.spyOn(browserNavigation, "replace").mockImplementation(() => undefined);
+    window.sessionStorage.setItem(SIGNED_OUT_MARK, "1");
+    renderGate(loggedOut());
+    expect((await screen.findByTestId("auth-ended")).textContent).toBe(en.auth.ended.self);
+    expect(screen.getByTestId("auth-sso-button")).toBeTruthy();
+    expect(replace).not.toHaveBeenCalled();
+    // the mark is read once: the next time the console is opened it goes straight on again
+    expect(window.sessionStorage.getItem(SIGNED_OUT_MARK)).toBeNull();
+    cleanup();
+    renderGate(loggedOut());
+    await waitFor(() => expect(replace).toHaveBeenCalledTimes(1));
+  });
+
+  it("a signed-in console is not sent anywhere, and the mark of an earlier sign-out is spent", async () => {
+    const replace = vi.spyOn(browserNavigation, "replace").mockImplementation(() => undefined);
+    window.sessionStorage.setItem(SIGNED_OUT_MARK, "1");
+    renderGate(signedIn());
+    await screen.findByTestId("console");
+    expect(replace).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem(SIGNED_OUT_MARK)).toBeNull();
+  });
+
+  it("an open console whose session ends shows the page instead of leaving by itself", async () => {
+    const replace = vi.spyOn(browserNavigation, "replace").mockImplementation(() => undefined);
+    const status = vi.spyOn(api, "authStatus").mockResolvedValue(signedIn());
+    render(<AuthGate><Console /></AuthGate>);
+    await screen.findByTestId("console");
+    status.mockResolvedValue(loggedOut()); // the cookie ran out: no reason is named
+    window.dispatchEvent(new Event(AUTH_UNAUTHORIZED_EVENT));
+    expect(await screen.findByTestId("auth-sso-button")).toBeTruthy();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("stops on the console's own page once it went to the provider by itself too often", async () => {
+    const replace = vi.spyOn(browserNavigation, "replace").mockImplementation(() => undefined);
+    const now = Date.now();
+    window.localStorage.setItem(
+      AUTO_STARTS_KEY,
+      JSON.stringify(Array.from({ length: AUTO_STARTS_MOST }, (_, n) => now - 1_000 * n)),
+    );
+    renderGate(loggedOut(), "/v2/agents");
+    expect((await screen.findByTestId("auth-ended")).textContent).toBe(en.auth.ended.autoStopped);
+    // the way on is the same button, by hand
+    expect(screen.getByTestId("auth-sso-button").getAttribute("href")).toBe(
+      `${SSO_LOGIN_URL}?next=${encodeURIComponent("/v2/agents")}`,
+    );
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("says in zh-CN why it stopped", async () => {
+    await i18next.changeLanguage("zh-CN");
+    vi.spyOn(browserNavigation, "replace").mockImplementation(() => undefined);
+    window.localStorage.setItem(AUTO_STARTS_KEY, JSON.stringify(Array(AUTO_STARTS_MOST).fill(Date.now())));
+    renderGate(loggedOut());
+    expect((await screen.findByTestId("auth-ended")).textContent).toBe(
+      "控制台一分钟里已经自动去了好几次统一登录，这次先停在这里。点下面的按钮再试；还是这样的话，请联系管理员。",
+    );
+  });
+
+  it("counts every automatic start of the browser, and forgets them after the window", () => {
+    const start = 1_900_000_000_000;
+    for (let n = 0; n < AUTO_STARTS_MOST; n += 1) expect(autoStartAllowed(start + n)).toBe(true);
+    expect(autoStartAllowed(start + AUTO_STARTS_MOST)).toBe(false);
+    expect(autoStartAllowed(start + AUTO_STARTS_WINDOW_MS - 1)).toBe(false);
+    // once the first ones are older than the window there is room again
+    expect(autoStartAllowed(start + AUTO_STARTS_WINDOW_MS + 1)).toBe(true);
+    // a stored value it does not understand is no count
+    window.localStorage.setItem(AUTO_STARTS_KEY, "{not json");
+    expect(autoStartAllowed(start)).toBe(true);
+  });
+
+  it("restoring a few tabs at once stays under the brake", async () => {
+    const replace = vi.spyOn(browserNavigation, "replace").mockImplementation(() => undefined);
+    for (const page of ["/v2/agents", "/v2/chat", "/v2/eval", "/v2/settings/users"]) {
+      renderGate(loggedOut(), page);
+      await waitFor(() => expect(replace).toHaveBeenCalledWith(`${SSO_LOGIN_URL}?next=${encodeURIComponent(page)}`));
+      cleanup();
+    }
+    expect(replace).toHaveBeenCalledTimes(4);
+  });
+
+  it("is asked of what the first read says and of the address", () => {
+    const page = { search: "" };
+    expect(goesStraightToProvider(loggedOut(), page, false)).toBe(true);
+    expect(goesStraightToProvider(loggedOut(), { search: "?auth=sso&x=1" }, false)).toBe(true);
+    expect(goesStraightToProvider(loggedOut(), page, true)).toBe(false);
+    expect(goesStraightToProvider(loggedOut(null), page, false)).toBe(false);
+    expect(goesStraightToProvider(signedIn(), page, false)).toBe(false);
+    expect(goesStraightToProvider({ ...loggedOut(), auth_required: false }, page, false)).toBe(false);
+    expect(goesStraightToProvider({ ...loggedOut(), session_ended: "auth.session_ended" }, page, false)).toBe(false);
+    expect(goesStraightToProvider(loggedOut(), { search: "?auth_error=" }, false)).toBe(false);
+    expect(goesStraightToProvider(loggedOut(), { search: "?v=1&auth=local" }, false)).toBe(false);
+  });
+});
+
 describe("single sign-on is the way in", () => {
   it("offers one button that navigates to the provider sign-in with the current page as next", async () => {
-    renderGate(loggedOut(), "/v2/agents?view=detail&id=a1");
+    renderSignInPage(loggedOut(), "/v2/agents?view=detail&id=a1");
     const button = await screen.findByTestId("auth-sso-button");
     expect(button.tagName).toBe("A"); // a navigation, never a fetch
     expect(button.textContent).toBe(en.auth.sso.signIn);
@@ -159,7 +326,7 @@ describe("single sign-on is the way in", () => {
 
   it("says in zh-CN what the button does, with full-width punctuation in the subtitle", async () => {
     await i18next.changeLanguage("zh-CN");
-    renderGate(loggedOut());
+    renderSignInPage(loggedOut());
     expect((await screen.findByTestId("auth-sso-button")).textContent).toBe("通过统一登录进入");
     // an ordinary person reads nothing about the built-in administrator
     expect(screen.queryByTestId("auth-local-toggle")).toBeNull();
@@ -204,13 +371,37 @@ describe("a refused provider sign-in comes back as ?auth_error=<code>", () => {
     await addressIs("/", "");
   });
 
-  it("an identity-provider outage points the administrator at the local form (zh-CN)", async () => {
+  it("an identity-provider outage points the operator at the built-in administrator's form (zh-CN)", async () => {
     await i18next.changeLanguage("zh-CN");
     renderGate(loggedOut(), "/?auth_error=auth.oidc_unavailable");
     expect((await screen.findByTestId("auth-sso-error")).textContent).toBe(
-      "暂时无法连接统一登录服务，请稍后重试。管理员仍可使用本地密码登录。",
+      "暂时无法连接统一登录服务，请稍后重试。",
     );
+    expect(screen.getByTestId("auth-local-way").textContent).toBe("仅供运维： 内置管理员应急登录");
+    // the way to try again is still the first thing on the page
+    expect(screen.getByTestId("auth-sso-button").textContent).toBe("通过统一登录进入");
   });
+
+  it.each(["auth.oidc_unavailable", "auth.oidc_misconfigured"])(
+    "%s links to the built-in administrator's form by its own address",
+    async (code) => {
+      renderGate(loggedOut(), `/?auth_error=${code}`);
+      const link = await screen.findByTestId("auth-local-link");
+      expect(link.tagName).toBe("A");
+      expect(link.getAttribute("href")).toBe(LOCAL_SIGN_IN_URL);
+      expect(link.textContent).toBe(en.auth.local.title);
+    },
+  );
+
+  it.each(["auth.account_disabled", "auth.account_pending", "auth.oidc_denied", "auth.oidc_state_mismatch"])(
+    "%s says nothing about the built-in administrator",
+    async (code) => {
+      renderGate(loggedOut(), `/?auth_error=${code}`);
+      await screen.findByTestId("auth-sso-button");
+      expect(screen.queryByTestId("auth-local-link")).toBeNull();
+      expect(screen.getByTestId("auth-page").textContent).not.toMatch(/break-glass|built-in administrator/i);
+    },
+  );
 
   it("the generic line is the one the product asked for (zh-CN)", async () => {
     await i18next.changeLanguage("zh-CN");
@@ -229,7 +420,7 @@ describe("a refused provider sign-in comes back as ?auth_error=<code>", () => {
 
 describe("the built-in administrator's local form", () => {
   it("is not offered on the sign-in page: single sign-on and applying are all there is", async () => {
-    renderGate({ ...loggedOut(), apply_url: "/api/auth/oidc/apply" });
+    renderSignInPage({ ...loggedOut(), apply_url: "/api/auth/oidc/apply" });
     const page = await screen.findByTestId("auth-page");
     await screen.findByTestId("auth-sso-button");
     expect(screen.queryByTestId("auth-local-toggle")).toBeNull();
@@ -281,9 +472,10 @@ describe("the built-in administrator's local form", () => {
     expect(window.location.search).toBe("?view=list");
   });
 
-  it("any other value of the parameter is the ordinary page", async () => {
-    renderGate(loggedOut(), "/?auth=sso");
-    await screen.findByTestId("auth-sso-button");
+  it("any other value of the parameter is the ordinary way in", async () => {
+    const replace = vi.spyOn(browserNavigation, "replace").mockImplementation(() => undefined);
+    await renderGateRead(loggedOut(), "/?auth=sso");
+    await waitFor(() => expect(replace).toHaveBeenCalledTimes(1));
     expect(screen.queryByTestId("auth-local-form")).toBeNull();
   });
 
@@ -361,11 +553,14 @@ describe("sign-out", () => {
     vi.spyOn(api, "logout").mockResolvedValue({ ok: true, logout_url: providerLogout });
     const assign = vi.spyOn(browserNavigation, "assign").mockImplementation(() => undefined);
     renderGate(signedIn());
+    expect(window.sessionStorage.getItem(SIGNED_OUT_MARK)).toBeNull();
     fireEvent.click(await screen.findByTestId("console-logout"));
     await waitFor(() => expect(assign).toHaveBeenCalledWith(providerLogout));
     expect(assign).toHaveBeenCalledTimes(1);
     // the page is about to unload: no sign-in page flashes in between
     expect(screen.queryByTestId("auth-page")).toBeNull();
+    // and the console the provider sends the browser back to waits instead of going on
+    expect(window.sessionStorage.getItem(SIGNED_OUT_MARK)).toBe("1");
   });
 
   it("stays on the console's own sign-in page when there is no provider session to end", async () => {
@@ -406,7 +601,7 @@ describe("applying for an account", () => {
   const APPLY_URL = "/api/auth/oidc/apply";
 
   it("is a navigation to the provider's own page, offered under the sign-in button", async () => {
-    renderGate({ ...loggedOut(), apply_url: APPLY_URL });
+    renderSignInPage({ ...loggedOut(), apply_url: APPLY_URL });
     const link = await screen.findByTestId("auth-apply-button");
     expect(link.tagName).toBe("A"); // a navigation: nothing is typed or posted here
     expect(link.getAttribute("href")).toBe(APPLY_URL);
@@ -420,7 +615,7 @@ describe("applying for an account", () => {
   });
 
   it.each([[null], [undefined]])("is absent when the backend does not offer it (%s)", async (apply_url) => {
-    renderGate({ ...loggedOut(), apply_url });
+    renderSignInPage({ ...loggedOut(), apply_url });
     await screen.findByTestId("auth-sso-button");
     expect(screen.queryByTestId("auth-apply")).toBeNull();
   });
@@ -437,7 +632,7 @@ describe("applying for an account", () => {
 
   it("says in zh-CN what happens next, in the console's word for an account", async () => {
     await i18next.changeLanguage("zh-CN");
-    renderGate({ ...loggedOut(), apply_url: APPLY_URL });
+    renderSignInPage({ ...loggedOut(), apply_url: APPLY_URL });
     expect((await screen.findByTestId("auth-apply-button")).textContent).toBe("申请账户");
     expect(screen.getByTestId("auth-apply").textContent).toContain("管理员通过申请之后才能登录");
   });
@@ -468,11 +663,6 @@ describe("the sign-in page says why the session ended", () => {
     expect(screen.getByTestId("auth-sso-button")).toBeTruthy();
   });
 
-  it("says nothing to somebody who simply is not signed in", async () => {
-    renderGate(loggedOut());
-    await screen.findByTestId("auth-sso-button");
-    expect(screen.queryByTestId("auth-ended")).toBeNull();
-  });
 
   it("a refused request in an open page brings the sign-in page with the reason", async () => {
     const status = vi.spyOn(api, "authStatus").mockResolvedValue(signedIn());
@@ -517,12 +707,18 @@ describe("the sign-in page says why the session ended", () => {
     expect(screen.getByTestId("auth-sso-button")).toBeTruthy();
   });
 
-  it("signing out oneself shows no reason", async () => {
+  it("signing out oneself says so, and nothing more", async () => {
     vi.spyOn(api, "logout").mockResolvedValue({ ok: true, logout_url: null });
     renderGate(signedIn());
     fireEvent.click(await screen.findByTestId("console-logout"));
     await screen.findByTestId("auth-sso-button");
-    expect(screen.queryByTestId("auth-ended")).toBeNull();
+    expect(screen.getByTestId("auth-ended").textContent).toBe(en.auth.ended.self);
+  });
+
+  it("says in zh-CN that the person signed out", async () => {
+    await i18next.changeLanguage("zh-CN");
+    renderSignInPage(loggedOut());
+    expect((await screen.findByTestId("auth-ended")).textContent).toBe("你已退出登录。");
   });
 });
 
@@ -572,7 +768,7 @@ describe("a role or permission changed under an open page", () => {
 describe("the sign-in page describes the way in that exists", () => {
   it("does not speak of approval after a first sign-in where accounts are applied for", async () => {
     await i18next.changeLanguage("zh-CN");
-    renderGate({ ...loggedOut(), apply_url: "/api/auth/oidc/apply" });
+    renderSignInPage({ ...loggedOut(), apply_url: "/api/auth/oidc/apply" });
     const page = await screen.findByTestId("auth-sso");
     expect(page.textContent).not.toContain("首次登录后需要管理员审批");
     expect(page.textContent).toContain("使用统一登录账户进入控制台。");
@@ -581,7 +777,7 @@ describe("the sign-in page describes the way in that exists", () => {
 
   it("keeps the sentence where a first sign-in is how an account begins", async () => {
     await i18next.changeLanguage("zh-CN");
-    renderGate({ ...loggedOut(), apply_url: null });
+    renderSignInPage({ ...loggedOut(), apply_url: null });
     expect((await screen.findByTestId("auth-sso")).textContent).toContain("首次登录后需要管理员审批。");
   });
 });

@@ -210,7 +210,8 @@ AGENT_SPECS = {
     "plain": {},
     "no memory": {"memory": {"short_term": False, "long_term": False}},
     "memory, both terms": {"memory": {"short_term": True, "long_term": True}},
-    "knowledge bases": {"knowledge_bases": [{"kb_id": "KBONE"}, {"kb_id": "KBTWO"}]},
+    # a spec stored before 1.0.10 may still carry this key: it grants nothing now
+    "stored knowledge bases": {"knowledge_bases": [{"kb_id": "KBONE"}, {"kb_id": "KBTWO"}]},
     "builtin tools": {"tools": [{"type": "builtin", "name": "code-interpreter"},
                                 {"type": "builtin", "name": "browser"}]},
     "gateway tool": {"tools": [{"type": "gateway", "name": f"launchpad-gw-{ENV}"}]},

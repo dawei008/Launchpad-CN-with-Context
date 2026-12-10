@@ -80,8 +80,8 @@ def test_agent_facts_come_from_the_stored_spec():
         "name": "hr-helpdesk", "method": "harness",
         "tools": [{"type": "gateway", "name": "hr-tools"}],
         "native_tools": [], "builtin_tools": [],
-        "skills": ["meeting-summarizer"], "knowledge_bases": ["KB123ABC"],
-    }
+        "skills": ["meeting-summarizer"],
+    }  # the fixture spec still names a knowledge base, as an older stored spec may: not a fact
     assert set(FACTS) == set(contract.AGENT_FACT_KEYS)
     harness = contract.agent_facts("coder", {
         "method": "harness", "native_tools": ["shell", "file_operations"],
@@ -98,7 +98,7 @@ def test_agent_facts_come_from_the_stored_spec():
     # an imported / discovered runtime: nothing recorded, nothing invented
     assert contract.agent_facts("x" * 80, None) == {
         "name": "x" * 64, "method": "", "tools": [], "native_tools": [],
-        "builtin_tools": [], "skills": [], "knowledge_bases": []}
+        "builtin_tools": [], "skills": []}
     # the facts of the fixture spec are a valid source next to generated members
     assert contract.parse_content({**contract.agent_facts("hr-helpdesk", AGENT_SPEC),
                                    "golden_tests": VALID_SOURCE["golden_tests"]})[0] is not None

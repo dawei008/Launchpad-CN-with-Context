@@ -55,6 +55,15 @@ coa/idp/keycloak/themes/platform/login/resources/fonts/
   @cloudscape-design/global-styles 1.0.62. That package's notice for them is
   in the LICENSE.txt in each directory.
 
+coa/idp/keycloak/themes/platform/login/login.ftl
+  Keycloak 26.8.2's login.ftl of its keycloak.v2 theme, with one line added
+  (said at the top of the file). Apache License, Version 2.0.
+
+coa/idp/keycloak/themes/platform/login/platform-hero.ftl
+  Four icon drawings, the same as the console draws: the gen-ai glyph of
+  @cloudscape-design/components (Apache License, Version 2.0) and three of
+  lucide-react 1.24.0 (ISC License, in LICENSE-icons.txt next to the file).
+
 coa/models/gradle/wrapper/gradle-wrapper.jar
   The Gradle Wrapper, as shipped by Context Ontology Accelerator.
   Apache License, Version 2.0.

@@ -114,12 +114,12 @@ describe("Gateway detail — 策略引擎 section", () => {
   it("a gateway with the data target and no interceptor: the administrator is told to attach it; where it is attached the row says sealed", async () => {
     attachment = {
       attached: false, engine_id: null, engine_name: null, mode: null, interceptor: { attached: false },
-      data_identity: { target: "coa", interceptor_attached: false, path: "carried", has_target: true, needs_attach: true },
+      data_identity: { target: "coa", interceptor_attached: false, path: "none", has_target: true, needs_attach: true },
     };
     mount();
     const note = await screen.findByTestId("v2-governance-data-identity-missing");
     expect(note.textContent).toBe(p.gateway.dataIdentityMissing.replace("{{target}}", "coa"));
-    expect(screen.getByTestId("v2-governance-data-identity").textContent).toBe(p.gateway.dataIdentityCarried);
+    expect(screen.getByTestId("v2-governance-data-identity").textContent).toBe(p.gateway.dataIdentityNone);
     cleanup();
     attachment = {
       attached: false, engine_id: null, engine_name: null, mode: null, interceptor: { attached: true },
@@ -133,7 +133,7 @@ describe("Gateway detail — 策略引擎 section", () => {
   it("a target that only carries the data service's name: the administrator is told, and it is not shown as the data target", async () => {
     attachment = {
       attached: false, engine_id: null, engine_name: null, mode: null, interceptor: { attached: false },
-      data_identity: { target: "coa", interceptor_attached: false, path: "carried", has_target: false, target_problem: "endpoint_is_not_a_runtime_of_this_account", needs_attach: false },
+      data_identity: { target: "coa", interceptor_attached: false, path: "none", has_target: false, target_problem: "endpoint_is_not_a_runtime_of_this_account", needs_attach: false },
     };
     mount();
     const note = await screen.findByTestId("v2-governance-data-identity-problem");
@@ -144,10 +144,36 @@ describe("Gateway detail — 策略引擎 section", () => {
     expect(screen.queryByTestId("v2-governance-data-identity-missing")).toBeNull();
   });
 
+  it("a data gateway whose application logs AgentCore delivers: the administrator is told what is recorded and where; unreadable is said as unconfirmed; without a delivery nothing is said", async () => {
+    const data = { target: "coa", interceptor_attached: true, path: "sealed" as const, has_target: true, needs_attach: false };
+    const base = { attached: false, engine_id: null, engine_name: null, mode: null, interceptor: { attached: true } };
+    attachment = { ...base, data_identity: { ...data, application_logs: { state: "on", resources: ["data_runtime", "gateway"], destination_types: ["CWL", "S3"] } } };
+    mount();
+    const note = await screen.findByTestId("v2-governance-data-identity-logged");
+    expect(note.textContent).toBe(
+      p.gateway.dataIdentityLogged
+        .replace("{{what}}", `${p.gateway.dataIdentityLoggedResource.data_runtime}${p.gateway.dataIdentityLoggedJoin}${p.gateway.dataIdentityLoggedResource.gateway}`)
+        .replace("{{where}}", "CloudWatch Logs, Amazon S3"),
+    );
+    expect(note.textContent).toContain("data token");
+    expect(screen.queryByTestId("v2-governance-data-identity-log-unknown")).toBeNull();
+    cleanup();
+    attachment = { ...base, data_identity: { ...data, application_logs: { state: "unknown", resources: [], destination_types: [] } } };
+    mount();
+    expect((await screen.findByTestId("v2-governance-data-identity-log-unknown")).textContent).toBe(p.gateway.dataIdentityLogUnknown);
+    expect(screen.queryByTestId("v2-governance-data-identity-logged")).toBeNull();
+    cleanup();
+    attachment = { ...base, data_identity: { ...data, application_logs: { state: "off", resources: [], destination_types: [] } } };
+    mount();
+    await screen.findByTestId("v2-governance-data-identity");
+    expect(screen.queryByTestId("v2-governance-data-identity-logged")).toBeNull();
+    expect(screen.queryByTestId("v2-governance-data-identity-log-unknown")).toBeNull();
+  });
+
   it("a gateway without the data target says nothing about data identity", async () => {
     attachment = {
       attached: false, engine_id: null, engine_name: null, mode: null, interceptor: { attached: false },
-      data_identity: { target: "coa", interceptor_attached: false, path: "carried", has_target: false, needs_attach: false },
+      data_identity: { target: "coa", interceptor_attached: false, path: "none", has_target: false, needs_attach: false },
     };
     mount();
     await screen.findByText(p.gateway.unguarded);

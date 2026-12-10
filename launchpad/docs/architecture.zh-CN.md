@@ -51,14 +51,13 @@ English: [architecture.md](architecture.md)
 | 遥测 | CloudWatch Logs，用 Logs Insights 读。 |
 | Harness | 本构建。Harness Agent 是用平台模板渲染出来的一个 Runtime。 |
 | 记忆 | 本构建：S3 上的会话快照、一个 OpenSearch 索引、一个抽取 Lambda。 |
-| 知识库 | 本构建：S3 上的文档，每个知识库一个 OpenSearch 索引。 |
 | 资产目录 | 本构建：记录在台账里，技能包在 S3 上。 |
 | 策略 | 本构建：主机上的 Cedar 引擎，加网关上的拦截器 Lambda。 |
 | 评估 | 本构建：一个以 Runtime 形式运行的评估 worker。 |
 | 模型 | 账号里没有。每一次模型调用都发往登记的模型网关。 |
 
-记忆、资产目录、知识库和策略各有一个 Protocol 模块
-（`services/{memory,registry,knowledge,policy}_backend.py`），带一个 `set_backend()` 插槽。
+记忆、资产目录和策略各有一个 Protocol 模块
+（`services/{memory,registry,policy}_backend.py`），带一个 `set_backend()` 插槽。
 没有登记后端时，路由回 `503 feature.unavailable`。`Settings.features` 列出一个部署开放哪些
 模块，`GET /api/capabilities` 把它给出去，控制台按它搭导航。
 
@@ -98,12 +97,12 @@ generate → package → provision → deploy → register
 
 | 方式 | 部署的是什么 | 模块 |
 |---|---|---|
-| `harness` | 平台的 Harness：声明式的 Agent，带原生工具、技能、记忆和知识库。有两种 Agent 循环，创建时由 `harness_template` 定下：`launchpad`（Strands）和 `deepseek`。 | `deployer/harness_local.py`、`deployer/harness_dsh.py` |
+| `harness` | 平台的 Harness：声明式的 Agent，带原生工具、技能和记忆。有两种 Agent 循环，创建时由 `harness_template` 定下：`launchpad`（Strands）和 `deepseek`。 | `deployer/harness_local.py`、`deployer/harness_dsh.py` |
 | `zip_runtime` | 平台的 Strands 模板，走 HTTP 或 A2A。 | `deployer/zip_runtime.py` |
 | `byoc` | 成员自己写的代码：一个 Python zip、一个 Dockerfile 上下文，或者账号 ECR 里已有的镜像。 | `deployer/byoc.py` |
 
 一种方式用 `register_method()` 给每个阶段登记一个函数，并在一份 `MethodCapabilities` 里声明
-自己能渲染什么：工具类型、认证方式、协议、记忆、知识库。`services/method_validation.py` 拿
+自己能渲染什么：工具类型、认证方式、协议、记忆。`services/method_validation.py` 拿
 每一个创建请求对这份声明，所以不支持的组合在请求时就是 422，不会变成一次失败的部署。
 `GET /api/capabilities` 把同一份声明发给向导。
 
@@ -195,7 +194,7 @@ Dockerfile 上下文，在 CodeBuild 里构建。`container_image` 必须在本�
 
 平台在请求体里给出 `actor_id`：人发起的一轮是 `<agent id>__<调用者的用户名>`，每一个回放的
 会话是它自己的分区。要保存记忆的 BYOC 代码应该按这个值分区。平台不审查也不扫描这些代码，
-也没法替它接上工具、技能和知识库。示例见 [`samples/byoc/`](../samples/byoc/README.md)。
+也没法替它接上工具和技能。示例见 [`samples/byoc/`](../samples/byoc/README.md)。
 
 ### 系统预置
 
@@ -299,7 +298,7 @@ bootstrap 给每个环境建一个网关 `launchpad-gw-<env>`，入站用 AWS IA
 [policy-principal-contracts.md](cn/interfaces/policy-principal-contracts.md)、
 [coa-delegation.md](cn/interfaces/coa-delegation.md)。
 
-## 记忆、知识库和资产目录
+## 记忆和资产目录
 
 ### 记忆
 
@@ -314,18 +313,6 @@ Protocol。短期状态是运行时经渲染进去的 `launchpad_memory` 库写�
 
 契约：[memory-backend.md](cn/interfaces/memory-backend.md)、
 [memory-runtime.md](cn/interfaces/memory-runtime.md)。
-
-### 知识库
-
-`SelfHostedKnowledgeBackend`（`services/knowledge_selfhosted.py`）把文档放在制品桶的
-`kb/<kb_id>/` 下，分块放在每个知识库各自的 OpenSearch 索引里。知识库这一行在台账里
-（`knowledge_bases`），AWS 上没有对应的知识库资源。挂了知识库的 Agent 得到两个工具
-`kb_search` 和 `kb_deep_search`，用登记的向量模型做 k-NN 检索。
-
-索引里还有文档时换当前的向量模型会被拒绝：`409 embedding.reindex_required`。
-
-契约：[knowledge-backend.md](cn/interfaces/knowledge-backend.md)、
-[kb-runtime.md](cn/interfaces/kb-runtime.md)。
 
 ### 资产目录
 
@@ -491,7 +478,7 @@ registry → memory → observability → policy → finalize
 | 账户 | `users`、`user_workspaces`、`oidc_sessions`、`api_credentials`、`api_pairings`、`pending_revocations` |
 | 环境和设置 | `workspaces`、`platform_settings`、`managed_gateways` |
 | 模型 | `model_providers`、`models`、`model_catalog_changes`、`workspace_model_settings` |
-| 记忆、知识库、资产目录 | `memory_stores`、`managed_memories`、`knowledge_bases`、`registry_records` |
+| 记忆、资产目录 | `memory_stores`、`managed_memories`、`registry_records` |
 | 外部凭证 | `identity_providers`、`user_grants`、`oauth_pending_sessions`、`user_token_revocations` |
 | 策略 | `policy_engines`、`policies`、`policy_versions`、`policy_engine_attachments`、`policy_decisions`、`policy_changes` |
 | 评估 | `eval_datasets`、`eval_evaluators`、`eval_runs`、`eval_results`、`online_eval_configs`、`eval_plan_sources`、`eval_asset_plans`、`replay_sessions` |

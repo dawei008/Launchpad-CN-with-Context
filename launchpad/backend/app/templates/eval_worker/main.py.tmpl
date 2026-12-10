@@ -28,7 +28,7 @@ from launchpad_eval.sink import JobSink, S3Store
 WORKER_NAME = "__LAUNCHPAD_WORKER_NAME__"
 WORKER_RELEASE = __LAUNCHPAD_WORKER_RELEASE__
 # The data-plane read timeout is the HUB's `Settings.agentcore_read_timeout_s`,
-# rendered at install/repair time, so a cold first turn of a heavy agent (memory + KB +
+# rendered at install/repair time, so a cold first turn of a heavy agent (memory +
 # gateway + A2A + Code Interpreter) gets the same budget here as on the console (the
 # synchronous InvokeAgentRuntime limit is 15 min; botocore's default is 60 s).
 INVOKE_READ_TIMEOUT_S = __LAUNCHPAD_INVOKE_READ_TIMEOUT_S__

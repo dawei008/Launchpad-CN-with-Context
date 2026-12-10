@@ -10,9 +10,9 @@ creator, which therefore stay visible to every member).
   is indistinguishable from a missing one on that route.
 - `agent_clause` is the same rule as SQL, for lists (filter before any limit).
 - `hidden_agent_ids` / `hidden_agent_names` / `HiddenAgents` serve the derived
-  surfaces that only *name* an agent (KB used-by, observability rows, memory actors,
+  surfaces that only *name* an agent (observability rows, memory actors,
   registry A2A records, Connection references, …).
-- `check_pins` refuses a spec that pins a KB / memory / attached skill bundle the caller
+- `check_pins` refuses a spec that pins a memory / attached skill bundle the caller
   cannot see.
 
 The `viewer` default is `Viewer.ALL`: the deploy pipeline, resume, workers, purge,
@@ -29,8 +29,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.errors import AppError, NotFoundError
-from app.models.ledger import Agent, ChatSession, KnowledgeBase
+from app.core.errors import AppError
+from app.models.ledger import Agent, ChatSession
 from app.schemas import skill_path
 from app.services import visibility
 from app.services.memory_backend import SCOPE_SEP, spec_memory_id
@@ -110,7 +110,7 @@ def hidden_agent_ids(db: Session, viewer: Viewer, workspace_id: str | None) -> s
 
 def hidden_agent_names(db: Session, viewer: Viewer, workspace_id: str | None) -> set[str]:
     """Names of the **live** agents hidden from `viewer` — for derived lists that only
-    carry names (KB / memory used-by, Connections refs). Live names are unique per
+    carry names (memory used-by, Connections refs). Live names are unique per
     workspace, so a name identifies one agent. Empty without a query when unfiltered."""
     if not viewer.filters:
         return set()
@@ -241,15 +241,6 @@ class HiddenAgents:
 # ── spec pins ────────────────────────────────────────────────────────────────
 
 
-def _kb_ids(spec: dict[str, Any] | None) -> set[str]:
-    out: set[str] = set()
-    for ref in (spec or {}).get("knowledge_bases") or []:
-        kb_id = ref.get("kb_id") if isinstance(ref, dict) else getattr(ref, "kb_id", None)
-        if kb_id:
-            out.add(kb_id)
-    return out
-
-
 def _skill_paths(spec: dict[str, Any] | None) -> set[str]:
     return {path for path in (spec or {}).get("skills") or [] if isinstance(path, str)}
 
@@ -290,16 +281,6 @@ def _is_attached_bundle(path: str) -> bool:
         return False
 
 
-def hidden_kb_ids(db: Session, viewer: Viewer, workspace_id: str | None) -> set[str]:
-    """Knowledge-base ids of the workspace hidden from `viewer`. The CN KB is a
-    ledger row (`knowledge_bases.created_by`), so this is the ledger clause — not the
-    `resource_creators` side table upstream reads for its AWS-managed KBs."""
-    return visibility.hidden_ledger_ids(
-        viewer, db, KnowledgeBase.kb_id, KnowledgeBase.created_by,
-        KnowledgeBase.workspace_id == workspace_id,
-    )
-
-
 def check_pins(
     db: Session,
     viewer: Viewer,
@@ -308,14 +289,14 @@ def check_pins(
     *,
     previous_spec: dict[str, Any] | None = None,
 ) -> None:
-    """Refuse a spec that pins a KB, a memory or an attached skill bundle hidden from
+    """Refuse a spec that pins a memory or an attached skill bundle hidden from
     `viewer`.
 
     With `previous_spec` (redeploy) only the ids **added** relative to the stored
     spec are checked, so an agent pinned while the workspace was shared keeps
     re-publishing after a switch to isolated. Runs before any row change and any
-    AWS call; the miss answers are the ones a missing id gets (`kb.not_found`,
-    `agent.memory_not_managed`, `agent.reference_missing` for a skill).
+    AWS call; the miss answers are the ones a missing id gets
+    (`agent.memory_not_managed`, `agent.reference_missing` for a skill).
     """
     if not viewer.filters:
         return
@@ -326,13 +307,6 @@ def check_pins(
             from app.services import method_validation
 
             raise method_validation.skill_reference_missing(sorted(hidden_skills)[0])
-    added_kbs = _kb_ids(spec) - _kb_ids(previous_spec)
-    if added_kbs:
-        hidden = added_kbs & hidden_kb_ids(db, viewer, workspace.id)
-        if hidden:
-            raise NotFoundError(
-                "kb.not_found", "knowledge base not found", {"kb_id": sorted(hidden)[0]}
-            )
     memory_id = spec_memory_id(spec)
     if memory_id and (previous_spec is None or memory_id != spec_memory_id(previous_spec)):
         from app.services import memory_ownership

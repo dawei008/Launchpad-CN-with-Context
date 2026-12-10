@@ -49,7 +49,6 @@ TEXT = [
     (opt_models.RuntimeCanary, "progress"),
 ]
 JSON = [
-    (ledger.KnowledgeBase, "failure_reasons"),
     (eval_models.EvalRun, "scenario_failures"), (eval_models.EvalRun, "record_errors"),
     (eval_models.EvalRun, "session_failures"),
     (plan_models.EvalPlanSource, "error_detail"),
@@ -124,7 +123,7 @@ def test_a_bulk_update_is_masked_too():
 @pytest.mark.parametrize(("model", "column", "value"), [
     (ledger.Job, "error", SAID),                              # MaskedText
     (ledger.RegistryRecord, "status_reason", SAID),           # MaskedString
-    (ledger.KnowledgeBase, "failure_reasons", [SAID]),        # MaskedJSON
+    (eval_models.EvalRun, "scenario_failures", [SAID]),       # MaskedJSON
 ], ids=["text", "string", "json"])
 def test_each_column_type_can_be_cached(model, column, value):
     """`cache_ok` is read from each type's own namespace: a type without it makes every
@@ -143,8 +142,8 @@ def test_each_column_type_can_be_cached(model, column, value):
 def test_text_without_a_secret_is_stored_as_written():
     row = ledger.Job(type="probe", error="RuntimeError: no wheel for aarch64", log="")
     assert row.error == "RuntimeError: no wheel for aarch64" and row.log == ""
-    kb = ledger.KnowledgeBase(failure_reasons=["index missing"])
-    assert kb.failure_reasons == ["index missing"]
+    run = eval_models.EvalRun(scenario_failures=[{"reason": "index missing"}])
+    assert run.scenario_failures == [{"reason": "index missing"}]
 
 
 def test_every_column_that_looks_like_failure_text_is_masked_or_explained():

@@ -58,7 +58,7 @@ platform's own timestamp fields are converted (`*_at`, `*At`, `at`, `ts`, `time`
 `start` / `end`, `since` / `until`, `first` / `last`, `bucket` / `bin`, …). Content you or an
 agent wrote comes back exactly as stored, even when it is a date-time string: dataset items
 and scenarios, proposal content, chat message text and stream text deltas, tool arguments and
-results, span attributes, memory / KB metadata, evaluator configs, the agent spec. Storage,
+results, span attributes, memory metadata, evaluator configs, the agent spec. Storage,
 logs and AWS stay UTC. `GET /api/capabilities` names the zone (`display_timezone`). Times you send
 may carry any offset (`Z`, `+00:00`, `+08:00`) and are converted, not relabelled.
 
@@ -221,7 +221,7 @@ of made-up credentials hide "your credential ended — pair again" from everybod
 credential is 256 random bits and gains nothing from slowed guesses.
 
 An AWS-side failure the platform did not map to a service code of its own
-(`kb.not_found`, `memory.unavailable`, …) is still returned as an envelope, never
+(`memory.unavailable`, …) is still returned as an envelope, never
 as a bare `500 Internal Server Error` or as botocore's
 `An error occurred (…) when calling the … operation:` text. The global
 `ClientError` handler in `app/core/errors.py` maps the AWS error code:
@@ -250,10 +250,10 @@ the platform's hint (`cannot assume this workspace's role (<code>) — check the
 trust policy …`), on `/v1` and the turn entrances the fixed sentence `this workspace's role
 could not be assumed`; the STS sentence is logged. The same holds for the
 envelopes and per-item `error` / `detail` / `failure_reason` fields a route builds itself
-around a data-plane call (`kb.unavailable`, `registry.live_card_failed`,
+around a data-plane call (`registry.live_card_failed`,
 `dataset.publish_failed`, `policy.bundle_write_failed`, `policy.s3_copy_failed`,
-`demo.browser_failed`, a skill import's or attach's item, a canary cleanup step, a failed
-KB index, a from-sessions or pipeline job): they carry `core/errors.reported_error` — the
+`demo.browser_failed`, a skill import's or attach's item, a canary cleanup step, a
+from-sessions or pipeline job): they carry `core/errors.reported_error` — the
 exception type with the AWS error code and operation, or the HTTP status of an OpenSearch
 answer — and never `str(exc)`. The one deliberate exception is the administrator's
 `POST /api/workspaces/preflight`, whose `diagnostic` exists to say why the role cannot be
@@ -355,7 +355,7 @@ true), invoke_contract? (launchpad_prompt|raw), allowed_models? (1–20 unique
 model ids of the catalog)}` — the zip kinds require
 `upload_id`, `container_image` requires a private-ECR `image_uri` in the
 workspace's account+region. `system_prompt` is optional for this method (it
-serves as a description); tools/toolkits/skills/knowledge_bases and protocol
+serves as a description); tools/toolkits/skills and protocol
 `a2a` are refused. The server stamps `spec.byoc.provenance` from the
 upload manifest during deploy.
 
@@ -506,7 +506,6 @@ own lookups (404 / 422) → agent status 400 → semantic body validation 422 �
 | `POST /api/eval/runs` | schema 422 → `422 run.target_required` → **agent status `400 agent.not_active`** (hidden / deploying / deleted alike, §23) → semantic body (`422 run.no_evaluators`, scope rules) → scope lookups (`404 dataset.not_found`) | **status before semantic body validation and the dataset lookup** |
 | `POST /api/eval/runs/{id}/rerun` | hidden / missing run `404 run.not_found` → the run's own rule `422 run.rerun_unsupported` → agent status `400 agent.not_active` → stored-body validation `422 run.no_evaluators` → dataset `404 dataset.not_found` | **the run's own refusals before the agent-status gate** (the rerun too) |
 | `DELETE /api/eval/datasets/{id}` / `…/evaluators/{id}` (`?force=`) | hidden 404 → **creator-or-admin `403 dataset.forbidden`** (§8) → member force `403 auth.forbidden` (§22) → `409 *.in_use` (§22) → delete | **ownership before the force gate**: a non-creator member reads `dataset.forbidden` with or without `force` |
-| `DELETE /api/knowledge-bases/{kb}` (`?force=`) | hidden 404 → member force `403 auth.forbidden` → preset mount `409 kb.attached_to_system_agent` → `409 kb.has_attached_agents` (unless force) → mounting agent mid-deploy `409 agent.deploy_in_progress` → strip + delete | — |
 
 Rules of thumb the table encodes: (1) a hidden or deleted id always answers the kind's not-found
 first (§7); (2) ownership answers next, on every route — the creator-or-admin 403 before the
@@ -516,7 +515,7 @@ session's 404 before the status 409 on the **chat** routes; (3) for a caller the
 ownership gate admits, the agent-status gate answers before a subject's own session / canary / run
 gates on the **create and send** routes (chat, `/v1`, canary create, run create) but after the
 run's own lookups on `rerun`; (4) a member's `force` is refused after ownership on datasets /
-evaluators and first of all on knowledge bases.
+evaluators.
 
 ## Console Identity API — Connections and bound Gateway targets
 
@@ -642,9 +641,7 @@ or repair while a teardown job owns the row or its last attempt failed —
 `agent.deploy_in_progress` (409 on uninstall while deploying). On the ordinary agent routes a preset answers
 `agent.system_managed` (403, `detail.action ∈ redeploy | delete | convert |
 canary | promote | …`, `detail.maintenance_route`) before any AWS call;
-the runtime-canary action routes answer the same for rows referencing a preset; `DELETE /api/knowledge-bases/{kb_id}` answers `kb.attached_to_system_agent`
-(409, `detail.agents`) when a preset's stored spec mounts the KB, with or without `force`
-(no preset this build defines mounts one);
+the runtime-canary action routes answer the same for rows referencing a preset;
 and `POST /api/agents` with a reserved name answers `agent.name_reserved` (422, 
 `detail {name, reserved_for}` — the preset's name, its base name and every `<base>-<suffix>`, e.g.
 `launchpad-eval-worker`, `docs/cn/interfaces/agents.md` §3).
@@ -655,15 +652,12 @@ render (`deployer.pipeline.MethodCapabilities`, published as `GET /api/capabilit
 — **before any agent row, job or AWS call**: `422 agent.method_unsupported {method, field,
 value, supported}` for a builtin (`field: tools.builtin`), a tool type rendered by no channel
 of the method (`tools.type` — e.g. an unauthenticated `mcp` on `zip_runtime`), an acting mode
-(`tools.auth.mode`), a native tool, a protocol, memory, a knowledge base, a byoc artifact
+(`tools.auth.mode`), a native tool, a protocol, memory, a byoc artifact
 kind or a container image outside the workspace account / region (`byoc.image_uri`); `409
 workspace.resource_missing {resource, how_to_fix}` when the workspace lacks a resource the
 deploy needs from its first stage (`artifacts_bucket`; `gateway_id` for a Gateway tool).
-`422 agent.reference_missing {field, value, kind, how_to_fix}` when the spec names a row this
-workspace does not have (`knowledge_bases[].kb_id` → `kind: knowledge_base` — a
-bogus id would deploy ACTIVE and fail at the first search; a KB hidden by isolation still
-answers 404 `kb.not_found` first). The same answer with `kind: skill` for a `skills[]` path
-that is not in this workspace's artifacts bucket, and for a Registry skill's path no
+`422 agent.reference_missing {field, value, kind, how_to_fix}` with `kind: skill` for a
+`skills[]` path that is not in this workspace's artifacts bucket, and for a Registry skill's path no
 skill record of this workspace stands behind. **An agent attaches only APPROVED Registry
 skills**: a record's path whose record is in any other state — DRAFT,
 PENDING_APPROVAL, REJECTED, DEPRECATED — is `422 agent.skill_not_approved {field: skills,
@@ -706,7 +700,7 @@ character entries matching `*|@?name(/tool)?`.
 defaults to `[]`, and is only supported for Harness. `allowed_tools: null` derives
 runtime selectors from the resolved attachments, Skills and native selections;
 deployment always sends `allowedTools`, including `[]` for an empty selection.
-Explicit patterns remain expert overrides with the existing mounted-KB support.
+Explicit patterns remain expert overrides.
 The console shows preserved overrides and requires an explicit switch back to
 selection-derived access before native checkboxes take effect. Presets retain
 their server-owned overrides.
@@ -949,41 +943,6 @@ is AWS `ConflictException` → `409 aws.conflict`. Every mutation is journaled a
 `rate_limit.create` / `rate_limit.update` / `rate_limit.delete` (`before` = prior
 record or `{}`, `requested` = payload, `after` = AWS response, status
 `succeeded`/`failed`).
-
-## Console Knowledge Bases API
-
-`/api/knowledge-bases/*` backs the Knowledge Bases page. A knowledge base is self-hosted:
-documents in the artifacts bucket, chunks in an OpenSearch index of its own, embeddings
-from the registered embedding model. The row is in the ledger, and no AWS knowledge-base
-resource exists. See [architecture.md](architecture.md#knowledge-bases) and
-`docs/cn/interfaces/knowledge-backend.md`.
-
-Reading needs a session. Changing a knowledge base (edit, delete, upload, data sources,
-full rebuild) is its creator's or an administrator's: `403 auth.forbidden` otherwise. A
-knowledge base the caller may not see is `404 kb.not_found`.
-
-| Method | Path | Result |
-|---|---|---|
-| `GET` | `/api/knowledge-bases?status=` | `{items}`: every knowledge base of the workspace the caller may see, each `{kb_id, name, description, status, updated_at, data_source_count, attached_agents, created_by, created_by_name}`; `status` is an optional exact-match filter applied after the read (e.g. `ACTIVE`) |
-| `POST` | `/api/knowledge-bases` | `202`. Body `{name, description?, source: {mode: "upload"\|"existing", bucket?, prefix?}}`. The row, the index and the first data source are made in the request, and the answer is the detail: `status` is `ACTIVE`, or `FAILED` with `failure_reasons` when the index could not be made. `409 kb.name_exists` for a name in use. An `existing` source must name the workspace's artifacts bucket and a prefix under `kb/<kb_id>/` (`422 kb.external_bucket_unsupported` / `kb.external_prefix_unsupported`) |
-| `GET` | `/api/knowledge-bases/{kb_id}` | Detail: status, timestamps, `failure_reasons`, `attached_agents`, and each data source with bucket/prefix, status, its most recent ingestion jobs, `jobs_degraded` and `has_objects` (`true` when any object other than a `_text/` sidecar sits under the prefix, `false` when none does, `null` when the listing failed — the console's automatic first sync runs only on `true`) |
-| `PATCH` | `/api/knowledge-bases/{kb_id}` | `{description}` (≤1000 chars) updates the description and answers the fresh detail |
-| `DELETE` | `/api/knowledge-bases/{kb_id}?force=` | Deletes the KB row, then the index and the S3 prefix (best-effort, `cleanup` / `cleanup_job_id`). `409 kb.has_attached_agents` while agents mount it; `force=true` strips it from every mounted agent's spec first — in the shared router layer before any backend, hidden-by-visibility agents included, in one transaction: each stripped agent is marked `kb_stale` (`last_strip {kb_ids, at, by}` on its projection) because the deployed Runtime keeps its retrieval tool until the next re-publish, which clears the mark; a strip is not a publish (no spec snapshot — the agent's latest deploy job log records it); the response adds `stripped_agents: [{id, name}]`. **`force` is an administrator's override:** a member's `?force=true` is `403 auth.forbidden` whether or not anything mounts the KB (it would strip other members' agents' specs); a member's plain delete keeps the route policy (`409 kb.has_attached_agents` while mounted). A mounting agent whose deploy job is `queued` / `running` refuses the force as a whole with `409 agent.deploy_in_progress {kb_id, agents: [{id, name, job_id, stage, job_status}]}` and nothing is written (`docs/cn/interfaces/agents.md` §1). |
-| `POST` | `/api/knowledge-bases/{kb_id}/files` | `multipart/form-data`, one or more parts named `files` (or `file`) → `{keys, job}`: the stored keys in the artifacts bucket under `kb/{kb_id}/`, and the ingestion sync the upload started once every put landed — `job` is `{job_id, status, coalesced, covers_upload}`; a job of that source still running is returned (`coalesced: true`) instead of a second one being enqueued, with `covers_upload: false` when it started before this upload (a sync started before this upload may not cover it; the next upload or a manual sync does); `job: null` when the files are stored but the sync could not start (sync by hand). Always 200 once the files are stored. A KB with no `upload`-mode data source (its last one removed, or all its sources `existing`) gets one created by the upload — a fresh `kb/{kb_id}/{ds_id}/` prefix record, the same thing `POST …/data-sources {mode: "upload"}` makes — and the response then carries `data_source: {ds_id, name, mode, bucket, prefix, status, created_at}` (absent otherwise; `keys` are under that prefix; two concurrent first uploads create one source) |
-| `POST` | `/api/knowledge-bases/{kb_id}/data-sources` | Body `{mode, bucket?, prefix?}`. The answer is the data source plus `created`; mode `upload` is idempotent per KB — a KB that already has an `upload`-mode source answers **200** with that source and `created: false`, a new one **201** with `created: true` (concurrent calls create one source); mode `existing` always appends and answers 201 `created: true` |
-| `DELETE` | `/api/knowledge-bases/{kb_id}/data-sources/{ds_id}` | `{ds_id, deleted, cleanup, cleanup_warnings, cleanup_job_id}`. The source's index entries and, for an `upload` source, its S3 prefix are removed best-effort; what could not be removed at once goes to a cleanup job. Removing the knowledge base's last `upload`-mode source is allowed; the next upload creates a fresh one |
-| `POST` | `/api/knowledge-bases/{kb_id}/data-sources/{ds_id}/sync` | Optional JSON body `{full: bool}` (default `false`; unknown fields → 422). Seeds a `STARTING` ingestion job and enqueues the prefix for the extractor → `{job_id, status}`. The default sync is incremental: documents unchanged since their last indexing (same S3 ETag + size) are skipped; `{"full": true}` forces a full rebuild, re-chunking and re-embedding every document (the console's FULL REBUILD). The incremental sync is every viewer's; the full rebuild is the creator's or an administrator's. A full rebuild while a non-stale job of the data source is running (or when that check timed out) → 409 `kb.sync_in_progress {job_id}` with nothing enqueued; the incremental sync has no such check. A finished job's `statistics` carry `numberOfDocumentsScanned` / `numberOfNewDocumentsIndexed` / `numberOfDocumentsUnchanged` / `numberOfDocumentsFailed` (+ `numberOfDocumentsDeleted` when > 0), plus `prefix_empty: true` when the listing held no original. A job PUT whose ack timed out is confirmed with one GET before the hub gives up (the sync still answers normally when the write was applied); if the queue hand-off fails after the job document exists, the job is `FAILED` with `failure_reasons: ["enqueue_failed: <exception class>"]` and the route answers 502 `kb.unavailable` |
-| `GET` | `/api/knowledge-bases/{kb_id}/data-sources/{ds_id}/ingestion-jobs` | The 50 most recent ingestion jobs, newest first, in the same projection. A job still `STARTING` with empty `statistics` 30 min after it started is presented and persisted as `FAILED` with `failure_reasons: ["never_dispatched: no worker picked the job up within 30 min"]` (the detail's job list applies the same rule) |
-| `GET` | `/api/knowledge-bases/{kb_id}/data-sources/{ds_id}/documents?page_size=&token=` | One page of the data source's documents (`page_size` 1–100, default 50) as `{documents, next_token, page_size}`; each document carries the KB-side `status`/`status_reason`/`indexed_at` plus S3-side `size_bytes`/`uploaded_at` joined by object key (absent when the backend cannot list the bucket) |
-| `POST` | `/api/knowledge-bases/{kb_id}/query` | Retrieval playground. `{text, number_of_results?}` (1–100, default 8) runs one k-NN search with the registered embedding model and answers `{results}` of `{text, score, location_uri, metadata}`. `409 kb.not_active` unless the knowledge base is `ACTIVE` |
-
-Error codes: `kb.not_found` (404), `kb.data_source_not_found` (404), `kb.name_exists` (409), `kb.has_attached_agents` (409, with the blocking names in
-`detail.agents`), `kb.attached_to_system_agent` (409), `kb.not_active` (409),
-`kb.sync_in_progress` (409), `kb.no_files` (400), `kb.too_many_files` (422),
-`kb.upload_too_large` (413), `kb.external_bucket_unsupported` /
-`kb.external_prefix_unsupported` (422), `kb.not_provisioned` (503: the workspace has no
-memory substrate yet) and `kb.unavailable` (502: the index or the queue did not answer).
-Any AWS `ClientError` goes through the global mapping above.
 
 ## Console Memory API
 
@@ -1512,7 +1471,7 @@ Who sees the resources members create in a workspace (upstream #262 /
 `users.id`, is `null`, or names a *current* administrator; administrators see everything.
 A hidden resource answers the kind's **existing** not-found — `dataset.not_found`,
 `run.not_found`, `pipeline.not_found`, `online_eval.not_found`, `evaluator.not_found`,
-`canary.not_found`, `kb.not_found`, `memory.not_managed`, `agent.not_found`
+`canary.not_found`, `memory.not_managed`, `agent.not_found`
 (every `/api/agents/{id}*` and `/api/chat/{id}*` route, `/v1`), `job.not_found`,
 `registry.record_not_found` (a hidden agent's A2A record), `memory.actor_not_found` — so
 a hidden id is indistinguishable from a missing one, and it lands before any AWS call and
@@ -1522,14 +1481,13 @@ create-time references are checked (`POST /api/eval/runs`, `/api/eval/pipelines`
 `/api/eval/datasets/from-sessions`, canary actions: a hidden dataset or run is a missing
 one; a hidden custom evaluator is an unknown one — `run.evaluator_not_found`,
 `online_eval.evaluator_unsupported`, `canary.evaluator_unsupported`). Agents: `POST /api/agents` and `…/redeploy` refuse a
-pinned KB / memory the caller cannot see (`kb.not_found` / `agent.memory_not_managed`;
+pinned memory the caller cannot see (`agent.memory_not_managed`;
 redeploy checks only pins **added** relative to the stored spec), and a skill bundle
 attached without a Registry record (`agent-skills/<id>/<name>/`) that only agents hidden
 from the caller carry (422 `agent.reference_missing`, `kind: skill` — the answer another
 bucket's path gets); the `agent.name_exists`
-409 carries `agent_id: null` when the holder is hidden; KB summaries / details carry
-`attached_agent_count` (every mounting agent) next to `attached_agents` (visible names
-only); `memory.in_use` / `kb.has_attached_agents` / `identity.connection_referenced` 409s
+409 carries `agent_id: null` when the holder is hidden; `memory.in_use` /
+`identity.connection_referenced` 409s
 keep the true count but name only visible agents. `/v1`: an access credential sees what its **account
 currently** sees — a hidden agent is `404 agent.not_found` on invoke and absent from
 `GET /v1/agents`; an administrator's credential is unrestricted.
@@ -1579,7 +1537,7 @@ members' rows. Hub-global (`/api/settings` prefix). Contract:
 
 | Method | Path | Auth | Result |
 |---|---|---|---|
-| `GET` | `/api/settings/model-providers` | member | `{catalog_version, providers[], models[], workspaces[], warnings[]}` narrowed to what the caller may see: workspace-scope providers + the caller's personal ones (and only their models / probe warnings); `workspaces` is `[]` for a member. Every provider carries `created_by` (users.id), `created_by_name`, `scope`, `owned` |
+| `GET` | `/api/settings/model-providers` | member | `{catalog_version, providers[], models[], workspaces[], warnings[]}` narrowed to what the caller may see: workspace-scope providers + the caller's personal ones (and only their models / probe warnings); `workspaces` is `[]` for a member. Every provider carries `created_by` (users.id), `created_by_name`, `scope`, `owned`. To a member a workspace-scope provider has `created_by_name` and `updated_by` `null`, and so do the member's `403 model_provider.forbidden` on it: a shared provider is the administrators', and which one created it is not a member's to read |
 | `POST` | `/api/settings/model-providers` | member | body `ProviderCreate` + `scope?` + `api_key?` (write-only — probed against the endpoint FIRST, `422 model_provider.probe_failed` stores nothing; then written to the row's SSM SecureString by the console host and registered with Identity; the response carries the key's last four characters only (`ProviderOut.key_last4`; `ProviderOut` has one flat credential shape); `502 model_provider.ssm_write_failed` names the IAM statement). A member's row is `personal` (omitted or explicit; `workspace` → `403 model_provider.forbidden {scope, action: scope}`); an administrator's defaults to `workspace`. A personal provider's SSM parameter / Identity provider are owner-derived (`launchpad-user-<uid>-<name>-api-key` / `launchpad-user-<uid>-<name>`, no host-env variable) — a different `credential_ssm_parameter` is `422 model_provider.invalid_ssm_parameter {expected}`. An administrator's shared provider may name the operator's own parameter the deployment was given for the model gateway's key (`model_key_parameter`); it is read only, so `api_key` together with it is `409 model_provider.key_parameter_read_only {ssm_parameter, own}` before anything is probed or stored |
 | `GET` | `/api/settings/model-providers/{provider_id}` | member | the row, or `404 model_provider.not_found` when it does not exist OR is another member's personal provider (indistinguishable) |
 | `PUT` / `DELETE` | `/api/settings/model-providers/{provider_id}` | member (creator-or-admin) | `DELETE`: `409 model_provider.in_use {referrers, agents[{id, name, workspace_id, system_key}], roles[{role, field, model_ids}]}` while a non-deleted agent spec (system presets included), a platform-role override or an evaluator names one of its models. After the visibility 404: `403 model_provider.forbidden {provider_id, action, created_by, created_by_name}` for anyone but the creator or an administrator — raised before the body is validated; a NULL creator is an administrator's. `scope` on `PUT` is administrators only; **sharing (`personal → workspace`) transfers the row to the workspace — `created_by` becomes NULL, the former creator loses every mutation right**; on a workspace-scope row `base_url`, `credential_ssm_parameter` and `api_key` are administrators only too — a non-admin creator changing one of them is `403 model_provider.forbidden {action: base_url \| credential_ssm_parameter \| api_key, scope: workspace}` (an unchanged echo of the same value is not a change); a personal row's `credential_ssm_parameter` cannot be changed (422). A `base_url` change on a row holding a registered key needs `api_key` in the same body, otherwise the stored key is cleared (console-written SSM parameter, Identity provider, hub record, cache — best-effort) and the row is `configured: false` until a key is entered again; the journal note names the old and new host |

@@ -7,6 +7,7 @@
 | 第一次部署，从克隆仓库到第一个 Agent 答话 | [安装](install.md) |
 | 升到新版本 | [升级](upgrade.md)，先读[版本说明](release-notes.md)里目标版本的那一节 |
 | 把一套环境从账户里拆干净 | [卸载](uninstall.md) |
+| 让 Agent 读公司的文档 | [让 Agent 读文档](agent-documents.md) |
 | 命令停下了、报错了、平时要做什么、一步为什么这样做 | [常见问题](faq.md) |
 | 查一个部署变量是什么 | [部署变量](appendix-a-variables.md) |
 

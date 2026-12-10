@@ -38,7 +38,7 @@
 .v2-auth-icon.wait { background: var(--v2-primary-soft); color: var(--v2-primary); }
 .v2-auth-apply { margin-top: 10px; }
 .v2-auth-apply .sub { margin: 8px 0 0; font-size: 12.5px; }
-.v2-auth-alt { margin: 14px 0 0; text-align: center; }
+.v2-auth-alt { margin: 14px 0 0; text-align: center; font-size: 14px; color: var(--v2-ink-3); }
 .v2-auth-alt .v2-link { font-size: 14px; }
 
 /* no workspace granted: the notice + announcements, one column */

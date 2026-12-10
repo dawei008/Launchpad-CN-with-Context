@@ -18,7 +18,7 @@ the previous run's outputs instead of re-deriving them.
 
 What this deliberately does not provision, and why:
 
-* **memory / knowledge bases** — the substrate is the hub's `launchpad-memory`
+* **memory** — the substrate is the hub's `launchpad-memory`
   stack; a workspace in the hub's account+region inherits it (`memory` stage),
   any other workspace records `memory_unavailable_reason`. The
   **registry** stage only records `registry_id = local-<workspace_id>`.
@@ -1046,7 +1046,7 @@ def _stage_registry(ctx: BootstrapContext) -> str:
 
 # --- CN memory/KB ---
 def _stage_memory(ctx: BootstrapContext) -> str:
-    """Self-hosted Memory/KB: the substrate is the hub's launchpad-memory
+    """Self-hosted Memory: the substrate is the hub's launchpad-memory
     stack, so only a workspace in the hub's own account+region can use it (shared domain,
     per-workspace store id). Anywhere else degrades with a reason, like observability."""
     from app.services import memory_bootstrap as mb

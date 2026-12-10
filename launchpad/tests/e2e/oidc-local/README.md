@@ -74,7 +74,7 @@ called by the walk only where an operator would. The **backend** is restarted wi
 read-only function's name (the applications function's is derived from it) and a directory
 check every 60 seconds.
 
-The walk: somebody applies on the provider's page, reached from the console's sign-in page → a
+The walk: somebody applies on the provider's page, reached from the provider's sign-in page the console opens on → a
 login name outside the rule and a reserved one are refused by the entry → while the application
 waits, the applicant has no console session, the console no account, and the provider issues no
 code for `launchpad-web` or `coa-mcp-cli` → an administrator sees the application in Users and
@@ -106,8 +106,7 @@ the real backend before a deployed environment exists.
 ../../../backend/.venv/bin/python acceptance.py --items 21,23,24 --no-notice                 # the periodic directory check alone
 ../../../backend/.venv/bin/python acceptance.py --items 24 --without-directory-function      # must FAIL: the key outlives the person
 ../../../backend/.venv/bin/python acceptance.py --items 35 --applications-closed             # item 35 with the provider's application page closed by an operator
-../../../backend/.venv/bin/python acceptance.py --items 22 --end-user-identity               # item 27's second half, on COA's own service: a gateway WITHOUT the interceptor
-../../../backend/.venv/bin/python acceptance.py --items 22 --end-user-identity --interceptor # the same on a gateway the product's command attached the interceptor to
+../../../backend/.venv/bin/python acceptance.py --items 22 --end-user-identity               # item 27's second half, on COA's own service, behind the gateway's interceptor
 ./env.sh down
 ```
 
@@ -115,19 +114,14 @@ the real backend before a deployed environment exists.
 a member without any COA grant and the built-in administrator each call a COA tool through the
 console's "try a tool", and the driver reads COA's audit lines. Behind the backend are
 `delegation.py`'s loopback gateway and COA's dedicated service itself (`coa_service.py`; it
-needs COA's interpreter, `coa/.venv`, or a checkout named by `OIDC_E2E_COA_SRC`). The gateway
-is one of the two a deployment can have, and the driver finds out which by reading it
-(`GetGateway` on the loopback control plane), as it does on a deployed environment:
-
-- without `--interceptor` nobody attached the function: the carried path. The
-  built-in administrator's call reaches COA, which refuses it (`coa.identity.no_user`) and
-  writes the audit line the driver waits for;
-- with `--interceptor` the product's own command attached it
-  (`attach_policy_interceptor.py --apply`, as `lpcoa-deploy up` / `upgrade` run it):
-  the two users' tokens travel sealed, and the built-in administrator's call is
-  refused by the function. The driver checks the console's answer
-  (`gateway.data_identity_required`, reason `builtin_admin`) and that COA's log holds no line
-  of a call that named nobody.
+needs COA's interpreter, `coa/.venv`, or a checkout named by `OIDC_E2E_COA_SRC`). The gateway carries its interceptor,
+as every deployed one does: the product's own command attached it
+(`attach_policy_interceptor.py --apply`, as `lpcoa-deploy up` / `upgrade` run it). The two
+users' tokens travel sealed, and the built-in administrator's call is refused by the
+function. The driver checks the console's answer (`gateway.data_identity_required`, reason
+`builtin_admin`) and that COA's log holds no line of a call that named nobody. On a gateway
+without the interceptor nobody reads data and the item stops and says so (its own tests
+cover that; `run.py` walks such turns).
 
 Both options go with the whole set as well (`acceptance.py --end-user-identity`, with or
 without `--interceptor`: twelve items) — that is how the set is run on both kinds of
@@ -202,7 +196,7 @@ interceptor puts it on the call.
 | Piece | How |
 |---|---|
 | Backend | Real: it trades the sign-in's refresh token at the real Keycloak once per turn (and again during a turn that outlives its token), seals the token with the gateway's seal key and signs the principal token. It is restarted once with the settings a deployed console host has (the carrier and interceptor switches, the hub's role, the resource map a bootstrap writes). |
-| S3, KMS, IAM, the AgentCore control plane | Loopback (`aws_local.py`, and `Kms` in `delegation.py`), reached through `AWS_ENDPOINT_URL_<SERVICE>`: the artifacts bucket with the conditional writes the product uses, the hub's signing key, `PutRolePolicy`, and one gateway whose `UpdateGateway` replaces its configuration. |
+| S3, KMS, IAM, the AgentCore control plane, CloudWatch Logs | Loopback (`aws_local.py`, and `Kms` in `delegation.py`), reached through `AWS_ENDPOINT_URL_<SERVICE>`: the artifacts bucket with the conditional writes the product uses, the hub's signing key, `PutRolePolicy`, one gateway whose `UpdateGateway` replaces its configuration, and the two list operations that say whether the gateway's application logs are delivered (none are). |
 | Attaching the interceptor | Real: `backend/scripts/attach_policy_interceptor.py` — a dry run, `--apply`, later `--detach --apply` and `--apply` again — with the backend's interpreter, settings and ledger. The engine key and the first seal key are made beforehand by the functions the bootstrap stage calls. |
 | Agent runtime | A loopback endpoint that speaks `InvokeAgentRuntime` (`AWS_ENDPOINT_URL_BEDROCK_AGENTCORE`) and runs, per runtime session, the carrier and the SigV4 Gateway transport the deployer renders for that agent — the self-built Harness, the DeepSeek Harness and the plain `zip_runtime` template — signing as the agent's own execution role. |
 | Gateway | Loopback: names the caller by its IAM role and, while the control plane says the function is attached, runs the interceptor Lambda's own code on the request and on the response (`handler.handle`, its bundle reader over S3), then routes by target. Detached, it sends a request on as it came. |
@@ -239,10 +233,10 @@ What is walked, each once:
   for one 95-second turn and back; the hub renews the principal token with a freshly traded
   token sealed into it. With `--full-length-turn` there is also one 990-second turn on the
   real 15-minute lifetimes.
-- **LEGACY** — the carried path of a gateway without the interceptor (the token handed to a
-  Harness runtime in the clear, a `zip_runtime` agent reading nothing): detached with the
-  product's command, walked once, attached again. That path is due to be removed,
-  and this part with it.
+- **A gateway without its interceptor reads no data, and says why**: detached with the
+  product's command, a Harness turn and a `zip_runtime` turn are each handed a caller
+  reference with the reason `interceptor_missing` and no token, COA refuses the call and
+  names the reason; attached again, the next turn is sealed again.
 - Nothing of a token, a sealed value or the seal key is in a log, the ledger, a trace record
   or a bundle.
 

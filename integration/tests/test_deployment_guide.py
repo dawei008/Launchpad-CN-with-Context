@@ -46,7 +46,9 @@ FAQ = "faq.md"
 
 
 def test_the_guide_is_there() -> None:
-    assert set(TEXT) == {"README.md", *MAIN_LINE, FAQ, "appendix-a-variables.md", "release-notes.md"}, sorted(TEXT)
+    assert set(TEXT) == {
+        "README.md", *MAIN_LINE, FAQ, "agent-documents.md", "appendix-a-variables.md", "release-notes.md"
+    }, sorted(TEXT)
 
 
 def test_the_guide_stays_short() -> None:
@@ -59,8 +61,9 @@ def test_the_guide_stays_short() -> None:
     # 加一条、撤一条的命令必须写全。给到 670 行：“谁能申请账户，怎么把申请关掉”一条，申请默认开着，手册要写明
     # 谁能做什么、入口怎么限次、怎么关掉，关掉的那条命令必须写全。给到 680 行：“用的时候别的现象”里一行，说明在云上运行的
     # MCP 客户端（例如 Amazon Quick）暂时连不上、为什么连不上，免得有人去试。给到 690 行：“每个组件各有一个 VPC 的环境怎么卸”
-    # 一条，离开主机栈的 13 个网络资源没有脚本删，核对标签和按先后删的命令必须写全
-    limits = {"README.md": 40, "install.md": 150, "upgrade.md": 100, "uninstall.md": 280, FAQ: 690}
+    # 一条，离开主机栈的 13 个网络资源没有脚本删，核对标签和按先后删的命令必须写全。给到 720 行：“网关的应用日志会不会记下提问人的
+    # 数据令牌”一条，开了投递的环境里令牌被记进日志目标，怎么查、怎么关、已经记下的怎么处理，三段的命令必须写全
+    limits = {"README.md": 40, "install.md": 150, "upgrade.md": 100, "uninstall.md": 280, FAQ: 720}
     too_long = {name: lines_read(TEXT[name]) for name, limit in limits.items() if lines_read(TEXT[name]) > limit}
     assert not too_long, too_long
 

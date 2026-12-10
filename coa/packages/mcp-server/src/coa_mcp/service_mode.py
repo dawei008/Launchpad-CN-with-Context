@@ -57,6 +57,9 @@ logger = structlog.get_logger(__name__)
 
 PRINCIPAL_ENV = "MCP_SERVICE_PRINCIPAL"
 TABLE_ENV = "MCP_SERVICE_RATE_TABLE"
+# The namespaces table, read for the names of the data domains it lists (``NamespaceNames``).
+# Optional: without it the list carries the names recorded at a console opening only.
+DATA_DOMAIN_NAMES_TABLE_ENV = "MCP_SERVICE_DATA_DOMAIN_NAMES_TABLE"
 RUNTIME_ARN_PARAMETER_ENV = "MCP_SERVICE_RUNTIME_ARN_PARAMETER"
 RUNTIME_NAME_ENV = "MCP_SERVICE_RUNTIME_NAME"
 CA_PARAMETER_ENV = "MCP_SERVICE_CA_PARAMETER"
@@ -215,6 +218,7 @@ class ServiceConfig:
     calls_per_day: int = DEFAULT_CALLS_PER_DAY
     max_concurrent: int = DEFAULT_MAX_CONCURRENT
     cm_sessions: int = DEFAULT_CM_SESSIONS
+    data_domain_names_table: str | None = None
 
     @property
     def userinfo_url(self) -> str:
@@ -236,8 +240,8 @@ class ServiceControl:
     calls_per_day: int
     # What each open namespace was called when it was opened in the console
     # (``namespaceOpenings`` in the item): ``name``, ``displayName``, ``description``. A
-    # record for the list of data domains only; no call is decided by it, and a namespace
-    # without one (opened by an operator) is simply listed without a name.
+    # record for the list of data domains only, used there when the namespace's own record
+    # cannot be read (``NamespaceNames``); no call is decided by it.
     labels: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
 
 
@@ -385,6 +389,7 @@ def load_service_config(env: Mapping[str, str] | None = None) -> ServiceConfig |
         calls_per_day=_positive_int(env, CALLS_PER_DAY_ENV, DEFAULT_CALLS_PER_DAY),
         max_concurrent=_positive_int(env, MAX_CONCURRENT_ENV, DEFAULT_MAX_CONCURRENT),
         cm_sessions=cm_sessions,
+        data_domain_names_table=(env.get(DATA_DOMAIN_NAMES_TABLE_ENV) or "").strip() or None,
     )
 
 
@@ -495,6 +500,48 @@ def serve_session_scope(config: ServiceConfig, namespace_id: str, mcp_session_id
 
 
 # ── The shared gate: kill switch, namespace pin and call counters ───────────
+
+
+class NamespaceNames:
+    """What a namespace is called now: ``name``, ``displayName``, ``description`` of its own record.
+
+    For the list of data domains only, whichever way the namespace was opened to agents
+    (the console, or the initializer's action, which records no name) and whichever way
+    the user holds the grant. Read after the grant resolver said the user may view it; no
+    call is decided by it. ``None`` when there is no table to read, no record, or the read
+    failed: the list then falls back to the name recorded at a console opening.
+    """
+
+    def __init__(self, config: ServiceConfig, client: Any | None = None) -> None:
+        """``client`` is a DynamoDB client; by default one is created at first use."""
+        self._table = config.data_domain_names_table
+        self._client = client
+
+    def label(self, namespace_id: str) -> dict[str, str] | None:
+        """The names in ``namespace_id``'s record, cut to their lengths; ``None`` when there are none to read."""
+        if not self._table:
+            return None
+        if self._client is None:
+            self._client = boto3.client("dynamodb", config=_GATE_CLIENT_CONFIG)
+        try:
+            item = self._client.get_item(
+                TableName=self._table,
+                Key={"PK": {"S": f"NS#{namespace_id}"}, "SK": {"S": "METADATA"}},
+                ProjectionExpression="#name, displayName, description",
+                ExpressionAttributeNames={"#name": "name"},
+            ).get("Item")
+        except Exception as exc:  # noqa: BLE001 - a name is a label: an unreadable one is no name
+            logger.warning("service_namespace_name_unreadable", error=type(exc).__name__)
+            return None
+        if not isinstance(item, dict):
+            return None
+        label: dict[str, str] = {}
+        for key, limit in _LABEL_KEYS.items():
+            value = item.get(key)
+            text = value.get("S") if isinstance(value, dict) else None
+            if isinstance(text, str) and text.strip():
+                label[key] = text[:limit]
+        return label or None
 
 
 class CallGate:

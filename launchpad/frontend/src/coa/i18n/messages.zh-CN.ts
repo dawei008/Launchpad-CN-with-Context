@@ -2487,7 +2487,7 @@ export const MESSAGES_ZH_CN = {
   "The list could not be loaded.": "无法加载列表。",
   Partial: "部分",
   MCP: "MCP",
-  "MCP (service identity)": "MCP（服务身份）",
+  "MCP (an Agent, as the asker)": "MCP（Agent 代提问人）",
   "REST API": "REST API",
   "Tier 2 — NL→SQL": "第 2 层（结构化查询）— NL→SQL",
   "Tier 2 — VKG (Ontop)": "第 2 层（结构化查询）— VKG（Ontop）",

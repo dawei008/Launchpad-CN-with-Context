@@ -907,7 +907,7 @@ FINDINGS: tuple[tuple[str, str, str], ...] = (
     (
         "memory-store-delete-unguarded-purge",
         "reference",
-        "agent_delete_releases_kb>memory_delete_after_agent_gone@s3_slow_down/list_objects_v2 — "
+        "agent_delete>memory_delete_after_agent_gone@s3_slow_down/list_objects_v2 — "
         "the "
         "memory store's ledger row is deleted, then the unguarded S3 purge raises: 502 to the "
         "member, "
@@ -942,14 +942,6 @@ FINDINGS: tuple[tuple[str, str, str], ...] = (
         "message) is rendered as the assistant's reply, terminal `done`",
     ),
     (
-        "kb-force-delete-warnings-raw-text",
-        "reference",
-        "kb_force_delete_strips@os_iam_403/delete_index (every storage shape) — the KB force "
-        "delete's `cleanup_warnings` carry the raw seam text (the OpenSearch body with the IAM "
-        "sentence / root_cause, botocore's framing); knowledge-backend.md names the warnings, "
-        "not what they may carry (DOC)",
-    ),
-    (
         "cold-republish-failure-flips-to-active",
         "agent",
         "create>deploy_succeeds@<stage fault>/provision>redeploy_from_failed>"
@@ -982,13 +974,6 @@ FINDINGS: tuple[tuple[str, str, str], ...] = (
         "reference",
         "memory_delete_after_agent_gone@s3_delete_partial/delete_objects (probe) — the purge never "
         "reads a DeleteObjects 200's Errors[]; refused keys stay, the delete answers complete",
-    ),
-    (
-        "transient-embedding-fault-fails-document",
-        "reference",
-        "kb_ingest@bedrock_embed_throttle/embed (probe) — a transient embedding fault on one chunk "
-        "fails the document permanently (one attempt); the ingest never consults the shared "
-        "transient predicate",
     ),
     (
         "cleaned-canary-keeps-endpoint-blocker",

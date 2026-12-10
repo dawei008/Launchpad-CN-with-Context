@@ -106,9 +106,10 @@ def test_the_runtimes_own_role_may_write_the_counters_and_nothing_else_of_its_it
     """开放的数据域谁能改：专用 runtime 自己不能。它的角色对计数表只有这两条，更新时只许动这四个属性。"""
     stack = source("coa/infra/lib/stacks/services/mcp-stack.ts")
     assert '"dynamodb:Attributes": ["pk", "sk", "calls", "expiresAt"]' in stack
-    # 整个栈里碰 DynamoDB 的语句是五条：两条是专用 runtime 的（读控制项、写计数），三条是“开放给 Agent”那个函数的。
-    assert stack.count('actions: ["dynamodb:') == 5
-    assert stack.count('actions: ["dynamodb:GetItem"]') == 3 and stack.count('actions: ["dynamodb:UpdateItem"]') == 2
+    # 整个栈里碰 DynamoDB 的语句是六条：三条是专用 runtime 的（读控制项、写计数、读数据域记录里的名字），
+    # 三条是“开放给 Agent”那个函数的。读名字的那条不碰计数表。
+    assert stack.count('actions: ["dynamodb:') == 6
+    assert stack.count('actions: ["dynamodb:GetItem"]') == 4 and stack.count('actions: ["dynamodb:UpdateItem"]') == 2
 
 
 def test_the_console_function_may_write_the_open_set_and_its_record_and_nothing_else():

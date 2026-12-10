@@ -16,19 +16,16 @@ from app.core import naming
 from app.services import memory_bootstrap as mb
 from app.services import opensearch_ensure
 from app.services import opensearch_http as core
-from app.services.knowledge_selfhosted import SelfHostedKnowledgeBackend
-from tests.conftest import ws_ctx
-from tests.memory_fakes import FakeEmbedder, FakeOpenSearch, FakeS3, FakeSQS
+from tests.memory_fakes import FakeOpenSearch
 from tests.test_memory_bootstrap import SecOS
-from tests.test_memory_selfhosted import SUBSTRATE, T0
 
 CREDS = Credentials("AKIATEST", "secret", "token")
 EXISTS_BODY = json.dumps({
     "error": {
         "root_cause": [{"type": "resource_already_exists_exception",
-                        "reason": "index [launchpad-kb-x/abc] already exists"}],
+                        "reason": "index [launchpad-t1-memory/abc] already exists"}],
         "type": "resource_already_exists_exception",
-        "reason": "index [launchpad-kb-x/abc] already exists",
+        "reason": "index [launchpad-t1-memory/abc] already exists",
     },
     "status": 400,
 }).encode()
@@ -70,7 +67,7 @@ def _client(pool) -> core.OpenSearchHttp:
 
 # ── compatibility rule ───────────────────────────────────────────────────────────
 def test_identical_live_mapping_is_compatible_even_with_extra_dynamic_fields():
-    body = core.kb_index_body()
+    body = core.memory_index_body()
     live = _live(body)["idx"]
     live["mappings"]["properties"]["extra_dynamic"] = {"type": "text"}
     assert opensearch_ensure.index_compatibility_problems(body, live) == []
@@ -83,12 +80,13 @@ def test_identical_live_mapping_is_compatible_even_with_extra_dynamic_fields():
     (lambda p: p["embedding"]["method"].__setitem__("space_type", "l2"),
      "method.space_type 'l2' != 'cosinesimil'"),
     (lambda p: p["embedding"]["method"].__setitem__("name", "ivf"), "method.name 'ivf'"),
-    (lambda p: p.pop("kb_id"), "field 'kb_id' missing"),
-    (lambda p: p["kb_id"].__setitem__("type", "text"), "field 'kb_id' type 'text' != 'keyword'"),
+    (lambda p: p.pop("store_id"), "field 'store_id' missing"),
+    (lambda p: p["store_id"].__setitem__("type", "text"),
+     "field 'store_id' type 'text' != 'keyword'"),
     (lambda p: p["metadata"].__setitem__("enabled", True), "field 'metadata' enabled True"),
 ])
 def test_conflicting_live_mappings_are_incompatible(mutate, needle):
-    body = core.kb_index_body()
+    body = core.memory_index_body()
     live = _live(body)["idx"]
     mutate(live["mappings"]["properties"])
     problems = opensearch_ensure.index_compatibility_problems(body, live)
@@ -96,7 +94,7 @@ def test_conflicting_live_mappings_are_incompatible(mutate, needle):
 
 
 def test_a_live_index_without_knn_enabled_is_incompatible_for_a_vector_body():
-    body = core.kb_index_body()
+    body = core.memory_index_body()
     live = _live(body)["idx"]
     live["settings"]["index"]["knn"] = "false"
     assert opensearch_ensure.index_compatibility_problems(body, live) == [
@@ -120,7 +118,7 @@ def test_a_body_without_vectors_ignores_knn_but_still_checks_types():
 
 # ── the race against the real OpenSearchHttp ─────────────────────────────────────
 def test_stale_head_then_put_exists_is_ensured_not_created_when_compatible():
-    body = core.kb_index_body()
+    body = core.memory_index_body()
     pool = _RacePool(_live(body))
     assert opensearch_ensure.ensure_index(_client(pool), "idx", body) is False
     assert [m for m, _ in pool.calls] == ["HEAD", "PUT", "GET"]
@@ -128,7 +126,7 @@ def test_stale_head_then_put_exists_is_ensured_not_created_when_compatible():
 
 
 def test_stale_head_then_put_exists_raises_index_incompatible_when_it_conflicts():
-    body = core.kb_index_body()
+    body = core.memory_index_body()
     live = _live(body)
     live["idx"]["mappings"]["properties"]["embedding"]["dimension"] = 256
     with pytest.raises(opensearch_ensure.IndexIncompatible) as exc:
@@ -141,13 +139,13 @@ def test_stale_head_then_put_exists_raises_index_incompatible_when_it_conflicts(
 
 
 def test_alias_lookup_falls_back_to_the_single_backing_index():
-    body = core.kb_index_body()
+    body = core.memory_index_body()
     pool = _RacePool(_live(body, name="idx-000001"))
     assert opensearch_ensure.ensure_index(_client(pool), "idx", body) is False
 
 
 def test_other_400s_and_the_get_failing_propagate_unchanged():
-    body = core.kb_index_body()
+    body = core.memory_index_body()
 
     class _OtherPool(_RacePool):
         def request(self, method, url, body=None, headers=None):
@@ -179,15 +177,15 @@ def test_happy_path_creates_and_a_found_head_short_circuits():
             return SimpleNamespace(status=200, data=b'{"acknowledged":true}')
 
     pool = _Pool()
-    assert opensearch_ensure.ensure_index(_client(pool), "idx", core.kb_index_body()) is True
-    assert opensearch_ensure.ensure_index(_client(pool), "idx", core.kb_index_body()) is False
+    assert opensearch_ensure.ensure_index(_client(pool), "idx", core.memory_index_body()) is True
+    assert opensearch_ensure.ensure_index(_client(pool), "idx", core.memory_index_body()) is False
     assert pool.calls == ["HEAD", "PUT", "HEAD"]
 
 
 def test_concurrent_creators_end_with_one_index_and_no_error():
     """Eight threads race the same index on a pool whose HEAD is always stale (404) and
     whose PUT is atomic: exactly one creates, the rest are ensured, nobody raises."""
-    body = core.kb_index_body()
+    body = core.memory_index_body()
     lock = threading.Lock()
     state = {"created": 0}
 
@@ -202,7 +200,7 @@ def test_concurrent_creators_end_with_one_index_and_no_error():
                     state["created"] += 1
                     return SimpleNamespace(status=200, data=b'{"acknowledged":true}')
             return SimpleNamespace(
-                status=200, data=json.dumps(_live(core.kb_index_body())).encode()
+                status=200, data=json.dumps(_live(core.memory_index_body())).encode()
             )
 
     client = _client(_AtomicPool())
@@ -240,30 +238,6 @@ def _racing(fake: FakeOpenSearch, live_body: dict) -> None:
     fake.request = request
 
 
-def test_create_kb_losing_the_race_is_active_not_failed(client):
-    fakes = {"s3": FakeS3(), "opensearch": FakeOpenSearch(), "sqs": FakeSQS(),
-             "embedder": FakeEmbedder()}
-    backend = SelfHostedKnowledgeBackend(**fakes, clock=lambda: T0)
-    ws = ws_ctx(SUBSTRATE, region="cn-northwest-1")
-    _racing(fakes["opensearch"], core.kb_index_body())
-    kb = backend.create_kb(ws, "raced", "", {"mode": "upload"})
-    assert kb["status"] == "ACTIVE" and kb["failure_reasons"] == []
-
-
-def test_create_kb_losing_the_race_to_an_incompatible_index_is_failed_with_the_reason(client):
-    fakes = {"s3": FakeS3(), "opensearch": FakeOpenSearch(), "sqs": FakeSQS(),
-             "embedder": FakeEmbedder()}
-    backend = SelfHostedKnowledgeBackend(**fakes, clock=lambda: T0)
-    ws = ws_ctx(SUBSTRATE, region="cn-northwest-1")
-    wrong = core.kb_index_body()
-    wrong["mappings"]["properties"]["embedding"]["dimension"] = 384
-    _racing(fakes["opensearch"], wrong)
-    kb = backend.create_kb(ws, "raced-wrong", "", {"mode": "upload"})
-    assert kb["status"] == "FAILED"
-    assert "incompatible mapping" in kb["failure_reasons"][0]
-    assert "dimension 384 != 1024" in kb["failure_reasons"][0]
-
-
 def test_ensure_memory_substrate_treats_a_raced_index_as_reused():
     os_ = SecOS()
     inner_request = os_.request
@@ -288,7 +262,7 @@ def test_ensure_memory_substrate_treats_a_raced_index_as_reused():
         extractor_role_arn="arn:aws-cn:iam::111:role/extractor",
         agent_role_pattern="arn:aws-cn:iam::111:role/launchpad-agent-*",
     )
-    names = [naming.memory_index(), naming.jobs_index(), naming.kb_docs_index()]
+    names = [naming.memory_index(), naming.jobs_index()]
     assert seen == names
     assert [f"index {n}" for n in names] == [c for c in out["reused"] if c.startswith("index")]
     assert not [c for c in out["created"] if c.startswith("index")]

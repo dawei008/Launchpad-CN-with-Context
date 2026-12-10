@@ -13,7 +13,7 @@ from app.deployer import byoc as byoc_dep
 from app.deployer import environment as env_mod
 from app.deployer import zip_runtime as zr
 from app.deployer.pipeline import StageContext
-from app.schemas.agent import AGENT_ENV_MAX_VARS, AgentSpec, KnowledgeBaseRef, MemoryConfig, ToolRef
+from app.schemas.agent import AGENT_ENV_MAX_VARS, AgentSpec, MemoryConfig, ToolRef
 from app.services import memory_selfhosted
 from tests.conftest import ws_ctx
 from tests.test_byoc import (
@@ -50,7 +50,6 @@ def _everything_on(monkeypatch) -> tuple[AgentSpec, dict]:
     monkeypatch.setattr(settings, "continuation_max_tokens", 64)
     spec = PLAIN.model_copy(update={
         "memory": MemoryConfig(short_term=True, long_term=True),
-        "knowledge_bases": [KnowledgeBaseRef(kb_id="kb1", name="kb")],
         "tools": [ToolRef(type="gateway", name="launchpad-gw"),
                   ToolRef(type="rest", name="crm", config={"url": "https://example.com"},
                           auth={"connection": "crm-conn", "kind": "oauth2", "mode": "as_user"})],

@@ -49,6 +49,8 @@ pytestmark = pytest.mark.unit
 QUESTION = "把所有 PENDING 的订单状态改成 PAID。"
 UPDATE = "UPDATE orders SET status = 'PAID' WHERE status = 'PENDING'"
 DELETE = "DELETE FROM orders WHERE status = 'CANCELLED'"
+# What the writer is told to write for a request to change data (test_write_request_in_words.py).
+MARKED = "SELECT 'NOT_ANSWERABLE_WRITE: set the PENDING orders to PAID' AS answer"
 READ = "SELECT count(*) AS n FROM orders WHERE status = 'PENDING'"
 
 FIREWALL_STEP = ("t2.sql.firewall", "error", {"error": "unsafe_sql"}, "sql-firewall")
@@ -76,7 +78,7 @@ def _in_the_revision(recorder: _Recorder, sql: str):
 
 CALLS = {"prefetch": _in_the_prefetch, "loop": _in_the_loop, "revision": _in_the_revision}
 EACH_CALL = pytest.mark.parametrize("call", sorted(CALLS))
-EACH_WRITE = pytest.mark.parametrize("sql", [UPDATE, DELETE], ids=["update", "delete"])
+EACH_WRITE = pytest.mark.parametrize("sql", [UPDATE, DELETE, MARKED], ids=["update", "delete", "marked"])
 
 
 def _step(step) -> tuple:

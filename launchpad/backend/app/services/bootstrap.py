@@ -3,7 +3,7 @@
 Reads the CDK stack outputs, writes the resource map into ``config/launchpad.yaml``,
 registers the model providers' keys (AgentCore Identity API-key providers), then
 ensures the environment's AgentCore Gateway (with no target),
-X-Ray Transaction Search and the self-hosted Memory/KB substrate (this
+X-Ray Transaction Search and the self-hosted Memory substrate (this
 environment's ``launchpad-memory-<env>`` stack on its own ``launchpad-memory-domain-<env>``
 OpenSearch domain — an absent stack degrades instead of failing
 bootstrap) exist. The Registry is local and only records its id.
@@ -635,7 +635,7 @@ def run_bootstrap(
     )
 
     # --- CN memory/KB ---
-    # The self-hosted Memory/KB substrate is the launchpad-memory stack. Absent
+    # The self-hosted Memory substrate is the launchpad-memory stack. Absent
     # stack ⇒ the console degrades (memory.not_provisioned) instead of failing bootstrap.
     from app.services import agent_iam
     from app.services import memory_bootstrap as mb

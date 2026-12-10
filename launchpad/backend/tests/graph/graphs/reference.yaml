@@ -5,19 +5,10 @@
 # names the guard; a dependency the contracts do not name is a `gap:` row.
 graph: reference
 module: all
-entity: references between agents, knowledge bases, memories, datasets, evaluators, runs and canaries
+entity: references between agents, memories, datasets, evaluators, runs and canaries
 initial: wired
 
 contracts:
-  API_KB_DELETE:
-    doc: docs/api.md
-    section: "Console Knowledge Bases API › DELETE"
-    quote: >-
-      `409 kb.has_attached_agents` while agents mount it; `force=true` strips it from every mounted
-      agent's spec first … hidden-by-visibility agents included, in one transaction … each stripped
-      agent is marked `kb_stale` … a strip is not a publish (no spec snapshot … the response adds
-      `stripped_agents: [{id, name}]` … `force` is an administrator's override … a member's
-      `?force=true` is `403 auth.forbidden` whether or not anything mounts the KB
   API_MEMORY_RESOURCE_DELETE:
     doc: docs/api.md
     section: "Console Memory API › DELETE /api/memory/resources/{memory_id}"
@@ -106,42 +97,8 @@ nodes:
   - id: run_done_dataset_gone
   - id: canary_done
   - id: canary_done_evaluator_gone
-  # The forced KB delete leaves the agent wired to
-  # everything but the KB — a node of its own, so the KB's own 404 and the clean scan are edges
-  - id: kb_gone
 
 edges:
-  - id: kb_delete_mounted
-    from: wired
-    to: wired
-    kind: refusal
-    via: DELETE /api/knowledge-bases/{kb} while an active agent's spec mounts it
-    expect: {status: 409, code: kb.has_attached_agents, kb_kept: true}
-    cites: [API_KB_DELETE]
-    ui: {page: /v2/knowledge-bases, view: null, controls: [v2-confirm-ok]}
-  - id: kb_force_delete_strips
-    from: wired
-    to: kb_gone
-    via: DELETE /api/knowledge-bases/{kb}?force=true while an active agent's spec mounts it
-    expect: {status: 200, stripped: [agent], agent_spec_mounts: [], kb_stale: true, snapshot_rows: +0, scan: clean}
-    cites: [API_KB_DELETE]
-    ui: {page: /v2/knowledge-bases, view: null, controls: [v2-confirm-ok]}
-  - id: kb_force_delete_member
-    from: wired
-    to: wired
-    kind: refusal
-    via: a member's DELETE /api/knowledge-bases/{kb}?force=true while an active agent's spec mounts it
-    expect: {status: 403, code: auth.forbidden, agent_spec_mounts: [kb], kb_kept: true}
-    cites: [API_KB_DELETE]
-    ui: {page: /v2/knowledge-bases, view: null, controls: [v2-confirm-ok]}
-  - id: kb_delete_again
-    from: kb_gone
-    to: kb_gone
-    kind: refusal
-    via: DELETE /api/knowledge-bases/{kb} a second time
-    expect: {status: 404, code: kb.not_found}
-    cites: [API_NOT_FOUND]
-    ui: {page: /v2/knowledge-bases, view: null, controls: [v2-confirm-ok]}
   - id: memory_delete_pinned
     from: wired
     to: wired
@@ -182,13 +139,13 @@ edges:
     expect: {status: 409, code: agent.in_use, canaries: [{id, name, status, stage}], runs: [{id, name, status}], agent_kept: active, canary_kept: running, scan: "no canary naming a missing / deleted Agent"}
     cites: [AGENTS_1_1, AGENTS_1_3, UO_8_AGENT_IN_USE, LEDGER_CP]
     ui: {page: /v2/agents, view: detail, controls: [v2-agent-delete, v2-confirm-ok]}
-  - id: agent_delete_releases_kb
+  - id: agent_delete
     from: wired
     to: agent_gone
-    via: DELETE /api/agents/{id} (no canary, no ACTIVE run), then DELETE /api/knowledge-bases/{kb}
-    expect: {agent_status: deleted, kb_delete_status: 200}
-    cites: [API_KB_DELETE]
-    ui: {page: /v2/knowledge-bases, view: null, controls: [v2-confirm-ok]}
+    via: DELETE /api/agents/{id} (no canary, no ACTIVE run)
+    expect: {agent_status: deleted}
+    cites: [AGENTS_1_1, AGENTS_1_3]
+    ui: {page: /v2/agents, view: detail, controls: [v2-agent-delete, v2-confirm-ok]}
   - id: memory_delete_after_agent_gone
     from: agent_gone
     to: agent_gone_memory_gone

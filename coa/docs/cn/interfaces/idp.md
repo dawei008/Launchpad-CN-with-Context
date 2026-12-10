@@ -827,10 +827,13 @@ verifies until it expires.
 
 ## 8a. Applying for an account
 
-A person without an account applies on **the realm's own registration page** — reached from
-the Launchpad console's sign-in page, which sends the browser there with an ordinary
-authorization request plus `prompt=create`. The page is Keycloak's; the console never sees
-what is typed on it.
+A person without an account applies on **the realm's own registration page**. Opening the
+Launchpad console without a session leads to the realm's sign-in page, and its "申请账户" link
+(Keycloak's own, shown while the realm allows registration) opens the registration page in the
+same sign-in request. Where the console shows its own sign-in page first (after a sign-out, a
+refused sign-in), its "申请账户" button sends the browser there with an ordinary authorization
+request plus `prompt=create`. The page is Keycloak's; the console never sees what is typed on
+it.
 
 | Item | Value |
 |---|---|
@@ -904,7 +907,7 @@ Launchpad console's look:
 
 | Piece | Where | Notes |
 |---|---|---|
-| Login theme `platform` | `idp/keycloak/themes/platform/login/`, copied into the image (`/opt/keycloak/themes/platform`) | **Style sheets only**: `theme.properties` names Keycloak's own `keycloak.v2` as the parent, adds `css/platform.css` after the parent's sheet and sets `darkMode=false`. No template and no message file of ours: every page, field and text stays Keycloak's (the texts this deployment rewords are realm localization, §8a), so an image upgrade brings no template to merge |
+| Login theme `platform` | `idp/keycloak/themes/platform/login/`, copied into the image (`/opt/keycloak/themes/platform`) | **Style sheets and one page**: `theme.properties` names Keycloak's own `keycloak.v2` as the parent, adds `css/platform.css` after the parent's sheet and sets `darkMode=false`. The sign-in page is laid out like the console's own sign-in page: the product's introduction on the left (title, a sentence, four steps), the card on the right. For that the theme carries `login.ftl`, Keycloak's own file with one line added that includes `platform-hero.ftl`; `idp/tests/test_login_theme.py` checks the rest against the hash of Keycloak's file, so an image upgrade to another Keycloak version fails there until `login.ftl` is taken again. The introduction prints realm localization only (`registration.SIGN_IN_PAGE`, the console's own words, held to them by the same test), escaped like Keycloak's texts, and is left out while the realm does not have the words. Every other page, field and text stays Keycloak's (the texts this deployment rewords are realm localization, §8a), with no message file of ours. Changing the theme changes the image: the identity stack's task is replaced at the upgrade, and sign-in is unavailable for about 90 seconds |
 | What the realm says | `loginTheme = platform`; `displayNameHtml` = three `span`s (product name, the small region tag, the realm's display name) that the sheet lays out where the console has its top bar | re-applied on every run of the initializer. The markup is a constant of `idp_init.py`, never input |
 | Values | the console's design variables, the same names (`--lp-*`), the two Open Sans files and the mark | `integration/tests/test_sign_in_pages_look.py` fails when one side changes and the other does not |
 | Account theme `platform` | `idp/keycloak/themes/platform/account/`, in the same directory the image copies; `accountTheme = platform` in the realm | **One script, no template**: `theme.properties` names Keycloak's own `keycloak.v3` (a single-page application) as the parent and adds `js/no-mailbox.js` after Keycloak's script. The page keeps Keycloak's look. What the script does is below |

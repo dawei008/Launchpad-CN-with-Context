@@ -13,7 +13,6 @@ import { classicWorkspacesToV2 } from "./v2/pages/workspaces/classicUrl";
 import { classicAnnouncementsToV2 } from "./v2/pages/announcements/classicUrl";
 import { classicVideosToV2, legacyVideoManagementToV2 } from "./v2/pages/videos/classicUrl";
 import { classicRegistryToV2 } from "./v2/pages/registry/classicUrl";
-import { classicKnowledgeBasesToV2 } from "./v2/pages/knowledge/classicUrl";
 import { classicChatToV2 } from "./v2/pages/chat/classicUrl";
 import { classicObservabilityToV2 } from "./v2/pages/observability/classicUrl";
 import { classicMemoryToV2 } from "./v2/pages/memory/classicUrl";
@@ -54,7 +53,6 @@ const V2Experiments = lazy(() =>
   import("./v2/pages/Experiments").then((m) => ({ default: m.V2Experiments })),
 );
 const V2Registry = lazy(() => import("./v2/pages/Registry").then((m) => ({ default: m.V2Registry })));
-const V2KnowledgeBases = lazy(() => import("./v2/pages/KnowledgeBases").then((m) => ({ default: m.V2KnowledgeBases })));
 const V2Chat = lazy(() => import("./v2/pages/Chat").then((m) => ({ default: m.V2Chat })));
 const V2Observability = lazy(() => import("./v2/pages/Observability").then((m) => ({ default: m.V2Observability })));
 const V2Memory = lazy(() => import("./v2/pages/Memory").then((m) => ({ default: m.V2Memory })));
@@ -175,7 +173,6 @@ export default function App() {
                 <Route path="eval/online" element={<V2Online />} />
                 <Route path="eval/experiments" element={<V2Experiments />} />
                 <Route path="registry" element={<V2Registry />} />
-                <Route path="knowledge-bases" element={<V2KnowledgeBases />} />
                 <Route path="chat" element={<V2Chat />} />
                 <Route path="observability" element={<V2Observability />} />
                 <Route path="memory" element={<V2Memory />} />
@@ -209,7 +206,6 @@ export default function App() {
               <Route path="agents/:agentId" element={<AgentDetailRedirect />} />
               <Route path="create" element={<LegacyCreateRedirect />} />
               <Route path="registry" element={<ClassicRedirect toV2={classicRegistryToV2} />} />
-              <Route path="knowledge-bases" element={<ClassicRedirect toV2={classicKnowledgeBasesToV2} />} />
               <Route path="memory" element={<ClassicRedirect toV2={classicMemoryToV2} />} />
               <Route path="chat" element={<ClassicRedirect toV2={classicChatToV2} />} />
               <Route path="observability" element={<ClassicRedirect toV2={classicObservabilityToV2} />} />

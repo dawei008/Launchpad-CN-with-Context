@@ -62,8 +62,8 @@ export function optionOffered(caps: MethodCapabilities | null, method: string, f
   return !own || own[field].includes(value);
 }
 
-/** The boolean members (`memory`, `knowledge_bases`) of a method's declaration. */
-export function flagOffered(caps: MethodCapabilities | null, method: string, field: "memory" | "knowledge_bases"): boolean {
+/** The boolean member (`memory`) of a method's declaration. */
+export function flagOffered(caps: MethodCapabilities | null, method: string, field: "memory"): boolean {
   const own = caps?.[method];
   return !own || own[field];
 }
@@ -242,36 +242,6 @@ export interface AttachableSkill {
   description: string;
   path: string;
 }
-// A managed KB offered by the catalog (only ACTIVE + MANAGED are selectable).
-export interface AttachableKb {
-  kb_id: string;
-  name: string;
-  description?: string;
-  status?: string;
-  type?: string;
-}
-// The redundant KB reference stored in the agent spec (name/description carried
-// so the wizard can still render a chip if the KB later leaves the catalog).
-interface KbRef {
-  kb_id: string;
-  name: string;
-  description: string;
-}
-
-/** Only ACTIVE managed KBs are selectable; the catalog may already exclude
- *  non-managed KBs, so the type guard is defensive. */
-export const selectableKbs = <T extends AttachableKb>(catalog: T[]) =>
-  catalog.filter((k) => k.status === "ACTIVE" && (k.type == null || k.type === "MANAGED"));
-
-/** Resolve a KB id to its name/description, preferring the live catalog and
- *  falling back to the loaded spec so out-of-catalog KBs keep their label. */
-export const resolveKb = (id: string, catalog: AttachableKb[], specKbs: KbRef[]): KbRef => {
-  const cat = catalog.find((k) => k.kb_id === id);
-  if (cat) return { kb_id: id, name: cat.name, description: cat.description ?? "" };
-  const stored = specKbs.find((k) => k.kb_id === id);
-  return { kb_id: id, name: stored?.name ?? id, description: stored?.description ?? "" };
-};
-
 /** Gateway configs of a loaded spec. ``tools`` is the attachment's exact callable
  *  list (a reviewed narrowing or the record's declared tools) — it must survive an
  *  edit, or a redeploy would widen the attachment to the record's whole target. */
@@ -437,7 +407,6 @@ export interface AgentForm {
   selectedMcp: string[];
   /** APPROVED A2A records (other Launchpad agents) mounted as ask_<agent> tools */
   selectedAgents: string[];
-  selectedKbs: string[];
   skills: string[];
   /** harness expert override; null ⇒ derived from attachments / Skills / native tools */
   allowedTools: string[] | null;
@@ -487,7 +456,6 @@ export const emptyAgentForm = (method: AgentMethod = "harness"): AgentForm => ({
   selectedGateway: [],
   selectedMcp: [],
   selectedAgents: [],
-  selectedKbs: [],
   skills: [],
   allowedTools: null,
   nativeTools: method === "harness" ? [...DEFAULT_HARNESS_NATIVE_TOOLS] : [],
@@ -528,7 +496,6 @@ export interface StoredAgentSpec {
   skills?: string[];
   allowed_tools?: string[] | null;
   native_tools?: HarnessNativeTool[];
-  knowledge_bases?: KbRef[];
   memory?: { long_term?: boolean; memory_id?: string | null };
   protocol?: "http" | "a2a";
   a2a_skills?: { id?: string; name?: string; description?: string; tags?: string[] }[];
@@ -541,9 +508,8 @@ export interface StoredAgentSpec {
   policy_ids?: string[];
 }
 
-/** What a loaded agent contributes besides the form itself: the gateway configs and
- *  knowledge-base descriptors a re-publish must carry even if the live catalogs no
- *  longer list them, the custom (non-registry) Skill chips, and the stored upload. */
+/** What a loaded agent contributes besides the form itself: the gateway configs a
+ *  re-publish must carry even if the live catalogs no longer list them, the custom (non-registry) Skill chips, and the stored upload. */
 /** a2a attachment configs of a loaded spec, by ref name — re-published verbatim when the
  *  record no longer appears in the catalog (disabled / registry down) */
 export type StoredA2aConfig = Record<string, NonNullable<StoredTool["config"]>>;
@@ -551,7 +517,6 @@ export type StoredA2aConfig = Record<string, NonNullable<StoredTool["config"]>>;
 export interface StoredAgentExtras {
   storedGatewayConfig: StoredGatewayConfig;
   storedA2aConfig: StoredA2aConfig;
-  specKbs: KbRef[];
   customSkills: { name: string; path: string }[];
   byocUploadId: string | null;
 }
@@ -586,7 +551,6 @@ export function formFromStoredSpec(
     // an mcp tool carrying auth is an Identity row, not a catalog pick
     selectedMcp: tools.filter((x) => x.type === "mcp" && !isAuthTool(x)).map((x) => x.name),
     selectedAgents: tools.filter((x) => x.type === "a2a").map((x) => x.name),
-    selectedKbs: (spec.knowledge_bases ?? []).map((k) => k.kb_id),
     skills: spec.skills ?? [],
     allowedTools: spec.allowed_tools ?? null,
     nativeTools: method === "harness" ? spec.native_tools ?? [] : [],
@@ -644,7 +608,6 @@ export function formFromStoredSpec(
     extras: {
       storedGatewayConfig,
       storedA2aConfig,
-      specKbs: spec.knowledge_bases ?? [],
       // custom (non-registry) skill paths get their chip name from the path tail
       customSkills: (spec.skills ?? [])
         .filter((p) => p.includes("/agent-skills/"))
@@ -664,7 +627,6 @@ export interface AgentFormCatalogs {
   storedGatewayConfig: StoredGatewayConfig;
   /** a2a configs carried by a loaded spec (same re-publish guarantee) */
   storedA2aConfig?: StoredA2aConfig;
-  kbInfo: (id: string) => KbRef;
 }
 
 // A2A attachments as ToolRefs. The live catalog row wins (it carries the
@@ -818,7 +780,6 @@ export function buildOrdinarySpec(form: AgentForm, cat: AgentFormCatalogs): Agen
     ...(method === "zip_runtime" && protocol === "http" && form.toolkits.length
       ? { toolkits: form.toolkits }
       : {}),
-    ...(form.selectedKbs.length ? { knowledge_bases: form.selectedKbs.map(cat.kbInfo) } : {}),
     ...((method === "harness" || method === "zip_runtime") && skills.length ? { skills } : {}),
     ...(method === "harness"
       ? { allowed_tools: form.allowedTools, native_tools: form.nativeTools }

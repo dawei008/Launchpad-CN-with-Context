@@ -2635,6 +2635,12 @@
   "logs:DeleteResourcePolicy": [
    "permissions"
   ],
+  "logs:DescribeDeliveries": [
+   "list"
+  ],
+  "logs:DescribeDeliverySources": [
+   "list"
+  ],
   "logs:DescribeLogGroups": [
    "list"
   ],

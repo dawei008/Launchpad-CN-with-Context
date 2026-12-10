@@ -96,8 +96,8 @@ export function RolesTab({
         setUncalibrated({ role, pick, calibrated: detail.calibrated_models ?? [] });
         return;
       }
-      // the embedding role is the registry's active row — while a knowledge-base
-      // or memory index holds documents the server refuses the change (409
+      // the embedding role is the registry's active row — while a memory index
+      // holds documents the server refuses the change (409
       // embedding.reindex_required, `services/embedding_guard.py`); say what to do, not a code
       if (err instanceof ApiError && err.code === "embedding.reindex_required") {
         toast("error", t("modelProviders.roles.embeddingReindex"));

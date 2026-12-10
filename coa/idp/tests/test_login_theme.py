@@ -11,10 +11,14 @@ copies - are held together here. What the pages look like is checked against the
 
 from __future__ import annotations
 
+import hashlib
+import json
 import pathlib
 import re
 
 import idp_init
+import pytest
+import registration
 
 KEYCLOAK = pathlib.Path(__file__).resolve().parents[1] / "keycloak"
 THEME = KEYCLOAK / "themes" / idp_init.LOGIN_THEME / "login"
@@ -51,15 +55,18 @@ def test_the_image_copies_the_theme_the_realm_names():
     assert (THEME / "theme.properties").is_file()
 
 
-def test_the_theme_is_style_sheets_on_top_of_keycloaks_own_pages():
+def test_the_theme_is_style_sheets_and_one_page_of_its_own_on_top_of_keycloaks():
     properties = _properties()
-    # Keycloak's own pages and messages underneath: no template of ours to carry across an upgrade.
+    # Keycloak's own pages and messages underneath; of ours only the sign-in page's introduction.
     assert properties["parent"] == "keycloak.v2"
     assert properties["styles"].split() == ["css/styles.css", "css/platform.css"]
     # The console has no dark palette; without this the parent follows the browser's preference.
     assert properties["darkMode"] == "false"
     files = sorted(str(path.relative_to(THEME)) for path in THEME.rglob("*") if path.is_file())
     assert files == [
+        "LICENSE-icons.txt",
+        "login.ftl",
+        "platform-hero.ftl",
         "resources/css/platform.css",
         "resources/fonts/LICENSE.txt",
         "resources/fonts/open-sans-400.woff2",
@@ -67,6 +74,76 @@ def test_the_theme_is_style_sheets_on_top_of_keycloaks_own_pages():
         "resources/img/logo.svg",
         "theme.properties",
     ]
+
+
+# keycloak.v2/login/login.ftl of the image's Keycloak, as the vendor ships it (sha256 of the file in
+# org.keycloak.keycloak-themes-<version>.jar). A new Keycloak version means taking its file again.
+KEYCLOAK_VERSION = "26.8.2"
+KEYCLOAKS_LOGIN_FTL = "c9ec5c28a14aa30f0d6887044f431c2c04cbe1ad7732c1bf4a1c3c89250efe31"
+OUR_LINE = '        <#include "platform-hero.ftl"><#-- platform: the product\'s introduction beside the card -->\n'
+
+
+def test_the_sign_in_page_is_keycloaks_own_with_one_line_added():
+    dockerfile = (KEYCLOAKS := KEYCLOAK / "Dockerfile").read_text(encoding="utf-8")
+    assert f"quay.io/keycloak/keycloak:{KEYCLOAK_VERSION}@" in dockerfile, f"{KEYCLOAKS}: take login.ftl again"
+    ours = (THEME / "login.ftl").read_text(encoding="utf-8")
+    header, _, body = ours.partition("-->\n")
+    assert header.startswith("<#--") and f"Keycloak {KEYCLOAK_VERSION}'s own keycloak.v2/login/login.ftl" in header
+    assert body.count(OUR_LINE) == 1
+    # the line sits in the "form" section, before Keycloak's form
+    assert '<#elseif section = "form">\n' + OUR_LINE + '        <div id="kc-form">' in body
+    assert hashlib.sha256(body.replace(OUR_LINE, "").encode("utf-8")).hexdigest() == KEYCLOAKS_LOGIN_FTL
+
+
+def test_the_introduction_is_on_the_sign_in_page_only():
+    including = sorted(path.name for path in THEME.glob("*.ftl") if "platform-hero.ftl" in path.read_text("utf-8"))
+    assert including == ["login.ftl"]
+
+
+def test_the_introduction_prints_only_the_realm_s_words_and_escapes_them():
+    hero = (THEME / "platform-hero.ftl").read_text(encoding="utf-8")
+    template = re.sub(r"<#--.*?-->", "", hero, flags=re.S)
+    printed = re.findall(r"\$\{(.*?)\}", template)
+    # every interpolation is msg() of a constant key, printed the way Keycloak prints its texts:
+    # escaped (the templates' output format is HTML), never ?no_esc, never a sanitizer to let markup in
+    assert printed and all(re.fullmatch(r'msg\("lp[A-Za-z]+"\)', item) for item in printed), printed
+    for opening in ("?no_esc", "kcSanitize", "?html", "<#noautoesc", "<#outputformat", "url.", "login.", "message"):
+        assert opening not in template, opening
+    keys = set(re.findall(r'msg\("(lp[A-Za-z]+)"\)', template))
+    for locale in registration.LOCALES:
+        assert keys <= set(registration.SIGN_IN_PAGE[locale]), locale
+        assert keys <= set(registration.MESSAGES[locale]), locale
+    # left out while the realm does not have the words yet (msg() answers the key itself)
+    assert template.lstrip().startswith('<#if msg("lpHeroTitle") != "lpHeroTitle">')
+
+
+FRONTEND_LOCALES = pathlib.Path(__file__).resolve().parents[3] / "launchpad" / "frontend" / "src" / "locales"
+STEPS = (("Create", "create"), ("Deploy", "deploy"), ("Invoke", "invoke"), ("Observe", "observe"))
+
+
+@pytest.mark.parametrize("locale", registration.LOCALES)
+def test_the_introduction_says_what_the_console_s_sign_in_page_says(locale):
+    console = json.loads((FRONTEND_LOCALES / locale / "common.json").read_text(encoding="utf-8"))["auth"]["v2"]
+    page = registration.SIGN_IN_PAGE[locale]
+    assert page["lpHeroTitle"] == console["heroTitle"]
+    assert page["lpHeroBody"] == console["heroBody"]
+    for ours, theirs in STEPS:
+        assert page[f"lpStep{ours}Title"] == console["steps"][theirs]["title"]
+        assert page[f"lpStep{ours}Body"] == console["steps"][theirs]["body"]
+    assert set(console["steps"]) == {theirs for _ours, theirs in STEPS}
+
+
+def test_the_card_has_a_title_of_the_console_s_words():
+    # Keycloak's own title is "登录到您的账户" / "Sign in to your account"; the console's card says 登录.
+    assert registration.SIGN_IN_PAGE["zh-CN"]["loginAccountTitle"] == "登录"
+    assert registration.SIGN_IN_PAGE["en"]["loginAccountTitle"] == "Sign in"
+
+
+def test_the_drawings_are_the_console_s_and_their_license_is_carried():
+    hero = (THEME / "platform-hero.ftl").read_text(encoding="utf-8")
+    markup = re.sub(r"<#--.*?-->", "", hero, flags=re.S)
+    assert markup.count("<svg ") == 4 and "<script" not in markup and " on" not in markup
+    assert "ISC License" in (THEME / "LICENSE-icons.txt").read_text(encoding="utf-8")
 
 
 def test_the_sheet_refers_to_files_the_theme_has_and_to_nothing_outside_it():

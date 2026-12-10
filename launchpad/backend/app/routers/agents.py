@@ -129,10 +129,6 @@ def _agent_out(agent: Agent, deployment: Deployment | None = None) -> dict[str, 
         "redeploying": False,
         "last_deploy_failed": agent.status == "active" and bool(agent.error),
         "last_deploy_error": agent.error if agent.status == "active" and agent.error else None,
-        # a forced KB delete stripped a mount this agent's live Runtime still carries
-        # as a retrieval tool — "re-publish to drop the deleted KB"; cleared by the next publish
-        "kb_stale": bool(agent.last_strip),
-        "last_strip": agent.last_strip,
         "spec": agent.spec,
         # Server-owned; None for every ordinary agent. The console renders the
         # SYSTEM chip and disables the protected actions from this, never from spec.
@@ -415,7 +411,7 @@ def create_agent(
         raise agent_names.name_exists_error(
             spec.name, agent_names.visible_holder_id(db, viewer, existing)
         )
-    # every KB / memory the spec pins must be visible to the caller (isolation) —
+    # every memory / skill bundle the spec pins must be visible to the caller (isolation) —
     # answered before the model / tool-auth / policy checks describe anything
     agent_access.check_pins(db, viewer, ws.context, spec.model_dump())
     _require_spec_models_available(spec, ws, identity)

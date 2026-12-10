@@ -101,7 +101,6 @@ def test_ensure_memory_substrate_creates_then_reuses():
     assert out["created"] == [
         "index launchpad-t1-memory",
         "index launchpad-t1-jobs",
-        "index launchpad-t1-kb-docs",
         "security role launchpad_memory_rw_t1",
         "role mapping launchpad_memory_rw_t1",
     ]
@@ -121,7 +120,7 @@ def test_ensure_memory_substrate_creates_then_reuses():
     }
     again = mb.ensure_memory_substrate(os_, **kw)
     # the reused memory index also reports its v2 mapping check (nothing to add)
-    assert again["created"] == [] and len(again["reused"]) == 6
+    assert again["created"] == [] and len(again["reused"]) == 5
     assert "mapping launchpad-t1-memory v2 fields" in again["reused"]
     assert len([r for r in os_.requests if r[0] == "PUT"]) == 2  # no second PUT
 
@@ -215,7 +214,7 @@ def test_ensure_memory_substrate_second_pass_is_all_reused_with_zero_puts():
 
     assert out["created"] == []
     assert set(out["reused"]) == {
-        "index launchpad-t1-memory", "index launchpad-t1-jobs", "index launchpad-t1-kb-docs",
+        "index launchpad-t1-memory", "index launchpad-t1-jobs",
         "mapping launchpad-t1-memory v2 fields",  # present → no PUT
         "security role launchpad_memory_rw_t1", "role mapping launchpad_memory_rw_t1",
     }

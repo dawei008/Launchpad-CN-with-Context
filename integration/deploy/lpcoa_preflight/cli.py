@@ -260,7 +260,7 @@ def _command_check(args: argparse.Namespace, out: _Output, clients_for: ClientsF
         "ok": (not failed) if args.execute else None,
         "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "calls": reader.calls, "follow_up_calls": reader.notes,
-        "checks": run.checks, "skipped": run.skipped,
+        "checks": run.checks, "skipped": run.skipped, "unconfirmed": run.unconfirmed,
         "manual": list(step.manual_pre if phase == "pre" else step.manual_post)
         + (guard.shared_object_notes(names.values) if (step.id, phase) in SHARED_OBJECT_REMINDERS else []),
         "delegated": step.delegated, "data": run.data,
@@ -272,6 +272,9 @@ def _command_check(args: argparse.Namespace, out: _Output, clients_for: ClientsF
     if function is None:
         out.say(f"步骤 {step.id}（{phase}）没有脚本能做的检查：{step.delegated or '见 manual'}")
     out.say(f"步骤 {step.id}（{phase}）：{len(run.checks) - len(failed)}/{len(run.checks)} 项通过" + (f"；没过的：{', '.join(failed)}" if failed else ""))
+    for entry in run.unconfirmed:
+        # 读不到不是通过：单独说出来，免得被“N/N 项通过”盖过去
+        out.say(f"没能确认的：{entry['id']}——{entry['reason']}")
     return EXIT_FAILED if failed else EXIT_OK
 
 

@@ -44,7 +44,7 @@ provider kind is `openai_compatible`; a row's `source` is `probed | manual`.
 > needs a model is refused with a code that says what to do — `model.none_registered` (no
 > model at all; names Settings → Model Providers), `model.default_unset` (models exist but
 > none was named and the role has none; names the Model roles tab),
-> `embedding.none_registered` (long-term memory / a knowledge base without an embedding
+> `embedding.none_registered` (long-term memory without an embedding
 > model) — never `model.not_allowed` for a model nobody picked and never a default that
 > points at a model which does not exist. The console pickers show "choose a model" and a
 > notice linking to the page. Order for a new environment: register the gateway and its
@@ -147,7 +147,7 @@ The request-time guards and what each one checks:
 
 | Request | Guard |
 |---|---|
-| `POST /api/agents`, `POST /api/agents/{id}/redeploy` | `assert_spec_models_available(spec, ws.context.resources, …)`: `model_id`, BYOC `allowed_models`, and an embedding model when the spec turns on long-term memory or a knowledge base |
+| `POST /api/agents`, `POST /api/agents/{id}/redeploy` | `assert_spec_models_available(spec, ws.context.resources, …)`: `model_id`, BYOC `allowed_models`, and an embedding model when the spec turns on long-term memory |
 | Create or update a judge (`evaluators_local`) | `assert_model_available` with the workspace's resource map |
 | Approve an evaluation plan (`evaluation/plan/assets.py`) | `assert_model_available` for each evaluator's model |
 | Start a run with a simulated user or a judge override (`evaluation/routers.py`) | `assert_model_available` for `actor_model_id` and `judge_model_id` |
@@ -228,7 +228,9 @@ the API key is typed in the console.
 * **Response.** `ProviderOut` carries `created_by_name`, `scope`, `owned` (the CALLER's account
   created the row; an administrator owns only what they created). `name` stays unique hub-wide
   (it is the Launchpad id prefix) — a second member picking a taken name gets 409
-  `model_provider.exists` and still cannot see whose it is.
+  `model_provider.exists` and still cannot see whose it is. To a member a workspace-scope row has
+  `created_by_name` and `updated_by` `null`, in the list, the single read and a refusal on it: a shared
+  provider is the administrators', and the built-in administrator's login name is not a member's to read.
 * **Catalog version.** A personal provider's changes never advance `stamp()` / the catalog
   version; sharing (or unsharing) bumps once; the snapshot `revision` keeps every row for the
   second-process refresher — §5.4.
@@ -894,7 +896,7 @@ the Harness `model/load.py` and the eval worker block are the Strands slice.
   (`services/embedding_backend.py`): the embedder, `OpenAIEmbedder` (`POST {base_url}/embeddings`,
   key via `aws_clients.provider_api_key`); the k-NN `dimension` of a **new** index
   (`vector_index_body(core.*_index_body())` — memory index in the bootstrap's
-  `fixed_indices()`, per-KB index at KB creation); and the `embedding` block of every SQS
+  `fixed_indices()`); and the `embedding` block of every SQS
   message (`message_block()`: `{model_id, kind, base_url, api_model_name,
   credential_provider, dimension, max_chars, provider, catalog_version}`).
 * The mirrored core (`app/services/opensearch_http.py` = Lambda copy = runtime template
@@ -940,7 +942,7 @@ Claude SDK, fallback and codex roles, the price table, the GPT-6 default.
 | `actor` | `eval_actor_model_id` | `""` (follows `agent_default`) | yes | no | persona-scenario actor simulator |
 | `prompt_opt` | `prompt_opt_default_model_id` | `""` (follows `agent_default`) | no | no | recommendation providers' default reflection model |
 | `memory_extract` | `memory_extract_model_id` | `""` (follows `agent_default`) | no | no | the memory-extraction summariser — the hub names it in every `memory_extract` SQS message and the extraction Lambda uses it; its input limit bounds one extraction |
-| `embedding` | — (no Settings field; `field: ""`, `kind: embedding`) | none until an embedding model is registered; does not follow | no | no | the registry's **ACTIVE embedding row** (`schemas.agent.active_embedding`, knowledge bases + long-term memory). Listed last by `effective()` (`model_id` = the active row, `overridden_by` = the row's `updated_by`); `PUT` / `DELETE` go through the registry's own guarded default flip `model_registry.update_model(…, {is_default: true})` — 409 `embedding.reindex_required` while any vector index holds documents (`services/embedding_guard.py`, never weakened; the console says 「已有知识库/记忆索引含文档，更换向量模型需先重建索引」), journaled `model.update`, catalog version advances; a chat row is 422 `reason: not_embedding` |
+| `embedding` | — (no Settings field; `field: ""`, `kind: embedding`) | none until an embedding model is registered; does not follow | no | no | the registry's **ACTIVE embedding row** (`schemas.agent.active_embedding`, long-term memory). Listed last by `effective()` (`model_id` = the active row, `overridden_by` = the row's `updated_by`); `PUT` / `DELETE` go through the registry's own guarded default flip `model_registry.update_model(…, {is_default: true})` — 409 `embedding.reindex_required` while any vector index holds documents (`services/embedding_guard.py`, never weakened; the console says 「已有记忆索引含记录，更换向量模型需先重建索引。」), journaled `model.update`, catalog version advances; a chat row is 422 `reason: not_embedding` |
 
 There is **no `assistant` role**: the system presets follow `agent_default` instead.
 A preset names no model: `build_spec` resolves the

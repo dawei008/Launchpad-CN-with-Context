@@ -25,6 +25,10 @@
       "tool_result": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: builtin_admin). The built-in administrator is not a person the identity provider knows, and data is read only as… [+86 chars]",
       "policy_denied_reason": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: builtin_admin). The built-in administrator is not a person the identity provider knows, and data is read only as… [+86 chars]"
     },
+    "interceptor_missing": {
+      "tool_result": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: interceptor_missing). This environment's gateway does not have its interceptor attached, and a person's identity… [+176 chars]",
+      "policy_denied_reason": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: interceptor_missing). This environment's gateway does not have its interceptor attached, and a person's identity… [+176 chars]"
+    },
     "provider_unsupported": {
       "tool_result": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: provider_unsupported). This environment's identity provider cannot issue the token the data service needs, so ag… [+75 chars]",
       "policy_denied_reason": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: provider_unsupported). This environment's identity provider cannot issue the token the data service needs, so ag… [+75 chars]"
@@ -42,8 +46,8 @@
       "policy_denied_reason": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: token_unavailable). The identity provider could not be reached for this person's token just now. Ask again in a … [+13 chars]"
     },
     "unsupported_runtime": {
-      "tool_result": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: unsupported_runtime). The way this agent is published cannot carry the identity of the person asking, so it read… [+235 chars]",
-      "policy_denied_reason": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: unsupported_runtime). The way this agent is published cannot carry the identity of the person asking, so it read… [+235 chars]"
+      "tool_result": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: unsupported_runtime). The way this agent is published cannot carry the identity of the person asking, so it read… [+186 chars]",
+      "policy_denied_reason": "Tool execution failed: Tool Execution Denied: Tool call not allowed due to policy enforcement [coa_identity_required: no data was read (reason: unsupported_runtime). The way this agent is published cannot carry the identity of the person asking, so it read… [+186 chars]"
     }
   },
   "coa": {
@@ -52,8 +56,12 @@
       "tool_result": "Error executing tool query: coa.identity.no_user: no data was read (reason: builtin_admin). The built-in administrator is not a person the identity provider knows, and data is read only as a person. Asking again will not help: sign in with a personal accou… [+17 chars]"
     },
     "unsupported_runtime": {
-      "text": "Error executing tool query: coa.identity.no_user: no data was read (reason: unsupported_runtime). The way this agent is published cannot carry the identity of the person asking, so it reads no data for anyone. Asking again or opening another conversation will not help: the agent's owner has to publish it from a platform template: as a Harness agent or, where the gateway has its interceptor attached, as a Strands agent.",
-      "tool_result": "Error executing tool query: coa.identity.no_user: no data was read (reason: unsupported_runtime). The way this agent is published cannot carry the identity of the person asking, so it reads no data for anyone. Asking again or opening another conversation w… [+166 chars]"
+      "text": "Error executing tool query: coa.identity.no_user: no data was read (reason: unsupported_runtime). The way this agent is published cannot carry the identity of the person asking, so it reads no data for anyone. Asking again or opening another conversation will not help: the agent's owner has to publish it from a platform template, as a Harness agent or as a Strands agent.",
+      "tool_result": "Error executing tool query: coa.identity.no_user: no data was read (reason: unsupported_runtime). The way this agent is published cannot carry the identity of the person asking, so it reads no data for anyone. Asking again or opening another conversation w… [+117 chars]"
+    },
+    "interceptor_missing": {
+      "text": "Error executing tool query: coa.identity.no_user: no data was read (reason: interceptor_missing). This environment's gateway does not have its interceptor attached, and a person's identity reaches the data service only through it, so agents here read no data for anyone. Asking again will not help: tell an administrator, who attaches it with the deployment tool.",
+      "tool_result": "Error executing tool query: coa.identity.no_user: no data was read (reason: interceptor_missing). This environment's gateway does not have its interceptor attached, and a person's identity reaches the data service only through it, so agents here read no da… [+107 chars]"
     },
     "token_unavailable": {
       "text": "Error executing tool query: coa.identity.no_user: no data was read (reason: token_unavailable). The identity provider could not be reached for this person's token just now. Ask again in a few minutes.",

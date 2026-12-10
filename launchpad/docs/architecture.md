@@ -54,14 +54,13 @@ derived progress. Runtime status, versions and traces are read back from AWS.
 | Telemetry | CloudWatch Logs, read with Logs Insights. |
 | Harness | This build. A Harness agent is a Runtime rendered from the platform's templates. |
 | Memory | This build: S3 session snapshots, an OpenSearch index, an extractor Lambda. |
-| Knowledge bases | This build: S3 documents and one OpenSearch index per knowledge base. |
 | Registry | This build: records in the ledger, skill bundles in S3. |
 | Policy | This build: a Cedar engine on the host and an interceptor Lambda on the gateway. |
 | Evaluation | This build: an evaluation worker that runs as a Runtime. |
 | Models | None in the account. Every model call goes to the registered model gateway. |
 
-Memory, the Registry, knowledge bases and policy each sit behind a Protocol module
-(`services/{memory,registry,knowledge,policy}_backend.py`) with a `set_backend()` slot.
+Memory, the Registry and policy each sit behind a Protocol module
+(`services/{memory,registry,policy}_backend.py`) with a `set_backend()` slot.
 A router answers `503 feature.unavailable` until a backend is registered.
 `Settings.features` lists the modules a deployment exposes. `GET /api/capabilities`
 serves that list, and the console builds its navigation from it.
@@ -107,13 +106,13 @@ generate → package → provision → deploy → register
 
 | Method | What it deploys | Module |
 |---|---|---|
-| `harness` | The platform's Harness: a declarative agent with native tools, skills, memory and knowledge bases. Two agent loops, fixed at creation by `harness_template`: `launchpad` (Strands) and `deepseek`. | `deployer/harness_local.py`, `deployer/harness_dsh.py` |
+| `harness` | The platform's Harness: a declarative agent with native tools, skills and memory. Two agent loops, fixed at creation by `harness_template`: `launchpad` (Strands) and `deepseek`. | `deployer/harness_local.py`, `deployer/harness_dsh.py` |
 | `zip_runtime` | The platform's Strands template, over HTTP or A2A. | `deployer/zip_runtime.py` |
 | `byoc` | Code the member wrote: a Python zip, a Dockerfile context, or an image already in the account's ECR. | `deployer/byoc.py` |
 
 A method registers one callable per stage with `register_method()` and declares what it
-can render in a `MethodCapabilities` record: tool types, auth modes, protocols, memory,
-knowledge bases. `services/method_validation.py` checks every creation request against
+can render in a `MethodCapabilities` record: tool types, auth modes, protocols, memory.
+`services/method_validation.py` checks every creation request against
 that record, so an unsupported combination is a 422 at the request and never a failed
 deploy. `GET /api/capabilities` publishes the same records for the wizard.
 
@@ -224,7 +223,7 @@ CodeBuild. `container_image` must live in the workspace's own account and region
 The platform sends `actor_id` in the request body: `<agent id>__<caller's user name>`
 for a person's turn, and a partition of its own for every replayed session. BYOC code
 that keeps memory should key it on that value. The platform does not review or scan the
-code, and it cannot wire tools, skills or knowledge bases into it. Samples:
+code, and it cannot wire tools or skills into it. Samples:
 [`samples/byoc/`](../samples/byoc/README.md).
 
 ### System presets
@@ -345,7 +344,7 @@ Contracts: [policy-engines.md](cn/interfaces/policy-engines.md),
 [policy-principal-contracts.md](cn/interfaces/policy-principal-contracts.md),
 [coa-delegation.md](cn/interfaces/coa-delegation.md).
 
-## Memory, knowledge bases and the Registry
+## Memory and the Registry
 
 ### Memory
 
@@ -363,20 +362,6 @@ deletes it when the job is over.
 
 Contracts: [memory-backend.md](cn/interfaces/memory-backend.md),
 [memory-runtime.md](cn/interfaces/memory-runtime.md).
-
-### Knowledge bases
-
-`SelfHostedKnowledgeBackend` (`services/knowledge_selfhosted.py`) stores documents in
-the artifacts bucket under `kb/<kb_id>/` and chunks in one OpenSearch index per
-knowledge base. The row is in the ledger (`knowledge_bases`). There is no AWS knowledge
-base resource. An agent that mounts a knowledge base gets two tools, `kb_search` and
-`kb_deep_search`, which run k-NN queries with the registered embedding model.
-
-Changing the active embedding model while an index holds documents is refused with
-`409 embedding.reindex_required`.
-
-Contracts: [knowledge-backend.md](cn/interfaces/knowledge-backend.md),
-[kb-runtime.md](cn/interfaces/kb-runtime.md).
 
 ### Registry
 
@@ -584,7 +569,7 @@ The main tables, by area:
 | Accounts | `users`, `user_workspaces`, `oidc_sessions`, `api_credentials`, `api_pairings`, `pending_revocations` |
 | Workspaces and settings | `workspaces`, `platform_settings`, `managed_gateways` |
 | Models | `model_providers`, `models`, `model_catalog_changes`, `workspace_model_settings` |
-| Memory, knowledge, Registry | `memory_stores`, `managed_memories`, `knowledge_bases`, `registry_records` |
+| Memory, Registry | `memory_stores`, `managed_memories`, `registry_records` |
 | Outbound credentials | `identity_providers`, `user_grants`, `oauth_pending_sessions`, `user_token_revocations` |
 | Policy | `policy_engines`, `policies`, `policy_versions`, `policy_engine_attachments`, `policy_decisions`, `policy_changes` |
 | Evaluation | `eval_datasets`, `eval_evaluators`, `eval_runs`, `eval_results`, `online_eval_configs`, `eval_plan_sources`, `eval_asset_plans`, `replay_sessions` |

@@ -12,7 +12,7 @@ import pytest
 from app.evaluation import evaluators_local
 from app.services.strands_eval import evaluators as ev
 from app.services.strands_eval.context_relevance import ContextRelevanceEvaluator
-from tests.evaluation.fakes import FakeModel
+from tests.evaluation.fakes import FakeModel, PassingCodeLambda
 from tests.evaluation.test_custom_judge_placeholders import _case
 
 ALL_IDS = sorted({**ev.BUILTIN_LEVELS, **ev.TRAJECTORY_LEVELS})
@@ -83,29 +83,17 @@ def test_derived_evaluator_wraps_its_base_with_the_row_model():
 
 
 def test_code_evaluator_invokes_the_injected_lambda_client():
-    import json
-
     from strands_evals.types.evaluation import EvaluationData
 
-    class FakeLambda:
-        calls: list = []
-
-        def invoke(self, **kwargs):
-            self.calls.append(kwargs)
-            body = json.dumps({"label": "pass", "value": 1.0, "explanation": "ok"}).encode()
-
-            class _P:
-                def read(self):
-                    return body
-            return {"StatusCode": 200, "Payload": _P()}
+    code_lambda = PassingCodeLambda()
 
     row = {"id": "cust_code", "definition": "code", "level": "SESSION",
            "lambda_arn": "arn:aws-cn:lambda:cn-northwest-1:111122223333:function:f",
            "lambda_timeout_s": 30}
-    built = ev.build(row, None, lambda_client=FakeLambda())
+    built = ev.build(row, None, lambda_client=code_lambda)
     out = built.evaluate(EvaluationData(input="q", actual_output="a"))
     assert out[0].score == 1.0 and out[0].label == "pass"
-    assert FakeLambda.calls[0]["FunctionName"] == row["lambda_arn"]
+    assert code_lambda.calls[0]["FunctionName"] == row["lambda_arn"]
     with pytest.raises(ValueError, match="lambda"):
         ev.build(row, None)  # no client injected
 

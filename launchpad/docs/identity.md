@@ -242,7 +242,7 @@ Error codes:
   calls, so the console neither creates nor deletes a target under it — the deployment's
   wiring tool does.
 - `identity.target_unbound` (409): a target with no Connection
-  binding belongs to the surface that created it (Registry, KB mounts), not this
+  binding belongs to the surface that created it (the Registry), not this
   one.
 
 Deleting a Connection re-reads the gateway's targets with the non-swallowing

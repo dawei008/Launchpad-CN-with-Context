@@ -20,7 +20,7 @@ from coa_common import ontology_vector_index_name
 from coa_common.constants import StructuredBackend
 
 from ...clients.base import VectorClient
-from ...exceptions import AccessDeniedError
+from ...exceptions import AccessDeniedError, ReadOnlyRequestError
 from ...step_ids import TOOL_FOR_STEP, StepId
 from ...trace import TraceCollector, client_error_detail
 from ..sampled_values import SampledValues
@@ -56,11 +56,11 @@ _RETRYABLE_VKG_PATTERNS = (
 )
 
 
-# The refusal the Ontop prompt asks for when the data cannot answer: one BIND of a literal that
-# starts with NOT_ANSWERABLE_RANGE: or NOT_ANSWERABLE_FIELD:, and no triple patterns. It touches no
-# table, so it is not translated or executed.
+# The refusal the Ontop prompt asks for when the data cannot answer (RANGE, FIELD) or the question
+# asks to change data (WRITE): one BIND of a literal that starts with the marker, and no triple
+# patterns. It touches no table, so it is not translated or executed.
 _NOT_ANSWERABLE_SPARQL_RE = re.compile(
-    r'^\s*SELECT\s+\?answer\s+WHERE\s*\{\s*BIND\s*\(\s*"((?-i:NOT_ANSWERABLE_(?:RANGE|FIELD):)[^"]*)"\s+AS\s+\?answer\s*\)\s*\}\s*(?:LIMIT\s+\d+\s*)?$',
+    r'^\s*SELECT\s+\?answer\s+WHERE\s*\{\s*BIND\s*\(\s*"((?-i:NOT_ANSWERABLE_(?:RANGE|FIELD|WRITE):)[^"]*)"\s+AS\s+\?answer\s*\)\s*\}\s*(?:LIMIT\s+\d+\s*)?$',
     re.IGNORECASE,
 )
 
@@ -142,6 +142,12 @@ class OntopStrategy:
             return None
 
         refusal = _not_answerable_reason(sparql_result.sparql)
+        if refusal is not None and refusal.startswith("NOT_ANSWERABLE_WRITE:"):
+            # The writer's row for a request to change data: refused as NL->SQL refuses
+            # its first statement that would change data. Nothing is compiled or run.
+            trace.record(StepId.T2_VKG_FIREWALL, "error", 0, detail={"error": "unsafe_sql"}, tool_used="sql-firewall")
+            logger.warning("tier2_vkg_write_request", namespace=namespace, security_event="unsafe_sql_attempt")
+            raise ReadOnlyRequestError()
         if refusal is not None:
             # Same row the NL->SQL writer produces for a refusal: one ``answer`` cell and a bare
             # literal ``SELECT '...' AS answer``, so the Tier-2 gate treats both paths alike.

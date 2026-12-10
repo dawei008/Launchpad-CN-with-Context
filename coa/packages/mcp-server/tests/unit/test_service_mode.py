@@ -130,6 +130,12 @@ class TestLoadServiceConfig:
         """The pin is in the control item."""
         assert not any("namespace" in name for name in vars(load_service_config(BASE_ENV)))
 
+    def test_the_table_of_data_domain_names_is_optional(self) -> None:
+        """Read for the names in the list of data domains only; without it the list keeps the opening records."""
+        assert load_service_config(BASE_ENV).data_domain_names_table is None
+        named = load_service_config({**BASE_ENV, "MCP_SERVICE_DATA_DOMAIN_NAMES_TABLE": "coa-dev-namespaces"})
+        assert named is not None and named.data_domain_names_table == "coa-dev-namespaces"
+
     def test_the_default_result_size(self) -> None:
         """Its own setting; never above the cap, and an explicit value above the cap does not start."""
 

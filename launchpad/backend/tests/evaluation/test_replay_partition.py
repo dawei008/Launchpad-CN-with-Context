@@ -955,7 +955,7 @@ def test_a_worker_older_than_the_rule_is_handed_no_replay(release, monkeypatch):
 
 def test_a_worker_of_this_release_is_handed_the_replay(monkeypatch):
     monkeypatch.setattr(runtime_executor.job_descriptors, "attach", lambda job: None)
-    assert eval_worker.EVAL_WORKER_VERSION == "1.2.0"
+    assert eval_worker.EVAL_WORKER_VERSION == "1.3.0"
     assert replay_partition.worker_derives_partition(eval_worker.release_tag())
     executor, data = _runtime(eval_worker.release_tag())
     job = _job({"runtime_arn": arn(AGENT_A), "agent_id": AGENT_A})

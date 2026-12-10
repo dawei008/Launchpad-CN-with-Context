@@ -1232,6 +1232,7 @@
    ],
    "from": [
     "coa/scripts/destroy.sh",
+    "coa/scripts/lib/retained_resources.py",
     "docs/deployment-guide/uninstall.md",
     "integration/acceptance/lpcoa_acceptance/items_more.py",
     "integration/deploy/lpcoa_deploy/down.py",
@@ -2923,6 +2924,30 @@
    ],
    "from": [
     "docs/deployment-guide/faq.md"
+   ]
+  },
+  "logs:DescribeDeliveries": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "docs/deployment-guide/faq.md",
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/steps.py"
+   ]
+  },
+  "logs:DescribeDeliverySources": {
+   "tasks": [
+    "up",
+    "upgrade",
+    "down"
+   ],
+   "from": [
+    "docs/deployment-guide/faq.md",
+    "integration/deploy/lpcoa_preflight/aws.py",
+    "integration/deploy/lpcoa_preflight/steps.py"
    ]
   },
   "logs:DescribeLogGroups": {

@@ -60,10 +60,9 @@ test("s04a — payroll specialist (Strands, protocol A2A) deploys ≤ 15 min, re
   ledger(`s04a PASS payroll=${id} deploy=${dep.seconds}s`);
 });
 
-test("s04b — HR assistant (方式B Harness: KB + gateway + approved skill + long-term memory + Code Interpreter + payroll A2A peer) deploys ≤ 15 min", async ({ page }, testInfo) => {
+test("s04b — HR assistant (方式B Harness: gateway + approved skill + long-term memory + Code Interpreter + payroll A2A peer) deploys ≤ 15 min", async ({ page }, testInfo) => {
   stepGate("s04");
   test.setTimeout(40 * 60 * 1000);
-  const kb = stateRequire("kb", "s01");
   const skill = stateRequire("skill", "s03");
   const payroll = stateRequire("payroll", "s04");
   const name = scnName("hr");
@@ -84,7 +83,6 @@ test("s04b — HR assistant (方式B Harness: KB + gateway + approved skill + lo
   await check("v2-agent-gateways", GATEWAY_TARGET, `gateway target ${GATEWAY_TARGET}`);
   await check("v2-agent-a2a-peers", payroll.name, `A2A peer ${payroll.name}`);
   await check("v2-agent-skills", skill.name, `skill ${skill.name}`);
-  await check("v2-agent-kbs", kb.name, `knowledge base ${kb.name}`);
   await page.getByTestId("v2-agent-long-term").check();
   await evidence(page, "s04b-wizard-configure");
   await page.getByTestId("v2-agent-wizard-next").click();
@@ -96,7 +94,7 @@ test("s04b — HR assistant (方式B Harness: KB + gateway + approved skill + lo
   const id = new URL(page.url()).searchParams.get("id")!;
 
   const row = await getAgent(page.request, id);
-  const spec = row.spec as { model_id?: string; memory?: { long_term?: boolean }; tools?: Array<{ type: string; name?: string; config?: Record<string, unknown> }>; skills?: unknown[]; knowledge_bases?: unknown[] };
+  const spec = row.spec as { model_id?: string; memory?: { long_term?: boolean }; tools?: Array<{ type: string; name?: string; config?: Record<string, unknown> }>; skills?: unknown[] };
   await record(testInfo, "hr-spec.json", spec);
   const tools = spec.tools ?? [];
   expect(String(spec.model_id), "the wizard's default model is the one the run names (LAUNCHPAD_E2E_MODEL)").toBe(catalogModel());
@@ -115,10 +113,9 @@ test("s04b — HR assistant (方式B Harness: KB + gateway + approved skill + lo
   ledger(`s04b PASS hr=${id} v${dep.agent.version} deploy=${dep.seconds}s record=${rec!.status}`);
 });
 
-test("s04c — HR runtime twin (Strands zip_runtime HTTP: gateway + KB) deploys ≤ 15 min and is canary-eligible", async ({ page }, testInfo) => {
+test("s04c — HR runtime twin (Strands zip_runtime HTTP: gateway) deploys ≤ 15 min and is canary-eligible", async ({ page }, testInfo) => {
   stepGate("s04");
   test.setTimeout(40 * 60 * 1000);
-  const kb = stateRequire("kb", "s01");
   const name = scnName("hr-runtime");
 
   await page.goto("/v2/agents");
@@ -130,9 +127,6 @@ test("s04c — HR runtime twin (Strands zip_runtime HTTP: gateway + KB) deploys 
   const gw = page.getByTestId("v2-agent-gateways").locator("label", { hasText: GATEWAY_TARGET }).locator('input[type="checkbox"]');
   await expect(gw, "gateway target offered to the zip runtime").toBeEnabled();
   await gw.check();
-  const kbBox = page.getByTestId("v2-agent-kbs").locator("label", { hasText: kb.name }).locator('input[type="checkbox"]');
-  await expect(kbBox, "knowledge base offered to the zip runtime").toBeVisible();
-  await kbBox.check();
   await evidence(page, "s04c-wizard-configure");
   await page.getByTestId("v2-agent-wizard-next").click();
   await expect(page.getByTestId("v2-agent-review")).toBeVisible();

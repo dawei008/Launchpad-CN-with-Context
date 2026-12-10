@@ -718,6 +718,11 @@ export class McpStack extends SCLStack {
     }
     const parameterPrefix = `${mcpServiceParameterPrefix(this)}${identity.name}`;
     const runtimeArnParameter = `${parameterPrefix}/runtime-arn`;
+    // The same parameter the agent-access function reads (one per stack).
+    const namespacesTableName = ssm.StringParameter.valueForStringParameter(
+      this,
+      `${resolveContext(this.node).ssmPrefix}/namespace/namespaces-table-name`,
+    );
 
     const runtime = new bedrockagentcore.Runtime(this, `${id}Runtime`, {
       runtimeName,
@@ -777,6 +782,8 @@ export class McpStack extends SCLStack {
         // refuses a variable value with a line break
         // ("Environment variable value contains invalid control characters").
         MCP_SERVICE_CA_PARAMETER: entryParameterNames(this).caCertificate,
+        // Read for the names in the list of data domains, nothing else (below).
+        MCP_SERVICE_DATA_DOMAIN_NAMES_TABLE: namespacesTableName,
         ...identity.limits,
       },
     });
@@ -854,6 +861,35 @@ export class McpStack extends SCLStack {
             "dynamodb:Attributes": ["pk", "sk", "calls", "expiresAt"],
           },
           StringEqualsIfExists: { "dynamodb:ReturnValues": ["NONE"] },
+        },
+      }),
+    );
+
+    // The names of the data domains it lists: a namespace's metadata record,
+    // three attributes of it. No call is decided by them; the grant resolver
+    // has already said the user may view the namespace.
+    runtime.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["dynamodb:GetItem"],
+        resources: [
+          this.formatArn({
+            service: "dynamodb",
+            resource: "table",
+            resourceName: namespacesTableName,
+          }),
+        ],
+        conditions: {
+          "ForAllValues:StringLike": { "dynamodb:LeadingKeys": ["NS#*"] },
+          "ForAllValues:StringEquals": {
+            "dynamodb:Attributes": [
+              "PK",
+              "SK",
+              "name",
+              "displayName",
+              "description",
+            ],
+          },
+          StringEqualsIfExists: { "dynamodb:Select": "SPECIFIC_ATTRIBUTES" },
         },
       }),
     );

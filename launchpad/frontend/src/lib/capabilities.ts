@@ -4,12 +4,12 @@ import { applyModelCatalog, type CatalogModel, type CatalogProvider } from "./mo
 import { setDisplayTimeZone } from "./timestamps";
 
 export type Feature =
-  | "agents" | "chat" | "registry" | "memory" | "knowledge_bases"
+  | "agents" | "chat" | "registry" | "memory"
   | "identity" | "gateway" | "observability" | "workspaces" | "users" | "videos"
   | "evaluation" | "optimization" | "policy";
 
 export const ALL_FEATURES: Feature[] = [
-  "agents", "chat", "registry", "memory", "knowledge_bases",
+  "agents", "chat", "registry", "memory",
   "identity", "gateway", "observability", "workspaces", "users", "videos",
   "evaluation", "optimization", "policy",
 ];
@@ -35,7 +35,6 @@ export interface MethodCapability {
   native_tools: string[];
   protocols: string[];
   memory: boolean;
-  knowledge_bases: boolean;
   byoc_kinds: string[];
   requires: string[];
 }
@@ -90,7 +89,7 @@ const LIST_FIELDS = ["builtin_tools", "tool_types", "tool_auth_modes", "native_t
 
 /** Normalise one method's block: every list present (missing → empty), flags boolean. */
 export function parseMethodCapability(raw: Partial<MethodCapability> | undefined): MethodCapability {
-  const out = { memory: raw?.memory !== false, knowledge_bases: raw?.knowledge_bases !== false } as MethodCapability;
+  const out = { memory: raw?.memory !== false } as MethodCapability;
   for (const key of LIST_FIELDS) {
     const value = raw?.[key];
     out[key] = Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
@@ -208,7 +207,7 @@ export function hasFeature(features: Set<Feature> | null, feature: Feature): boo
 /** First path segment → feature; `/v2/...` is unwrapped; unknown → null (always routable). */
 const PATH_FEATURE: Record<string, Feature> = {
   agents: "agents", create: "agents", chat: "chat", registry: "registry", memory: "memory",
-  "knowledge-bases": "knowledge_bases", connections: "identity",
+  connections: "identity",
   governance: "gateway", policy: "policy", observability: "observability", workspaces: "workspaces", users: "users",
   eval: "evaluation", evaluation: "evaluation",
   // hub-global video library (Help → Video introductions) and its admin page

@@ -18,7 +18,7 @@ full deployment acceptance.
   (`gcc-aarch64-linux-gnu`). Python and Node dependencies on the EC2 are installed by
   the template. Rust compilation occurs on the operator machine, not the CN host.
 * Model access: models are reached through the model gateway, registered in the
-  console after deployment; the platform's KB and memory bootstrap also use
+  console after deployment; the platform's memory bootstrap also uses
   model/embedding credentials. Nothing is built in and the deploy configuration names no
   model key (a configuration that carries a key the host template does not declare is
   refused, naming the key. A model-key parameter is such a key, and so are `MemoryDomainMode`,
@@ -88,7 +88,7 @@ The example selects `console_entry: "public_nlb"`:
 * `direct` skips the NLB and publishes the restricted EC2 address.
 
 Every environment owns its OpenSearch domain: stack `launchpad-memory-domain-<env>`,
-its own domain, admin role and SSM parameters; bootstrap, the extractor Lambda, KB and
+its own domain, admin role and SSM parameters; bootstrap, the extractor Lambda and
 Memory use that domain. This is not a configuration choice — a config that carries
 `MemoryDomainMode` is refused. Do not edit an active run's config to convert it into a
 new deployment.
@@ -187,7 +187,7 @@ administrator. Gateway policies remain unattached until configured in the consol
 
 1. Confirm `platform_ready` and `policy-install.json` success, and compare the checked-out
    commit to the resolved release commit.
-2. Log in. Confirm the destination region, available model, knowledge-base and memory
+2. Log in. Confirm the destination region, available model and memory
    capabilities. Create an Agent and verify an actual model answer.
 3. Verify a single mixed `||` tool policy can validate, publish and simulate. Include both
    Agent and user permit baselines; test an allowed admin and a denied member/tool.
@@ -197,7 +197,7 @@ Neither copied screenshots nor successful unit tests substitute for steps 2–3.
 ### Demo contents and provisioning boundary
 
 The examples are files under `samples/`: the BYOC HTTP and container examples, the
-expense-report skill, knowledge-base documents, evaluation datasets, a Cedar policy and a
+expense-report skill, evaluation datasets, a Cedar policy and a
 `/v1` API client. Deployment registers and deploys none of them, and the bootstrap creates
 the environment's gateway without a target.
 

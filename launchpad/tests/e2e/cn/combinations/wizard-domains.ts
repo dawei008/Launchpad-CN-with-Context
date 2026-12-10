@@ -141,13 +141,13 @@ export const agentConstraint: Constraint = (p) => {
 /** What the oracle assumes each method accepts — the projection of the backend's
  *  `MethodCapabilities` declaration the rules in `expectAgent` / `AGENT_API_PROBES` rely on.
  *  Kept equal to `backend/tests/fixtures/method_capabilities.json` by the unit test. */
-export const ORACLE_METHOD_SETS: Record<AgentMethod, { builtin_tools: string[]; tool_types: string[]; protocols: string[]; byoc_kinds: string[]; knowledge_bases: boolean; native_tools: string[] }> = {
+export const ORACLE_METHOD_SETS: Record<AgentMethod, { builtin_tools: string[]; tool_types: string[]; protocols: string[]; byoc_kinds: string[]; native_tools: string[] }> = {
   // harness renders both builtins, takes catalog attachments, never rest tools / auth, HTTP only
-  harness: { builtin_tools: ["browser", "code-interpreter"], tool_types: ["a2a", "builtin", "gateway", "mcp"], protocols: ["http"], byoc_kinds: [], knowledge_bases: true, native_tools: ["file_operations", "shell"] },
-  // the Strands zip template: gateway / a2a / rest tools over HTTP, A2A server mode, KBs, no builtins
-  zip_runtime: { builtin_tools: [], tool_types: ["a2a", "gateway", "rest"], protocols: ["a2a", "http"], byoc_kinds: [], knowledge_bases: true, native_tools: [] },
-  // byoc: the member's code owns tools / KBs; three artifact kinds; HTTP only
-  byoc: { builtin_tools: [], tool_types: [], protocols: ["http"], byoc_kinds: ["code_zip", "container_image", "container_source"], knowledge_bases: false, native_tools: [] },
+  harness: { builtin_tools: ["browser", "code-interpreter"], tool_types: ["a2a", "builtin", "gateway", "mcp"], protocols: ["http"], byoc_kinds: [], native_tools: ["file_operations", "shell"] },
+  // the Strands zip template: gateway / a2a / rest tools over HTTP, A2A server mode, no builtins
+  zip_runtime: { builtin_tools: [], tool_types: ["a2a", "gateway", "rest"], protocols: ["a2a", "http"], byoc_kinds: [], native_tools: [] },
+  // byoc: the member's code owns its tools; three artifact kinds; HTTP only
+  byoc: { builtin_tools: [], tool_types: [], protocols: ["http"], byoc_kinds: ["code_zip", "container_image", "container_source"], native_tools: [] },
 };
 
 export type Verdict = "blocked" | "allowed";
@@ -250,12 +250,9 @@ export interface ApiProbe {
  *  has no model of an unconfigured provider to send instead */
 export const NO_SUCH_MODEL = "e2ecombo.no-such-model";
 
-/** a well-formed (`^[A-Za-z0-9]+$`, ≤ 32) id no KB has */
-export const BOGUS_KB = (n: number) => ({ kb_id: `E2ECOMBOBOGUSKB${n}`, name: `e2ecombo bogus ${n}`, description: "" });
-
 export const AGENT_API_PROBES: ApiProbe[] = [
-  { id: "byoc-kb", method: "byoc", patch: { knowledge_bases: [BOGUS_KB(1)] }, expect: 422, rule: "B:1188 knowledge_bases not supported by byoc" },
-  { id: "zip-a2a-kb", method: "zip_runtime", patch: { protocol: "a2a", knowledge_bases: [BOGUS_KB(1)], tools: [] }, expect: 422, rule: "B:1455 knowledge_bases not supported by protocol=a2a" },
+  // knowledge bases are gone: a request that still names one is refused like an unknown key
+  { id: "knowledge-bases-refused", method: "harness", patch: { knowledge_bases: [{ kb_id: "E2ECOMBOKB1", name: "e2ecombo kb", description: "" }] }, expect: 422, rule: "AgentSpecRequest: knowledge_bases refused (validation.invalid_request, extra_forbidden)" },
   { id: "harness-rest", method: "harness", patch: { tools: [{ type: "rest", name: "e2ecombo_rest", config: { url: "https://example.invalid/" }, auth: null }] }, expect: 422, rule: "B:1273 rest tools zip_runtime/byoc only" },
   { id: "zip-max-tokens", method: "zip_runtime", patch: { max_tokens: 100 }, expect: 422, rule: "B:1372 max_tokens harness only" },
   { id: "zip-native", method: "zip_runtime", patch: { native_tools: ["shell"] }, expect: 422, rule: "B:1387 native_tools harness only" },
@@ -263,12 +260,6 @@ export const AGENT_API_PROBES: ApiProbe[] = [
   { id: "harness-a2a-proto", method: "harness", patch: { protocol: "a2a" }, expect: 422, rule: "B:1313 A2A zip_runtime only" },
   { id: "zip-a2a-toolkit", method: "zip_runtime", patch: { protocol: "a2a", toolkits: ["hr_assistant"], tools: [] }, expect: 422, rule: "B:_toolkits_supported a2a" },
   { id: "harness-mcp-auth", method: "harness", patch: { tools: [{ type: "mcp", name: "e2ecombo_mcp", config: { url: "https://example.invalid/mcp" }, auth: { connection: "e2ecombo-none", kind: "oauth2" } }] }, expect: 422, rule: "B:1273 tool auth zip_runtime/byoc only" },
-  { id: "kb-11", method: "harness", patch: { knowledge_bases: Array.from({ length: 11 }, (_, i) => BOGUS_KB(i)) }, expect: 422, rule: "B:1130 knowledge_bases max 10" },
-  // a well-formed KB id no knowledge base of the workspace has is refused at creation:
-  // `require_method_support` ends in `require_known_references`, which runs before the
-  // reserved-name refusal, so the replay under the reserved name answers 422 as well
-  { id: "kb-bogus-1", method: "harness", patch: { knowledge_bases: [BOGUS_KB(1)] }, expect: 422, rule: "method_validation.require_known_references: a KB id the workspace does not have (agent.reference_missing)" },
-  { id: "kb-bogus-10", method: "harness", patch: { knowledge_bases: Array.from({ length: 10 }, (_, i) => BOGUS_KB(i)) }, expect: 422, rule: "method_validation.require_known_references at the 10-KB cap (agent.reference_missing)" },
   { id: "memory-bogus", method: "harness", patch: { memory: { short_term: true, long_term: true, memory_id: "e2ecombo-bogus-memory" } }, expect: 422, rule: "memory_ownership.require_spec_memory (agent.memory_not_managed)" },
   { id: "model-unavailable", method: "harness", patch: { model_id: NO_SUCH_MODEL }, expect: 422, rule: "assert_spec_models_available: provider not configured (the environment's own unavailable model when it has one)" },
   { id: "tool-auth-unknown-conn", method: "zip_runtime", patch: { tools: [{ type: "rest", name: "e2ecombo_rest", config: { url: "https://example.invalid/" }, auth: { connection: "e2ecombo-no-such-connection", kind: "oauth2", mode: "as_agent", scopes: [] } }] }, expect: 422, rule: "routers/agents._validate_tool_auth: the Connection must exist in the workspace (real-name probe)" },

@@ -1,4 +1,4 @@
-"""Memory / Registry / Knowledge feature boundaries.
+"""Memory / Registry feature boundaries.
 
 No backend is registered in this build, so every boundary raises 503
 ``feature.unavailable`` and every skeleton router answers the same envelope.
@@ -7,13 +7,12 @@ No backend is registered in this build, so every boundary raises 503
 import pytest
 
 from app.core.errors import AppError
-from app.services import knowledge_backend, memory_backend, registry_backend
+from app.services import memory_backend, registry_backend
 
 
 @pytest.mark.parametrize("mod,feature", [
     (memory_backend, "memory"),
     (registry_backend, "registry"),
-    (knowledge_backend, "knowledge_bases"),
 ])
 def test_unregistered_backend_raises_503(mod, feature):
     mod.set_backend(None)
@@ -26,14 +25,11 @@ def test_unregistered_backend_raises_503(mod, feature):
 
 @pytest.mark.parametrize("path", [
     "/api/memory/overview", "/api/memory/actors", "/api/memory/resources",
-    "/api/knowledge-bases",
 ])
 def test_skeleton_routers_answer_503(client, path):
     # `client` registers the real self-hosted Memory backend at startup, so a
-    # memory path needs its backend cleared to still exercise the skeleton 503;
-    # Knowledge Bases has no backend here, clearing it is a no-op there.
+    # memory path needs its backend cleared to still exercise the skeleton 503.
     memory_backend.set_backend(None)
-    knowledge_backend.set_backend(None)
     res = client.get(path)
     assert res.status_code == 503
     assert res.json()["code"] == "feature.unavailable"
@@ -115,3 +111,25 @@ def test_optimization_routes_exist_only_with_the_feature(settings_cache_cleared,
     for path in _OPT_PATHS:
         assert on.get(path).status_code != 404, path
         assert off.get(path).status_code == 404, path
+
+
+def test_a_feature_list_that_still_names_knowledge_bases_starts_without_it(
+    settings_cache_cleared, monkeypatch, caplog,
+):
+    """A deployment that wrote its own feature list before 1.0.10 may still name
+    `knowledge_bases`: the backend starts, the name is dropped with one warning, and
+    `/api/capabilities` does not list it. A name that never existed is still refused."""
+    import logging
+
+    from pydantic import ValidationError
+
+    from app.core.config import Settings
+
+    caplog.set_level(logging.WARNING, logger="launchpad.config")
+    app = _app_with_features(monkeypatch, ["agents", "chat", "knowledge_bases", "memory"])
+    features = app.get("/api/capabilities").json()["features"]
+    assert "knowledge_bases" not in features and {"agents", "chat", "memory"} <= set(features)
+    assert any("knowledge_bases no longer exist" in r.getMessage() for r in caplog.records)
+    assert Settings(_env_file=None, features=["knowledge_bases"]).features == []
+    with pytest.raises(ValidationError, match="unknown features: knowledge_base "):
+        Settings(_env_file=None, features=["knowledge_base"])

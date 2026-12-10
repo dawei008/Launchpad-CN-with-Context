@@ -1,5 +1,4 @@
-// An AgentCore / knowledge-base resource status (data source, ingestion job,
-// KB document, memory, memory strategy, runtime version / endpoint, gateway / target), a
+// An AgentCore resource status (memory, memory strategy, runtime version / endpoint, gateway / target), a
 // platform job / run state or a trace span status, in the console language. The raw enum must not render
 // as-is on the zh-CN console (「AVAILABLE」, 「COMPLETE」); the tone stays with the caller.
 import type { TFunction } from "i18next";

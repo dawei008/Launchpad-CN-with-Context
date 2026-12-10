@@ -60,8 +60,8 @@ _CHANNEL_BY_KIND = {"user": "chat", "agent": "system", "system": "system"}
 
 def active() -> bool:
     """Whether the policy module is active at all: the feature is on AND an engine is
-    registered. Without an engine there is nothing to decide with (the Memory / Registry /
-    KB pattern: the module is absent, not broken)."""
+    registered. Without an engine there is nothing to decide with (the Memory / Registry
+    pattern: the module is absent, not broken)."""
     return FEATURE in get_settings().features and policy_backend.backend_or_none() is not None
 
 

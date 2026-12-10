@@ -13,7 +13,8 @@ GATEWAY_TOOL = "hr-tools___get_leave_balance"
 RUNTIME_TOOL = f"launchpad_gw_{GATEWAY_TOOL}"
 
 # The stored spec of the Agent the plan is generated for (a self-built Harness with one
-# Gateway attachment narrowed to its declared tools, a skill and a knowledge base).
+# Gateway attachment narrowed to its declared tools and a skill; it still carries the key of
+# a knowledge base, as a spec stored before 1.0.10 may — nothing reads it).
 AGENT_SPEC = {
     "name": "hr-helpdesk",
     "method": "harness",

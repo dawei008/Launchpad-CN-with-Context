@@ -472,15 +472,15 @@ def test_memory_stage_records_the_reason_when_the_probe_fails_too(monkeypatch, c
 
 class _IndexMissingOS(_ProvisionedButFlakyOS):
     def index_exists(self, name):
-        return name != mb.naming.kb_docs_index()
+        return name != mb.naming.jobs_index()
 
 
 def test_memory_stage_probe_requires_every_fixed_index(monkeypatch, capsys):
-    """Half-provisioned is not healthy: a green cluster missing one of the three fixed
+    """Half-provisioned is not healthy: a green cluster missing one of the two fixed
     indices records the reason (the probe says which index is missing)."""
     summary, merged, out = _healthy_domain_run(monkeypatch, _IndexMissingOS(), "", capsys)
     assert summary["memory"]["unavailable_reason"].startswith("OpenSearch FGAC provisioning")
-    assert f"missing indices: {mb.naming.kb_docs_index()}" in out
+    assert f"missing indices: {mb.naming.jobs_index()}" in out
 
 
 class _MappingMissingOS(_ProvisionedButFlakyOS):

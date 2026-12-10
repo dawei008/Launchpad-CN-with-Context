@@ -70,6 +70,7 @@ NO_USER_REASONS = [
     "builtin_admin",
     "agent_to_agent",
     "unsupported_runtime",
+    "interceptor_missing",
     "token_unavailable",
     "provider_unsupported",
     "api_key",
@@ -217,9 +218,15 @@ class TestWhoTheCallIsFor:
 
         assert "built-in administrator" in told("builtin_admin")
         assert told("unsupported_runtime").endswith(
-            "the agent's owner has to publish it from a platform template: as a Harness agent or, "
-            "where the gateway has its interceptor attached, as a Strands agent."
+            "the agent's owner has to publish it from a platform template, as a Harness agent or as a Strands agent."
         )
+        # the gateway in front of this service has no interceptor: nobody's token reaches it, and the
+        # refusal says what an administrator does about it
+        assert told("interceptor_missing").startswith(
+            "coa.identity.no_user: no data was read (reason: interceptor_missing). "
+        )
+        assert "does not have its interceptor attached" in told("interceptor_missing")
+        assert told("interceptor_missing").endswith("tell an administrator, who attaches it with the deployment tool.")
         assert "Ask again in a few minutes" in told("token_unavailable")
         assert "another agent" in told("agent_to_agent")
         # a reason this endpoint has no sentence for, and one that is not a reason at all: the general

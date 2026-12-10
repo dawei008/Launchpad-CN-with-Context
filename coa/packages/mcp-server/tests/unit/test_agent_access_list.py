@@ -16,6 +16,7 @@ What stands in: the identity provider (a self-signed one), the grants table and 
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from typing import Any
 
@@ -33,6 +34,7 @@ from coa_mcp.service_mode import (
     NAMESPACE_REQUIRED_MESSAGE,
     NO_NAMESPACE_MESSAGE,
     CallGate,
+    NamespaceNames,
     ServiceControl,
     ServiceRefusal,
     _labels,
@@ -87,6 +89,8 @@ class _Opened(_Deployment):
     def __init__(self, provider: Any, monkeypatch: pytest.MonkeyPatch, client: Any) -> None:
         super().__init__(provider, monkeypatch)
         self.client = client
+        self.config = dataclasses.replace(self.config, data_domain_names_table=NAMESPACES_TABLE)
+        monkeypatch.setattr(server, "service_config", self.config)
         self.real_gate = CallGate(self.config, client, ssm_client=_RuntimeParameter(), sleep=lambda _: None)
         self.mcp = ServiceFastMCP(self.config, name="coa", stateless_http=True)
         for name in TOOL_NAMES:
@@ -98,6 +102,7 @@ class _Opened(_Deployment):
             gate=self.real_gate,
             verifier=_RecordingVerifier(self.verifier, self.journal),  # type: ignore[arg-type]
             may_view=server._service_caller_may_view,
+            names=NamespaceNames(self.config, client),
         )
 
     # ── the console's side: the real handler, with the authorizer's mark ────
@@ -384,14 +389,56 @@ class TestTheListOfDataDomains:
         # The id of the open namespace is not given to somebody who may not view it.
         assert NS not in text
 
-    def test_a_namespace_opened_by_an_operator_is_listed_without_a_name(self, opened: _Opened) -> None:
+    def test_a_namespace_opened_by_an_operator_is_listed_with_its_name(self, opened: _Opened) -> None:
+        """Opened with the initializer's action, not in the console: no record of the opening, and the
+        name is the namespace's own (1.0.9 listed such a one by its id alone)."""
+        _grant(opened, NS)
         opened.client.update_item(
             TableName=opened.config.table_name,
             Key=CONTROL_KEY,
             UpdateExpression="SET namespaces = :n",
             ExpressionAttributeValues={":n": {"SS": [NS]}},
         )
-        assert opened.listed() == [{"namespaceId": NS}]
+        assert opened.listed() == [
+            {"namespaceId": NS, "name": "sales", "displayName": "Sales", "description": "Everything about sales"}
+        ]
+
+    @pytest.mark.parametrize("held_by", ["email", "group"])
+    def test_a_grant_through_a_group_lists_what_a_grant_to_the_person_lists(self, opened: _Opened, held_by) -> None:
+        opened.open(NS)
+        opened.client.update_item(
+            TableName=opened.config.table_name,
+            Key=CONTROL_KEY,
+            UpdateExpression="ADD namespaces :n SET namespacesSetBy = :by",
+            ExpressionAttributeValues={":n": {"SS": [OTHER_NS]}, ":by": {"S": "operator"}},
+        )
+        key = f"email:{EMAIL}" if held_by == "email" else "group:launchpad-users"
+        opened.grants = {key: {"resource_roles": [{"role": "data-analyst", "resourceUID": n} for n in (NS, OTHER_NS)]}}
+
+        assert {entry["namespaceId"]: entry.get("displayName") for entry in opened.listed()} == {
+            NS: "Sales",
+            OTHER_NS: "Finance",
+        }
+
+    def test_a_namespace_renamed_after_it_was_opened_is_listed_under_its_name_now(self, opened: _Opened) -> None:
+        _grant(opened, NS)
+        opened.open(NS)
+        opened.client.update_item(
+            TableName=NAMESPACES_TABLE,
+            Key={"PK": {"S": f"NS#{NS}"}, "SK": {"S": "METADATA"}},
+            UpdateExpression="SET displayName = :d",
+            ExpressionAttributeValues={":d": {"S": "Sales (2027)"}},
+        )
+        assert opened.listed()[0]["displayName"] == "Sales (2027)"
+
+    def test_a_name_that_cannot_be_read_falls_back_to_the_one_recorded_at_the_opening(self, opened: _Opened) -> None:
+        _grant(opened, NS)
+        opened.open(NS)
+        opened.client.delete_table(TableName=NAMESPACES_TABLE)
+
+        assert opened.listed() == [
+            {"namespaceId": NS, "name": "sales", "displayName": "Sales", "description": "Everything about sales"}
+        ]
 
     def test_without_a_token_it_is_refused_like_every_other_tool(self, opened: _Opened) -> None:
         opened.open(NS)
@@ -593,7 +640,7 @@ class TestTheRecordedNames:
             control["namespacesSetBy"] = last_writer
         assert _labels(control, (NS,)) == {}
 
-    def test_after_an_operator_rewrote_the_list_the_namespace_is_listed_by_its_id_alone(self, opened: _Opened) -> None:
+    def test_after_an_operator_rewrote_the_list_the_namespace_is_listed_by_its_own_name(self, opened: _Opened) -> None:
         """Opened in the console under the name "sales"; an operator takes it out and puts it back.
         The record of the console opening is still in the item; the list does not use it."""
         _grant(opened, NS)
@@ -610,7 +657,10 @@ class TestTheRecordedNames:
                     ":at": {"N": "1767312000"},
                 },
             )
-        assert opened.listed() == [{"namespaceId": NS}]
+        # The names are the namespace's own, not the console's record of the opening.
+        assert opened.listed() == [
+            {"namespaceId": NS, "name": "sales", "displayName": "Sales", "description": "Everything about sales"}
+        ]
         # ... and the handler agrees with the runtime about the same item
         assert opened.change("PUT", NS)["openedVia"] == "OPERATOR"
 

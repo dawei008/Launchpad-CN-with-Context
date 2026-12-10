@@ -43,12 +43,11 @@ from app.deployer import pipeline
 from app.deployer.pipeline import STAGE_ORDER, StageResult
 from app.models.ledger import Agent, ApiCredential
 from app.optimization import canary_service
-from app.services import knowledge_backend, live_turns, memory_backend
+from app.services import live_turns, memory_backend
 from app.services import opensearch_http as core
-from app.services.knowledge_selfhosted import SelfHostedKnowledgeBackend
 from app.services.memory_selfhosted import SelfHostedMemoryBackend
 from tests import accounts
-from tests.conftest import set_default_resources, ws_ctx
+from tests.conftest import set_default_resources
 from tests.graph import coverage
 from tests.graph.crossgraph import (
     PAIRINGS,
@@ -1012,118 +1011,70 @@ class AgentRun(Cross):
 
 
 # ---------------------------------------------------------------------------
-# agent × knowledge base / memory store
+# agent × memory store
 # ---------------------------------------------------------------------------
 
 
-class KbMemAgentWorld(AgentWorld):
-    """The agent world whose spec mounts a knowledge base and pins a managed memory store;
-    `kb_ids` is mutable so a forced KB delete (which strips the mount) is mirrored before the
-    next redeploy re-posts the spec."""
+class MemoryAgentWorld(AgentWorld):
+    """The agent world whose spec pins a managed memory store; `memory_id` is cleared once the
+    store is deleted, so the next redeploy re-posts the spec without it."""
 
-    def __init__(self, clients, hooks, kb_id: str, memory_id: str) -> None:
+    def __init__(self, clients, hooks, memory_id: str) -> None:
         super().__init__(clients, hooks)
-        self.kb_ids: list[str] = [kb_id]
         self.memory_id = memory_id
 
     def spec(self, name: str | None = None) -> dict:
         base = super().spec(name)
         base["protocol"] = "http"
-        base["knowledge_bases"] = [{"kb_id": k} for k in self.kb_ids]
         if self.memory_id:  # a deleted store is not managed any more: never re-posted
             base["memory"] = {"memory_id": self.memory_id}
         return base
 
 
-class AgentKbMem(AgentChat):
-    """The chat graph on an agent that mounts a KB and pins a memory store; besides the delete
-    / redeploy / visibility injections of `AgentChat`, the KB and the memory are deleted
-    mid-walk (api.md Console Knowledge Bases API: `409 kb.has_attached_agents` while agents
-    mount it, `force=true` strips it from every mounted agent's spec first; Console Memory
-    API: `409 memory.in_use` while a live agent's spec pins it). Oracles: the shared ledger
-    scan (no agent pins a KB / memory that no longer exists), the agent's read model after a
-    force (the mount is gone), the chat memory rail of the open session (200 while the agent
-    is active), and every refusal writing nothing."""
+class AgentMemory(AgentChat):
+    """The chat graph on an agent that pins a memory store; besides the delete / redeploy /
+    visibility injections of `AgentChat`, the memory is deleted mid-walk (api.md Console
+    Memory API: `409 memory.in_use` while a live agent's spec pins it). Oracles: the shared
+    ledger scan (no agent pins a memory that no longer exists), the chat memory rail of the
+    open session (200 while the agent is active), and every refusal writing nothing."""
 
-    pairing = "agent_x_kbmem"
+    pairing = "agent_x_memory"
 
     def __init__(self, clients, seed, hooks, app, producer, plane, fakes) -> None:
         super().__init__(clients, seed, hooks, app, producer, plane)
         self.fakes = fakes
-        self.kb_gone = self.memory_gone = False
-        self.kbmem_steps: list[str] = []
+        self.memory_gone = False
 
     def setup(self) -> None:
         tag = uuid.uuid4().hex[:6]
-        ws = ws_ctx(SUBSTRATE, region="cn-northwest-1", id=DEFAULT_WORKSPACE_ID)
-        kb = knowledge_backend.get_backend().create_kb(ws, f"x-kb-{tag}", "", {"mode": "upload"})
-        self.kb_id = kb["kb_id"]
         res = self.admin.post("/api/memory/resources", json={"name": f"x_mem_{tag}"})
         assert res.status_code == 201, res.text
         self.memory_id = res.json()["id"]
-        self.a = KbMemAgentWorld(self.clients, self.hooks, self.kb_id, self.memory_id)
+        self.a = MemoryAgentWorld(self.clients, self.hooks, self.memory_id)
         graph = GRAPHS["agent"]
         self.a.step(graph.edge("create"))
         self.a.step(graph.edge("deploy_succeeds"))
         self.node_a = "active"
         self.shared_agent = self.a.agent_id
         out = self.ada.get(f"/api/agents/{self.shared_agent}").json()
-        assert [k["kb_id"] for k in out["spec"]["knowledge_bases"]] == [self.kb_id], out["spec"]
         assert out["spec"]["memory"]["memory_id"] == self.memory_id
         tab = TestClient(self.app, client=PEER)
         tab.cookies = self.ada.cookies
         self.b = ChatWorld(self.clients, self.shared_agent, self.producer, self.plane, tab,
                            accounts.api_credential("ada", name=f"x-v1-{tag}"))
-        # the KB / memory deletes land at their own middle-third steps, drawn from the plan
-        rng = random.Random(f"{self.pairing}:{self.plan.seed}:kbmem")
+        # the memory delete lands at a middle-third step, drawn from the plan
+        rng = random.Random(f"{self.pairing}:{self.plan.seed}:memory")
         n = self.plan.length
-        self.kb_at = rng.randint(n // 3, (2 * n) // 3)
         self.mem_at = rng.randint(n // 3, (2 * n) // 3)
-        self.kb_force = rng.random() < 0.5
 
     def ids(self) -> dict[str, set[str]]:
         return {"agent_ids": {self.shared_agent}, "canary_ids": set(), "run_ids": set()}
 
     def agent_live(self) -> bool:
-        """A live agent of this walk still pins the store / mounts the KB: the shared agent, or
+        """A live agent of this walk still pins the store: the shared agent, or
         the agent `create_after_delete_same_name` re-created from the same spec (hence the
         world's CURRENT agent id, not the original one)."""
         return self.agent_status(self.a.agent_id) != "deleted"
-
-    def kb_delete(self, *, force: bool) -> None:
-        url = f"/api/knowledge-bases/{self.kb_id}" + ("?force=true" if force else "")
-        what = f"KB delete ({'force' if force else 'plain'}) while the agent "
-        what += "mounts it" if self.agent_live() else "is deleted"
-        if self.agent_live() and not force:
-            body = self.refusal(lambda: self.expect(self.admin.delete(url), 409,
-                                                    "kb.has_attached_agents", what=what), what=what)
-            assert body["detail"]["agents"], body
-            assert self.admin.get(f"/api/knowledge-bases/{self.kb_id}").status_code == 200
-            self.note(f"kb delete refused ({self.node_a})")
-            return
-        if force and self.agent_live() and self.agent_status(self.a.agent_id) == "deploying":
-            # agents.md §1: a mounting agent mid-deploy refuses the whole force
-            body = self.refusal(lambda: self.expect(self.admin.delete(url), 409,
-                                                    "agent.deploy_in_progress", what=what),
-                                what=what)
-            assert self.a.agent_id in {a["id"] for a in body["detail"]["agents"]}, body
-            assert self.admin.get(f"/api/knowledge-bases/{self.kb_id}").status_code == 200
-            self.note(f"kb force delete refused: mounting agent deploying ({self.node_a})")
-            return
-        body = self.expect(self.admin.delete(url), 200, what=what)
-        assert body["deleted"] is True
-        self.kb_gone = True
-        self.a.kb_ids = []
-        if self.agent_live():
-            # API_KB_DELETE: force strips the pin from the live
-            # agent — the shared one, or the same-name agent re-created from the spec — marks
-            # it kb_stale and writes no snapshot
-            out = self.ada.get(f"/api/agents/{self.a.agent_id}").json()
-            assert [k["kb_id"] for k in out["spec"].get("knowledge_bases", [])] == [], out["spec"]
-            assert out["kb_stale"] is True and self.kb_id in out["last_strip"]["kb_ids"], out
-            assert self.a.agent_id in {a["id"] for a in body["stripped_agents"]}, body
-        assert self.admin.get(f"/api/knowledge-bases/{self.kb_id}").status_code == 404
-        self.note(f"kb deleted ({'force' if force else 'plain'}, agent {self.node_a})")
 
     def memory_delete(self) -> None:
         url = f"/api/memory/resources/{self.memory_id}"
@@ -1164,28 +1115,24 @@ class AgentKbMem(AgentChat):
     def run(self) -> None:
         # the two extra injections ride on the plan's step loop through `inject_redeploy`'s
         # sibling hook below; wire them by wrapping the base loop's per-step check
-        self._kb_done = self._mem_done = False
+        self._mem_done = False
         super().run()
 
     def inject_redeploy(self) -> bool:
-        # piggy-back: before the redeploy injection fires, land the KB / memory deletes that
-        # are due (their steps are drawn independently; the plan loop only knows one slot)
+        # piggy-back: before the redeploy injection fires, land the memory delete that is due
+        # (its step is drawn independently; the plan loop only knows one slot)
         return super().inject_redeploy()
 
     def step_a(self, edge: Edge) -> None:
-        self._kbmem_due()
+        self._memory_due()
         super().step_a(edge)
 
     def step_b(self, edge: Edge) -> None:
-        self._kbmem_due()
+        self._memory_due()
         super().step_b(edge)
 
-    def _kbmem_due(self) -> None:
+    def _memory_due(self) -> None:
         step = len([t for t in self.trace if ":" in t and not t.startswith("inject")])
-        if not self._kb_done and step >= self.kb_at:
-            self._kb_done = True
-            self.kb_delete(force=self.kb_force)
-            self.check("kb_delete")
         if not self._mem_done and step >= self.mem_at:
             self._mem_done = True
             self.memory_delete()
@@ -1499,14 +1446,12 @@ class AgentOffboarding(AgentChat):
 
 
 @pytest.fixture
-def kbmem_fakes(monkeypatch):
-    """The reference world's self-hosted KB / memory backends on the fakes."""
+def mem_fakes(monkeypatch):
+    """The reference world's self-hosted memory backend on the fakes."""
     fakes = {"s3": FakeS3(), "opensearch": FakeOpenSearch(), "sqs": FakeSQS(),
              "embedder": FakeEmbedder()}
     fakes["opensearch"].ensure_index(core.jobs_index("t1"), core.jobs_index_body())
-    fakes["opensearch"].ensure_index(core.kb_docs_index("t1"), core.kb_docs_index_body())
     fakes["opensearch"].ensure_index(core.memory_index("t1"), core.memory_index_body())
-    knowledge_backend.set_backend(SelfHostedKnowledgeBackend(**fakes, clock=lambda: T0))
     memory_backend.set_backend(SelfHostedMemoryBackend(**fakes, clock=lambda: T0))
     set_default_resources(SUBSTRATE)
     return fakes
@@ -1570,10 +1515,10 @@ def test_agent_x_run(monkeypatch, admin, ada, bob, agent_hooks, seed):
 
 
 @pytest.mark.parametrize("seed", cross_seeds(soak=SOAK))
-def test_agent_x_kbmem(app, admin, ada, bob, kbmem_fakes, agent_hooks, chat_producer, seed):
+def test_agent_x_memory(app, admin, ada, bob, mem_fakes, agent_hooks, chat_producer, seed):
     clients, _ada_id = _clients(admin, ada, bob)
     producer, plane = chat_producer
-    _run(AgentKbMem(clients, seed, agent_hooks, app, producer, plane, kbmem_fakes))
+    _run(AgentMemory(clients, seed, agent_hooks, app, producer, plane, mem_fakes))
 
 
 @pytest.mark.parametrize("seed", cross_seeds(soak=SOAK))
@@ -1698,25 +1643,3 @@ def test_agent_delete_under_a_queued_run(monkeypatch, admin, ada, bob, agent_hoo
     finally:
         x.close()
 
-
-def test_kb_force_delete_strips_the_mount(app, admin, ada, bob, kbmem_fakes,
-                                                   agent_hooks, chat_producer):
-    """Minimal cross-graph sequence (`agent_x_kbmem`):
-
-        agent: create (spec mounts the KB, pins the memory) > deploy_succeeds ·
-        admin: DELETE /api/knowledge-bases/{kb}?force=true → 200
-
-    api.md Console Knowledge Bases API: force "strips it from every mounted agent's spec
-    first … each stripped agent is marked `kb_stale`". A self-hosted
-    `delete_kb(force=True)` that deleted the row and left the mount makes the ledger scan fire; the
-    strip lives in the shared router layer, the mount is gone, the agent reads `kb_stale`, and
-    the scan after the step is clean."""
-    clients, _ada_id = _clients(admin, ada, bob)
-    producer, plane = chat_producer
-    x = AgentKbMem(clients, 0, agent_hooks, app, producer, plane, kbmem_fakes)
-    try:
-        x.setup()
-        x.kb_delete(force=True)
-        x.check("kb force delete")
-    finally:
-        x.close()

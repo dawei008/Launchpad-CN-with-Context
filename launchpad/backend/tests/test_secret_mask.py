@@ -184,9 +184,6 @@ _NOT_FAILURE_TEXT = {
         "a field of the plan's own content",
     ("services/harness_convert.py", "graft_principal_carrier", "tail"):
         "the lines of a source file after a marker",
-    ("services/opensearch_http.py", "chunk_text", "tail"):
-        "the overlap between two chunks of a document (and the file is mirrored into the "
-        "extractor Lambda)",
     ("services/policy_audit.py", "event_from_row", "reason"):
         "read back from `policy_decisions.reason`, a masked column: masked when it was "
         "written",

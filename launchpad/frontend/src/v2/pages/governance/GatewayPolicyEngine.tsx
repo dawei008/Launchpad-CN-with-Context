@@ -14,6 +14,9 @@ import { detachEngine } from "../policy/attachOps";
 import { engineHref, POLICY_PATH } from "../policy/common";
 import { PolicyModeTag } from "../policy/widgets";
 
+/** the kinds of destination a CloudWatch Logs delivery has, by the service's own names */
+const LOG_DESTINATIONS: Record<string, string> = { CWL: "CloudWatch Logs", S3: "Amazon S3", FH: "Amazon Data Firehose" };
+
 /**
  * 策略引擎 section of one Gateway (Global's `policyEngineConfiguration` on the gateway):
  * the attached engine and its mode, with 附加 / 更换 / 移除 — the same
@@ -118,6 +121,21 @@ export function GatewayPolicyEngineSection({
           {t("v2.policy.gateway.dataIdentityMissing", { target: dataIdentity.target ?? "" })}
         </Alert>
       )}
+      {dataIdentity?.application_logs?.state === "on" && (
+        <Alert tone="error" testId="v2-governance-data-identity-logged">
+          {t("v2.policy.gateway.dataIdentityLogged", {
+            what: dataIdentity.application_logs.resources
+              .map((resource) => t(`v2.policy.gateway.dataIdentityLoggedResource.${resource}`))
+              .join(t("v2.policy.gateway.dataIdentityLoggedJoin")),
+            where: dataIdentity.application_logs.destination_types.map((kind) => LOG_DESTINATIONS[kind] ?? kind).join(", "),
+          })}
+        </Alert>
+      )}
+      {dataIdentity?.application_logs?.state === "unknown" && (
+        <Alert tone="warn" testId="v2-governance-data-identity-log-unknown">
+          {t("v2.policy.gateway.dataIdentityLogUnknown")}
+        </Alert>
+      )}
       {state && (
         <Descriptions
           items={[
@@ -160,7 +178,7 @@ export function GatewayPolicyEngineSection({
                     value: (
                       <span data-testid="v2-governance-data-identity">
                         <Tag tone={dataIdentity.path === "sealed" ? "green" : "gray"} dot>
-                          {t(dataIdentity.path === "sealed" ? "v2.policy.gateway.dataIdentitySealed" : "v2.policy.gateway.dataIdentityCarried")}
+                          {t(dataIdentity.path === "sealed" ? "v2.policy.gateway.dataIdentitySealed" : "v2.policy.gateway.dataIdentityNone")}
                         </Tag>
                       </span>
                     ),

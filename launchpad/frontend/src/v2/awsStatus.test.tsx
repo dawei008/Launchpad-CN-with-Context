@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup } from "@testing-library/react";
 import i18next from "i18next";
 import { initReactI18next } from "react-i18next";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -7,10 +7,9 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import en from "../locales/en/common.json";
 import zhCN from "../locales/zh-CN/common.json";
 import { AWS_STATUS_CODES, awsStatusLabel } from "./awsStatus";
-import { ResourceTag } from "./pages/knowledge/common";
 
-/** A zh-CN page does not read 「AVAILABLE」 or 「COMPLETE」: neither `ResourceTag` nor the
- *  memory pages pass a raw AgentCore / knowledge-base / memory / strategy status through.
+/** A zh-CN page does not read 「AVAILABLE」 or 「COMPLETE」: the memory pages pass no raw
+ *  AgentCore / memory / strategy status through.
  *  Every known status reads
  *  through `v2.awsStatus.<CODE>` (en + zh-CN), with the same tone; an unknown one stays raw. */
 
@@ -48,25 +47,6 @@ describe("AWS resource status copy", () => {
     expect(awsStatusLabel(zh(), "SOMETHING_NEW")).toBe("SOMETHING_NEW");
     expect(awsStatusLabel(zh(), null)).toBe("—");
     expect(awsStatusLabel(zh(), undefined)).toBe("—");
-  });
-
-  it("ResourceTag shows the translated status with its tone, and an explicit label wins", () => {
-    render(<ResourceTag status="AVAILABLE" />);
-    const tag = screen.getByText("可用");
-    expect(tag.className).toContain("green");
-    expect(screen.queryByText("AVAILABLE")).toBeNull();
-    cleanup();
-    render(<ResourceTag status="COMPLETE" />);
-    expect(screen.getByText("已完成")).toBeTruthy();
-    cleanup();
-    render(<ResourceTag status="FAILED" />);
-    expect(screen.getByText("失败").className).toContain("red");
-    cleanup();
-    render(<ResourceTag status="INDEXING" label="索引中（自定义）" />);
-    expect(screen.getByText("索引中（自定义）")).toBeTruthy();
-    cleanup();
-    render(<ResourceTag status="BRAND_NEW" />);
-    expect(screen.getByText("BRAND_NEW")).toBeTruthy();
   });
 });
 

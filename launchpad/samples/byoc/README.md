@@ -82,6 +82,9 @@ An async-generator entry point wraps its events instead:
 `async for event in launchpad_principal_turn(payload, my_events(payload)): yield event`.
 The token belongs to one invocation only: it is set when the invocation starts and cleared
 when it ends (also on an error), and an invocation without a token clears any earlier one.
+The helper takes the token OUT of `payload` when the invocation starts, so the rest of your
+code — and anything that logs or stores the payload — does not see it: treat it as a
+credential, and do not read it from the payload yourself.
 
 With an httpx SigV4 auth flow, sign `_launchpad_with_principal(request)` instead (on
 tools/call and tools/list it also adds the `x-amzn-bedrock-agentcore-policy-session-id`

@@ -148,7 +148,8 @@ characters). With exactly one, `namespaceId` is optional in the service runtime'
 the last change came through the console, below), and `namespaceOpenings`: a map from a namespace
 id to who opened it in the console (`by` the e-mail address, `sub`, `at`) and the namespace's `name`,
 `displayName` and `description` as they were then. **The map is a record and a label, never a rule**: the
-runtime decides by `namespaces` alone and reads the map only to name the entries of `list_data_domains` (§3).
+runtime decides by `namespaces` alone, and names the entries of `list_data_domains` (§3) from each namespace's
+own record; the map is the fallback when that record cannot be read.
 **A record stands only while the set was last changed through the console** (`namespacesSetBy` begins
 `console:`). The initializer's action does not know the map and leaves it as it is, so after a change made
 that way a record may describe an opening that no longer exists — the namespace was taken out and put back,
@@ -323,9 +324,11 @@ user already.
 - **A seventh tool, `list_data_domains`.** It takes no argument and reads no data: it answers the
   namespaces that are open to agents **and** that the verified user of the call may view (the real grant
   resolver, asked per open namespace), each with its `namespaceId` and the name, display name and description
-  recorded when it was opened (`namespaceOpenings`, §2b; the runtime has no read of the namespaces table). It
-  passes the same gate in the same order as the other six — control item, concurrency bound, counters, the
-  user token — so with nothing open it is refused with `no_namespace_pin`, and without a user token with
+  of the namespace's own record (`MCP_SERVICE_DATA_DOMAIN_NAMES_TABLE`: one `GetItem` of `NS#<id>` / `METADATA`, limited
+  to `PK`, `SK`, `name`, `displayName` and `description`), whichever way it was opened and whichever way the
+  user holds the grant; when that record cannot be read, the names recorded at a console opening
+  (`namespaceOpenings`, §2b), else the id alone. It passes the same gate in the same order as the other
+  six — control item, concurrency bound, counters, the user token — so with nothing open it is refused with `no_namespace_pin`, and without a user token with
   `coa.identity.no_user`; it has an audit line like every call. The refusals `no_namespace_pin`,
   `namespace_required` and `namespace_not_pinned` end by saying what to do (open a data domain in the
   console; call `list_data_domains` first). The refusal of a
@@ -553,7 +556,9 @@ user was named (always a refusal. Its text is `coa.identity.no_user: no data was
 sentences for and `not_stated` otherwise, and nothing else the caller wrote is repeated. The sentences say what
 happened, whether asking again helps and who can change it — the calling agent's model retells them to the
 person who asked, and the Launchpad console shows its own sentence for the word, which is why the word comes
-first. Launchpad's Gateway interceptor refuses the same call with the same words). After each of the two codes comes that fixed text and
+first. Launchpad's Gateway interceptor refuses the same call with the same words. One word is about the
+gateway rather than the caller: `interceptor_missing` — the gateway in front of this service has no
+interceptor, the calling console therefore sent nobody's token, and an administrator has to attach it). After each of the two codes comes that fixed text and
 nothing else: **no subject, no namespace id, nothing of the grant resolver's own text**
 ("User '<sub>' has no grants on namespace '<id>' …").
 A tool error is read by the calling agent's model and shown to its user; who was refused and where is on the
@@ -606,9 +611,15 @@ audit lines read back (`--coa-checks`).
    holds a grant, or one agent turn). Expected: an answer; the audit line `identity: user` with `end_user` =
    the user's subject and `end_user_email`; a trace record with entry `mcp-service` under the user's e-mail,
    with `callerRef`. **This is the step that shows the whole chain** — agent runtime, gateway, interceptor,
-   this runtime, serve. If the call is refused with `coa.identity.no_user` and the line says
-   `user_token_missing`, the two keys did not arrive. Either the interceptor removed them or the agent did
-   not send them.
+   this runtime, serve. The two keys are written by the gateway's interceptor and by nothing else: the
+   console and an agent's runtime never hold the user's token. So if the call is refused with
+   `coa.identity.no_user` and the line says `user_token_missing`, the interceptor did not write them, and
+   `no_user_reason` on the line says which case it is. `interceptor_missing`: the console's ledger knows
+   of no interceptor on the gateway, so it sent no token at all — attach it
+   (`launchpad/scripts/attach-interceptor.sh --apply`, then `--check`). `not_stated`: the console sealed
+   a token for an interceptor that is not in the gateway's request path any more (somebody took the
+   function off the gateway), or the call came from code that carries nothing — check with
+   `attach-interceptor.sh --check`.
 4. *The keys are reachable from the runtime's network*: step 3 succeeding shows it. `user_check_unavailable`
    on every call with a token, with `end_user_token_unverifiable` in the runtime's log, is the key listener
    (the third security group); with `end_user_check_failed`, it is `userinfo` through the entry (the egress

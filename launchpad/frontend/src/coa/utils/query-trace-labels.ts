@@ -15,7 +15,9 @@ import type { QueryTraceError } from "../services/query-traces";
 const ENTRY_LABELS: Readonly<Record<string, AppMessage>> = {
   playground: "Playground",
   mcp: "MCP",
-  "mcp-service": "MCP (service identity)",
+  // through a service runtime of the MCP endpoint: an Agent asking for the signed-in person named as the
+  // asker (a call without the person's token is refused there), not a service identity's own query
+  "mcp-service": "MCP (an Agent, as the asker)",
   api: "REST API",
 };
 

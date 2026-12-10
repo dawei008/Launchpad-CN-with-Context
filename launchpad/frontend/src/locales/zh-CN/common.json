@@ -12,6 +12,7 @@
   "auth": {
     "title": "登录",
     "checking": "正在检查会话",
+    "leavingForSso": "正在前往统一登录",
     "missingCredentials": "请输入用户名和密码。",
     "invalidCredentials": "用户名或密码错误。",
     "loginFailed": "无法登录，请检查网络后重试。",
@@ -21,7 +22,9 @@
     "ended": {
       "removed": "该账户已被管理员删除。如果仍需要使用，请联系管理员。",
       "signedOut": "你的登录已被结束：在别处退出了登录，或者账户发生了变更。请重新登录。",
-      "expired": "你已退出登录：在别的选项卡退出了，或者登录已过期。请重新登录。"
+      "expired": "你已退出登录：在别的选项卡退出了，或者登录已过期。请重新登录。",
+      "self": "你已退出登录。",
+      "autoStopped": "控制台一分钟里已经自动去了好几次统一登录，这次先停在这里。点下面的按钮再试；还是这样的话，请联系管理员。"
     },
     "accessChanged": "管理员调整了你的角色或权限，页面已按账户现在的权限更新。",
     "roleMember": "成员",
@@ -65,7 +68,7 @@
       "backToSso": "返回统一登录",
       "pendingTitle": "等待管理员审批",
       "pendingBody": "你已通过统一登录，控制台账户已创建。管理员审批通过后即可使用控制台，届时请再次登录。",
-      "unavailable": "暂时无法连接统一登录服务，请稍后重试。管理员仍可使用本地密码登录。",
+      "unavailable": "暂时无法连接统一登录服务，请稍后重试。",
       "noEmail": "你的统一登录账户没有邮箱，请联系管理员补充。",
       "identityConflict": "无法为你的身份创建控制台账户：该邮箱已属于另一个账户。请联系管理员。",
       "denied": "统一登录已取消，或被登录服务拒绝。",
@@ -73,7 +76,8 @@
     },
     "local": {
       "title": "内置管理员应急登录",
-      "subtitle": "仅供运维在统一登录出故障时使用：用内置管理员账户和存在参数库里的密码登录。其他账户请返回统一登录。"
+      "subtitle": "仅供运维在统一登录出故障时使用：用内置管理员账户和存在参数库里的密码登录。其他账户请返回统一登录。",
+      "whileDown": "仅供运维："
     },
     "rateLimited": "来自该地址的登录失败次数过多，请在 {{seconds}} 秒后重试。",
     "apply": {
@@ -84,7 +88,6 @@
   "nav": {
     "createAgent": "Agent",
     "registry": "资产目录",
-    "knowledgeBases": "知识库",
     "chat": "对话",
     "observability": "运行监控",
     "gateway": "工具与网关",
@@ -198,8 +201,6 @@
       "fsSgs": "安全组 ID",
       "fsNote": "托管会话存储让同一会话在停止/恢复间保留 /mnt 文件（14 天闲置过期）。重新发布会产生新的运行时版本 — 会话存储将被重置。",
       "fsNoteByo": "BYO 挂载会将运行时切换为 VPC 网络（需放行到挂载目标的 TCP 2049 出站）。执行角色会自动获得挂载权限。重新发布仅重置托管会话存储。",
-      "kbNote": "生成的 Harness 会获得两个检索这些知识库的工具：kb_search（每个知识库做一次相似度检索，速度快）与 kb_deep_search（把问题及其分句分别检索、去重后返回，速度更慢，适合对比和分散在多份文档里的依据）。查询先由平台的向量模型转成向量，再用 Agent 的执行角色到平台的向量索引中检索。",
-      "kbNoteDirect": "生成的 Agent 代码里会内置两个检索这些知识库的工具：kb_search（每个知识库做一次相似度检索，速度快）与 kb_deep_search（把问题及其分句分别检索、去重后返回，速度更慢，适合对比和分散在多份文档里的依据）。查询先由平台的向量模型转成向量，再用运行时的执行角色到平台的向量索引中检索。改变选择需要重新发布。",
       "a2aNote": "A2A Agent 对外提供标准 Agent-to-Agent 协议（运行时端点上的 JSON-RPC，名片位于 /.well-known/agent-card.json）。资产目录名片会携带真实端点和下方技能——其他 Agent 据此路由。对话照常可用；不支持 config-bundle 实验。",
       "a2aSkillName": "技能名称",
       "a2aSkillDesc": "技能说明——其他 Agent 据此匹配路由",
@@ -518,161 +519,6 @@
       "body": "这会把“{{name}}”从资产目录永久移除。已部署的 Agent 不受影响，只是该记录从目录中消失。"
     }
   },
-  "knowledge": {
-    "title": "知识库",
-    "status": {
-      "creating": "创建中",
-      "active": "可用",
-      "failed": "失败",
-      "deleting": "删除中"
-    },
-    "list": {
-      "panelSub": "平台托管 RAG · 分块、向量化与向量索引由平台负责"
-    },
-    "cols": {
-      "name": "名称",
-      "status": "状态",
-      "dataSources": "数据源",
-      "agents": "关联 Agent",
-      "updated": "更新时间"
-    },
-    "empty": {
-      "title": "还没有知识库。",
-      "body": "托管知识库是平台托管的 RAG——分块、向量化（使用已登记的向量模型）与向量索引都由平台负责。上传文档（或指定一个 S3 位置），Agent 即可从中检索有依据的答案。创建一个开始吧。"
-    },
-    "source": {
-      "label": "数据源",
-      "upload": "上传文件",
-      "existing": "已有 S3 位置",
-      "supportedLabel": "支持的文件类型：",
-      "supportedHint": "文本文件直接索引；PDF 在上传时抽取文字（扫描件或加密 PDF 抽不出文字）。其他类型不支持。每个文档最多 2 MB 文本，超长文档在 400 个分片后截断。",
-      "unsupportedPicked": "不支持的文件类型：{{names}}。支持：{{supported}}",
-      "largeFileHint": "{{names}}：超过 2 MB。超过 2 MB 的文本文档在摄取时会被跳过；PDF 抽取出的文字不超过 2 MB 时仍可索引。",
-      "uploadLabel": "文件",
-      "uploadPick": "选择要上传的文件",
-      "uploadHint": "文件将上传到 artifacts 桶并自动配置为数据源。数据源可用后自动开始摄取。",
-      "removeFile": "移除",
-      "bucket": "S3 桶",
-      "prefix": "前缀（可选）",
-      "existingHint": "KB 服务角色会按知识库粒度获得该桶/前缀的读取权限。只索引上面列出的文件类型；直接放在这里的 PDF 没有抽取文字，会被跳过，请通过控制台上传 PDF。"
-    },
-    "create": {
-      "cta": "创建知识库",
-      "pageTitle": "创建知识库",
-      "pageMeta": "托管 RAG · S3 数据源",
-      "name": "名称",
-      "description": "描述",
-      "descriptionPlaceholder": "例如：产品文档与常见问题——当用户询问某功能如何使用时查询此库。",
-      "descriptionHint": "Agent 会根据此描述判断何时查询该知识库——请写清它包含什么、何时应当查阅。",
-      "creating": "创建中…",
-      "submit": "创建",
-      "done": "“{{name}}”已创建——正在预置数据源。",
-      "uploadFailed": "知识库已创建，但文件上传失败：{{msg}}",
-      "createdPendingUpload": "“{{name}}”已存在，但文件未上传成功——请重试上传到该知识库（不会重复创建），或前往知识库在详情页上传。知识库 ID：",
-      "retryUpload": "重试上传",
-      "uploading": "上传中…",
-      "openCreated": "前往知识库",
-      "how": {
-        "title": "工作流程",
-        "sub": "创建 → 摄取 → 挂载",
-        "s1": "创建——预置知识库及其 S3 数据源（通常不到 1 分钟）",
-        "s2": "摄取——数据源可用后自动运行；在详情页监控进度",
-        "s3": "验证——用检索测试确认返回的分块与得分质量",
-        "s4": "挂载——在创建 Agent 向导中把 ACTIVE 的 KB 挂载到 harness Agent",
-        "note": "托管 KB 为你处理向量库、embedding 与重排，无需配置基础设施。v1 仅支持 S3 数据源。"
-      },
-      "disabledName": "名称需 1–100 个字符：仅含字母、数字、连字符、下划线",
-      "disabledFiles": "请至少添加一个待上传文件",
-      "disabledBucket": "请输入 S3 存储桶名称"
-    },
-    "detail": {
-      "loadFailedTitle": "无法加载知识库",
-      "deleted": "“{{name}}”已删除。",
-      "deletedCleanupPending": "“{{name}}”已删除。其部分存储仍在后台清理中，将自动重试。",
-      "overview": {
-        "kbId": "KB ID",
-        "arn": "ARN",
-        "updated": "更新时间",
-        "description": "描述",
-        "saving": "保存中…",
-        "noDescription": "暂无描述——Agent 依赖它判断何时查询该 KB。"
-      },
-      "agents": {
-        "title": "关联 AGENT",
-        "sub": "挂载此 KB 的 Agent",
-        "empty": "还没有 Agent 使用此知识库。"
-      },
-      "sources": {
-        "title": "数据源",
-        "sub": "S3 数据源 · 摄取与同步",
-        "add": "新增数据源",
-        "provisioning": "知识库正在预置，通常不到 1 分钟。数据源可用后自动开始首次摄取。",
-        "empty": "还没有数据源。",
-        "adding": "处理中…",
-        "uploadSubmit": "上传文件",
-        "uploadTarget": "文件会加入这个知识库的上传数据源（还没有时自动创建），不会新增数据源。上传完成后自动开始索引，文档列表和“最近摄取”会自己更新。",
-        "addSubmit": "新增数据源",
-        "uploadEmpty": "请至少选择一个要上传的文件。",
-        "bucketEmpty": "请输入 S3 桶名称。",
-        "uploadedIndexing": "已上传 {{n}} 个文件，索引已开始。",
-        "uploadedSyncRunning": "已上传 {{n}} 个文件，索引任务已在运行。",
-        "uploadedSyncManual": "已上传 {{n}} 个文件——运行中的任务可能不含本次文件，请手动同步。",
-        "uploadedSyncUnavailable": "已上传 {{n}} 个文件——同步未能启动，请手动同步。",
-        "added": "数据源已新增。",
-        "syncNow": "立即同步",
-        "syncing": "启动中…",
-        "syncNotReady": "数据源需为 AVAILABLE 才能同步。",
-        "syncRunning": "已有摄取任务在运行。",
-        "syncStarted": "摄取任务已启动。",
-        "syncFailed": "同步失败：{{msg}}",
-        "fullRebuild": "全量重建",
-        "fullRebuildTitle": "重新分块并生成该数据源所有文档的向量",
-        "fullRebuildConfirmTitle": "全量重建：{{name}}",
-        "fullRebuildConfirmBody": "全量重建会重新分块并生成所有文档的向量，耗时更长；仅在检索结果异常时使用。",
-        "fullRebuildStarted": "全量重建已启动。",
-        "jobsStale": "任务列表可能滞后",
-        "jobsStaleTitle": "摄取任务查询超时或失败；此处显示最近一次已知的任务列表，并会自动刷新。",
-        "removeSource": "移除",
-        "removeTitle": "移除数据源",
-        "removeBody": "从此知识库移除“{{name}}”？该来源已摄取的内容将不再可检索。",
-        "removeUploadNote": "下一次向此知识库上传文件时，会自动创建一个新的上传数据源（新前缀）。",
-        "deleted": "数据源已移除。",
-        "autoCreated": "数据源已自动创建。",
-        "documents": "文档",
-        "docsRefresh": "刷新",
-        "docName": "名称",
-        "docSize": "大小",
-        "docUploaded": "上传时间",
-        "docStatus": "状态",
-        "docIndexed": "索引时间",
-        "docsEmpty": "尚无已索引文档——请先同步数据源",
-        "docsLoadMore": "加载更多",
-        "missingSource": "数据源还没建好。后端会在知识库变为 ACTIVE 后自动创建（通常 1–3 分钟）；若长时间没有出现，点右侧按钮补建——重复点击不会创建多个数据源。",
-        "repairSource": "补建数据源",
-        "noSourceUpload": "这个知识库还没有数据源。点「上传文件」上传文件，会自动创建上传数据源；要接入已有的 S3 位置，点「新增数据源」。"
-      },
-      "playground": {
-        "sub": "测试 Agent 将检索到的内容",
-        "query": "查询",
-        "queryPlaceholder": "输入一个能从文档中回答的问题…",
-        "numResults": "结果数",
-        "search": "检索",
-        "searching": "检索中…",
-        "score": "得分",
-        "showMore": "展开",
-        "showLess": "收起",
-        "noResults": "没有结果——摄取是否已完成？请检查上方数据源状态与摄取任务。",
-        "noResultsNoFiles": "知识库里还没有文件——先在「数据源」上传文件并等待摄取完成。"
-      },
-      "delete": {
-        "title": "删除知识库",
-        "body": "将永久删除“{{name}}”及其数据源与网关 target。此操作不可撤销。",
-        "conflictTitle": "知识库正在使用中",
-        "conflictBody": "此知识库已挂载到：{{agents}}。删除会中断这些 Agent 的检索。仍要删除吗？",
-        "force": "仍然删除"
-      }
-    }
-  },
   "governance": {
     "states": {
       "noData": "暂无可用的实时数据。"
@@ -878,8 +724,6 @@
     "registry.record_not_a2a": "该记录背后的 Agent 不是 A2A 服务器，因此不提供 Agent 名片。",
     "registry.agent_not_ready": "该 Agent 尚未部署并处于活动状态——读取实时名片需要运行中的运行时。",
     "registry.live_card_failed": "运行时未能提供其 Agent 名片。",
-    "kb.attached_to_system_agent": "该知识库挂载在系统托管预置上；删除前请先修复或卸载该预置。",
-    "kb.sync_in_progress": "该数据源已有同步正在运行，请等待其完成后再全量重建。",
     "system_agent.uninstalling": "该预置正在卸载（或上次卸载失败、等待重试）；拆除完成前安装与修复会被拒绝。",
     "eval_plan.source_not_found": "找不到这份评估方案：可能已被丢弃，或不是你的。",
     "eval_plan.source_not_ready": "这份方案还没有生成完。",
@@ -1081,7 +925,7 @@
     "gateway.data_identity_required": "$t(v2.chat.dataIdentity.reason.{{reason}})",
     "model.none_registered": "还没有登记任何模型。请管理员先在“配置中心 → 模型”登记模型网关及其模型，再到“模型角色”页为各角色选择模型。",
     "model.default_unset": "没有选择模型，也没有设置默认模型。请选择一个模型，或请管理员在“配置中心 → 模型 → 模型角色”设置默认模型。",
-    "embedding.none_registered": "长期记忆和知识库需要向量模型，目前还没有登记。请管理员在“配置中心 → 模型”为模型网关添加一个向量模型，并在“模型角色”页把它选为向量模型。",
+    "embedding.none_registered": "长期记忆需要向量模型，目前还没有登记。请管理员在“配置中心 → 模型”为模型网关添加一个向量模型，并在“模型角色”页把它选为向量模型。",
     "model_role.judge_uncalibrated": "内置评估器没有用这个模型校准过。确认后仍可使用，或者改选一个已校准的模型。"
   },
   "chatPage": {
@@ -1659,6 +1503,8 @@
       "rejectBody": "确认拒绝 {{username}} 的申请？这条申请会被删除，这个登录名可以重新申请。",
       "search": "按登录名查找",
       "noMatch": "没有登录名含这段文字的申请。",
+      "matched_one": "其中 {{count}} 条的登录名含这段文字。",
+      "matched_other": "其中 {{count}} 条的登录名含这段文字。",
       "selectPage": "选中这一页的申请",
       "selectOne": "选中 {{username}} 的申请",
       "rejectSelected": "拒绝所选（{{count}}）",
@@ -1767,8 +1613,7 @@
     "bodyMissing": "该{{kind}}链接未携带 id —— 请从下方表格中选择。",
     "dismiss": "关闭",
     "kind": {
-      "agent": "Agent",
-      "knowledgeBase": "知识库"
+      "agent": "Agent"
     }
   },
   "evalPlan": {
@@ -2633,7 +2478,6 @@
       "systemNote": "平台托管的预置 Agent {{label}}（版本 {{version}}）。由管理员在系统预置页面安装、修复和卸载，这里不能编辑或删除。",
       "systemOpen": "系统预置",
       "lastDeployFailed": "重新发布失败",
-      "kbStaleDetail": "该 Agent 挂载的一个知识库已被强制删除并从规格中移除；已部署的版本仍带着它的检索工具。请重新发布以移除。已移除：",
       "lastDeployFailedDetail": "最近一次重新发布失败，当前仍由上一版本提供服务（对话仍可用）。原因：",
       "deleted": "已删除 {{name}}",
       "deleteTitle": "删除 Agent",
@@ -2696,7 +2540,6 @@
       },
       "convertedTitle": "由 Harness 转换而来",
       "convertedFrom": "来源：{{name}}",
-      "kbTitle": "知识库",
       "wizard": {
         "stepMethod": "选择方式",
         "stepConfig": "配置",
@@ -2705,7 +2548,7 @@
         "methodSub": "自建 Harness 直接在这里配置；其他方式打开对应的完整表单。",
         "method": {
           "harness": "自建 Harness（基于运行时）",
-          "harnessDesc": "声明式 Agent：模型、提示词、工具、技能、知识库与记忆。基于 Launchpad Harness 模板渲染，部署为 AgentCore Runtime（zip 构建，约 2–5 分钟）。",
+          "harnessDesc": "声明式 Agent：模型、提示词、工具、技能与记忆。基于 Launchpad Harness 模板渲染，部署为 AgentCore Runtime（zip 构建，约 2–5 分钟）。",
           "zip_runtime": "Strands",
           "zip_runtimeDesc": "平台生成 Strands Agent（单 Agent 或 A2A 服务），打包为 zip 部署到 AgentCore Runtime。",
           "container": "其他 Agent SDK",
@@ -2713,7 +2556,7 @@
           "byoc": "自带代码",
           "byocDesc": "上传自己的 Agent 代码（zip 或 Dockerfile 上下文），或指定已有 ECR 镜像；平台负责打包、部署与运维。",
           "harness_deepseek": "DeepSeek Harness（基于运行时）",
-          "harness_deepseekDesc": "同样的声明式 Agent：模型、提示词、工具、技能、知识库与记忆，由开源的 DeepSeek Harness（dsh）运行时驱动对话。需要选择由 OpenAI 兼容提供方（如 LiteLLM）提供的模型。部署为 AgentCore Runtime（zip 构建，约 3–6 分钟）。"
+          "harness_deepseekDesc": "同样的声明式 Agent：模型、提示词、工具、技能与记忆，由开源的 DeepSeek Harness（dsh）运行时驱动对话。需要选择由 OpenAI 兼容提供方（如 LiteLLM）提供的模型。部署为 AgentCore Runtime（zip 构建，约 3–6 分钟）。"
         },
         "recommended": "推荐",
         "otherWays": "其他开始方式",
@@ -2747,11 +2590,9 @@
           "shell": "Shell",
           "file_operations": "文件操作"
         },
-        "skillsKb": "技能与知识库",
         "skills": "技能",
         "skillsHint": "资产目录中已发布的技能记录。",
         "noSkills": "暂无已发布的技能",
-        "noKbs": "暂无可用的托管知识库",
         "memory": "记忆与循环",
         "longTerm": "长期记忆",
         "longTermHint": "短期会话记忆始终开启。",
@@ -2765,7 +2606,7 @@
         "errNameReserved": "这个名称留给平台预置的 Agent 使用，请换一个名称。",
         "errPrompt": "请输入系统提示词",
         "errModel": "请选择或输入模型",
-        "deepseekNote": "DeepSeek Harness 模板：工具、技能、知识库、记忆和网关策略的用法与自建 Harness 相同。不同之处：对话仅支持文本（不支持文件附件）；回复按步骤返回，不是逐字流式；循环由超时时间限制，迭代次数上限不生效。Agent 创建后不能更换模板。",
+        "deepseekNote": "DeepSeek Harness 模板：工具、技能、记忆和网关策略的用法与自建 Harness 相同。不同之处：对话仅支持文本（不支持文件附件）；回复按步骤返回，不是逐字流式；循环由超时时间限制，迭代次数上限不生效。Agent 创建后不能更换模板。",
         "reviewTitle": "确认信息",
         "reviewSub": "部署会创建 AgentCore Harness 及其执行角色。",
         "memoryLong": "短期 + 长期",
@@ -4380,7 +4221,8 @@
         "rawToggle": "原始结果（英文）",
         "reason": {
           "builtin_admin": "内置管理员不是身份源里的个人账户，而数据只按提问人本人的身份读取。再问一次也没有用：请用个人账户登录后再问。",
-          "unsupported_runtime": "这个 Agent 的发布方式带不了提问人的身份，所以它替谁都读不了数据。再问一次、换一个对话都没有用：请联系这个 Agent 的创建者，改用平台的模板发布：Harness 方式；网关挂载了拦截器的环境里，Strands 方式也可以。",
+          "unsupported_runtime": "这个 Agent 的发布方式带不了提问人的身份，所以它替谁都读不了数据。再问一次、换一个对话都没有用：请联系这个 Agent 的创建者，改用平台的模板发布（Harness 方式或 Strands 方式）。",
+          "interceptor_missing": "这套环境的网关没有挂载拦截器，而提问人的身份只经它带到数据服务，所以这里的 Agent 替谁都读不了数据。再问一次也没有用：请联系管理员用部署工具挂载拦截器。",
           "token_unavailable": "刚才联系不上身份源，没有取到你的身份令牌。请过几分钟再问一次。",
           "provider_unsupported": "这套环境的身份源签发不了数据服务需要的令牌，所以这里的 Agent 都读不了数据。再问一次也没有用：请联系管理员。",
           "token_too_large": "你的身份令牌太大，带不到数据服务。再问一次也没有用：请联系管理员。",
@@ -4395,47 +4237,6 @@
       "toolResultDenied": "原始工具结果（英文）——详见下方的策略拦截卡片",
       "apiCredentialHint": "命令行工具会自己取凭证（你在控制台确认，并再输入一次密码）。其他程序使用你在“API 访问”页里取的凭证。",
       "apiCredentialLink": "API 访问：我的凭证"
-    },
-    "knowledge": {
-      "basic": "基本信息",
-      "search": "搜索名称 / ID / 描述",
-      "noMatch": "没有符合筛选条件的知识库",
-      "kpiTotal": "知识库总数",
-      "kpiActive": "可用",
-      "kpiTransient": "创建中 / 删除中",
-      "kpiAgents": "关联 Agent 数",
-      "kpiFailed": "{{count}} 个失败",
-      "retrieveTest": "检索测试",
-      "retrieveNotActive": "该知识库尚未 ACTIVE——在预置与摄取完成前，检索可能失败或没有结果。",
-      "hits": "返回 {{count}} 个分块",
-      "nameHint": "以字母或数字开头，仅含字母、数字、- 和 _，最多 100 个字符。",
-      "sourceUploadDesc": "上传文件到 artifacts 桶，自动配置为数据源。",
-      "sourceExistingDesc": "指定已有的 S3 桶 / 前缀。",
-      "editDesc": "编辑描述",
-      "descSaved": "描述已保存。",
-      "colSource": "数据源",
-      "colLastSync": "最近摄取",
-      "jobsTab": "摄取任务",
-      "jobsEmpty": "还没有摄取任务——同步数据源即可启动。",
-      "jobStarted": "开始时间",
-      "jobUpdated": "更新时间",
-      "jobStats": "统计",
-      "jobPrefixEmpty": "前缀为空",
-      "lastSyncPrefixEmpty": "{{tag}} · 无文件",
-      "jobPrefixEmptyTitle": "该任务运行时数据源前缀下没有可摄取的文件——上传文件（上传会自动发起同步）或稍后再同步。",
-      "docIndexing": "索引中",
-      "statScanned": "扫描",
-      "statIndexed": "新索引",
-      "statUnchanged": "未变化",
-      "statFailed": "失败",
-      "statRemoved": "已移除",
-      "statUnchangedTitle": "与上次成功索引时是同一文件（S3 ETag 与大小均相同），未重新生成向量。",
-      "statRemovedTitle": "已不在数据源前缀下，其分片已随本次同步移出索引。",
-      "jobFailures": "失败原因",
-      "docsLoaded": "已加载 {{count}}{{more}} 个文档",
-      "attachCta": "去创建 Agent",
-      "attachHint": "挂载在创建 Agent 向导中完成：ACTIVE 状态的知识库可挂载到 Harness Agent。",
-      "attachedHidden": "另有 {{n}} 个对你不可见的 Agent"
     },
     "memory": {
       "desc": "短期事件、长期记录与记忆资源",
@@ -5537,7 +5338,7 @@
         "isolated": "隔离",
         "discard": "放弃更改",
         "sharedHint": "共享：本环境的每位成员都能看到全部资源（默认）。成员仍只能列出自己的访问凭证和自己打开的聊天会话。",
-        "isolatedHint": "隔离：成员只能看到自己创建的资源，以及管理员创建或创建者未知的资源；管理员始终可见全部。适用于知识库、记忆、评估数据集、管道、任务、在线评估与自定义评估器、灰度和 Agent：成员无法与其他成员的 Agent 聊天、调用（含通过自己的 /v1 访问凭证）或查看其可观测数据。策略保持共享。",
+        "isolatedHint": "隔离：成员只能看到自己创建的资源，以及管理员创建或创建者未知的资源；管理员始终可见全部。适用于记忆、评估数据集、管道、任务、在线评估与自定义评估器、灰度和 Agent：成员无法与其他成员的 Agent 聊天、调用（含通过自己的 /v1 访问凭证）或查看其可观测数据。策略保持共享。",
         "saved": "成员可见性已保存，自下一次请求起生效。"
       }
     },
@@ -6040,9 +5841,16 @@
         "foreignNote": "该网关的策略附加由其他环境的中枢管理，无法在本控制台附加、更换或移除。拦截器：",
         "dataIdentity": "查数调用的身份",
         "dataIdentitySealed": "封存后由拦截器写入",
-        "dataIdentityCarried": "交给运行时",
+        "dataIdentityNone": "未挂载拦截器，读不了数据",
         "dataIdentityTargetProblem": "该网关上有一个名为 {{target}} 的目标，但它不是本环境的数据服务（{{reason}}），因此不按数据目标处理。请管理员核对它的来源。",
-        "dataIdentityMissing": "该网关上有数据目标（{{target}}），但还没有挂载拦截器。提问人的数据令牌仍然交给 Agent 的运行时：只有 Harness Agent 能经 COA 查数，查数 Agent 的回放会被拒绝。请管理员用部署命令（lpcoa-deploy upgrade）挂载，或在控制台主机上运行 scripts/attach_policy_interceptor.py。"
+        "dataIdentityMissing": "该网关上有数据目标（{{target}}），但还没有挂载拦截器。提问人的数据令牌只由拦截器写到查数调用上，所以现在经这个网关谁都读不了数据：Agent 的查数调用被数据服务拒绝，查数 Agent 的回放也被拒绝。请管理员用部署命令（lpcoa-deploy upgrade）挂载，或在控制台主机上运行 scripts/attach_policy_interceptor.py。",
+        "dataIdentityLogged": "AgentCore 正在投递{{what}}的应用日志（{{where}}）。经这个网关的每一次查数调用，请求连同提问人的数据令牌（15 分钟内有效）都会被原样记进那个日志目标。请管理员在 AWS 里删除这项日志投递；已经记下的日志怎么处理，见部署手册的常见问题。",
+        "dataIdentityLoggedResource": {
+          "gateway": "这个网关",
+          "data_runtime": "数据服务的运行时"
+        },
+        "dataIdentityLoggedJoin": "和",
+        "dataIdentityLogUnknown": "没能确认 AgentCore 有没有为这个网关或数据服务的运行时投递应用日志：投递配置没有读到。这不等于没有。有投递时，每一次查数调用的请求连同提问人的数据令牌都会被记进日志目标。请管理员在 AWS 里核对。"
       },
       "sim": {
         "sub": "针对某个网关，用 {{name}} 演练一次工具调用——不会真正调用",
@@ -6092,7 +5900,7 @@
       },
       "perm": {
         "pages": "打开后菜单里看得到：{{pages}}",
-        "agents_deploy": "创建 Agent、重新发布 Agent。往知识库写内容、在资产目录登记工具和技能、做灰度发布也要这一项。",
+        "agents_deploy": "创建 Agent、重新发布 Agent。在资产目录登记工具和技能、做灰度发布也要这一项。",
         "agents_delete": "删除 Agent。成员只能删自己建的，管理员能删所有人的。",
         "eval_run": "运行评估，管理评估数据、评估器和在线评估。",
         "identity_manage": "管理外部凭证和网关目标，登记模型提供方和它的密钥。",
@@ -6293,7 +6101,7 @@
       "noneOption": "—— 无 ——",
       "needsTools": "运行工具",
       "presetHint": "系统预置在安装或修复时才读取模型默认值；修改默认值后，请到「新建 Agent → 系统预置」修复预置。",
-      "embeddingReindex": "已有知识库/记忆索引含文档，更换向量模型需先重建索引。",
+      "embeddingReindex": "已有记忆索引含记录，更换向量模型需先重建索引。",
       "readOnly": "仅管理员可修改模型角色。",
       "notInRegistry": "{{model}} 不是本注册表中的行——无法探测",
       "action": {
@@ -6336,7 +6144,7 @@
         },
         "embedding": {
           "label": "向量模型",
-          "hint": "注册表中当前启用的向量（embedding）模型（知识库与长期记忆）。任一向量索引含文档时不允许更换，需先重建索引。"
+          "hint": "注册表中当前启用的向量（embedding）模型（长期记忆）。任一向量索引含文档时不允许更换，需先重建索引。"
         }
       },
       "unsetOption": "—— 未设置，请选择模型 ——",

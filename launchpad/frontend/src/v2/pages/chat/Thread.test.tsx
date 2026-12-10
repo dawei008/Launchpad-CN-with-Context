@@ -131,7 +131,22 @@ describe("Thread — a restored conversation longer than its history answer", ()
 describe("Thread — a data tool call that named no person", () => {
   const MODEL_SAID = "当前会话未携带用户身份，无法读取订单数据。请在已授权的会话中重试。";
 
-  it("COA refused it (no interceptor): the notice follows the tool card and says how the agent has to be published", () => {
+  it("COA refused it for a gateway without its interceptor: the notice says what the environment is missing and whom to ask", () => {
+    mount([
+      { kind: "user", text: "状态为 PAID 的订单总金额是多少？" },
+      { kind: "tool", text: identity.tool, name: identity.tool, toolId: "t-1", toolStatus: "error", toolResult: identity.coa.interceptor_missing.tool_result },
+      { kind: "agent", text: MODEL_SAID },
+    ]);
+    const notice = screen.getByTestId("data-identity-notice");
+    expect(notice.getAttribute("data-reason")).toBe("interceptor_missing");
+    const text = screen.getByTestId("data-identity-text").textContent ?? "";
+    expect(text).toBe(zh.v2.chat.dataIdentity.reason.interceptor_missing);
+    expect(text).toContain("网关没有挂载拦截器");
+    expect(text).toContain("请联系管理员");
+    expect(screen.getByTestId("tool-call").nextElementSibling).toBe(notice);
+  });
+
+  it("COA refused it (a runtime that cannot carry the identity): the notice follows the tool card and says how the agent has to be published", () => {
     const raw = identity.coa.unsupported_runtime.tool_result;
     mount([
       { kind: "user", text: "状态为 PAID 的订单总金额是多少？" },
@@ -144,7 +159,7 @@ describe("Thread — a data tool call that named no person", () => {
     const text = screen.getByTestId("data-identity-text").textContent ?? "";
     expect(text).toBe(zh.v2.chat.dataIdentity.reason.unsupported_runtime);
     expect(text).toContain("换一个对话都没有用");
-    expect(text).toContain("改用平台的模板发布：Harness 方式；网关挂载了拦截器的环境里，Strands 方式也可以。");
+    expect(text).toContain("改用平台的模板发布（Harness 方式或 Strands 方式）。");
     // it stands right under the failed tool card, whose English result is collapsed, not gone
     expect(screen.getByTestId("tool-call").nextElementSibling).toBe(notice);
     const collapsed = screen.getByTestId("tool-result-collapsed") as HTMLDetailsElement;

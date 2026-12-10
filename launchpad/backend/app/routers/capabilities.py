@@ -119,7 +119,7 @@ def capabilities(
             # another member's personal provider is not listed either
             if prow is None or principal is None or principal.sees_provider(prow)
         },
-        # additive: the active embedding row for the KB / Memory info line
+        # additive: the active embedding row for the Memory info line
         # (embedding rows are never in `models[]` — pickers are chat-only)
         "embedding": (
             {"model_id": embedding.model_id, "dimension": embedding.embedding_dimension,

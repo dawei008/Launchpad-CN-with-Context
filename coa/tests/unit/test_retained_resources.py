@@ -63,6 +63,8 @@ NOT_FOUND = {
     "rds describe-db-subnet-groups": "An error occurred (DBSubnetGroupNotFoundFault): not found",
     "opensearch": "An error occurred (ResourceNotFoundException): Domain not found",
     "secretsmanager": "An error occurred (ResourceNotFoundException): Secrets Manager can't find the secret",
+    "ec2 describe-security-groups": "An error occurred (InvalidGroup.NotFound) when calling the "
+    "DescribeSecurityGroups operation: The security group 'sg-x' does not exist",
 }
 if key.startswith("logs "):
     sys.stdout.write("[]")
@@ -366,12 +368,39 @@ def test_prune_drops_what_was_deleted_since_and_the_report_then_lists_what_exist
     out = harness.run("report", *_DEPLOYMENT, *gone).stdout
     assert "Kept: 3 resource(s) that hold data" in out
     assert "coa3-v3-roles" not in out and "coa3-v3-neptune-primary" not in out
-    assert "sg-runtime" in harness.ledger.read_text()  # what is not data is not looked for
+    # A kept security group is looked for too (destroy.sh deletes the runtime ones in step 7),
+    # and is never counted as data.
+    assert "security group" in result.stdout and "sg-runtime" in result.stdout
+    assert "sg-runtime" not in harness.ledger.read_text()
     # Once everything is gone, a rerun says nothing kept, and a redeployment is not refused over the record.
     harness.answers.clear()
     harness.run("prune", *_DEPLOYMENT, *gone)
     assert "Kept: " not in harness.run("report", *_DEPLOYMENT, *gone).stdout
     assert harness.run("blocking", *_DEPLOYMENT).returncode == 0
+
+
+def test_prune_keeps_a_security_group_that_is_still_there(harness: Harness) -> None:
+    _recorded_and_gone(harness)
+    harness.answers["ec2 describe-security-groups --group-ids sg-runtime"] = {"SecurityGroups": [{"GroupId": "sg-runtime"}]}
+
+    result = harness.run("prune", *_DEPLOYMENT, "--gone", "coa3-v3-storage", "--gone", "coa3-v3-authnz")
+
+    assert result.returncode == 0
+    assert "sg-runtime" in harness.ledger.read_text()
+    assert "sg-runtime" not in result.stdout
+
+
+def test_prune_keeps_a_security_group_it_could_not_look_for(harness: Harness) -> None:
+    _recorded_and_gone(harness)
+    harness.answers["ec2 describe-security-groups --group-ids sg-runtime"] = {
+        "error": "An error occurred (UnauthorizedOperation) when calling the DescribeSecurityGroups operation"
+    }
+
+    result = harness.run("prune", *_DEPLOYMENT, "--gone", "coa3-v3-storage")
+
+    assert result.returncode == 0
+    assert "Could not look for security group sg-runtime, so it stays listed" in result.stderr
+    assert "sg-runtime" in harness.ledger.read_text()
 
 
 def test_prune_keeps_a_row_it_could_not_look_for_and_never_looks_at_a_live_stack(harness: Harness) -> None:

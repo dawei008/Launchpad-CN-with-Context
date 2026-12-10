@@ -216,7 +216,6 @@ def test_byoc_refuses_a2a_and_attachments():
         ("tools", [{"type": "builtin", "name": "browser"}]),
         ("toolkits", ["hr_assistant"]),
         ("skills", ["s3://b/skills/xyz/"]),
-        ("knowledge_bases", [{"kb_id": "KB123"}]),
     ):
         with pytest.raises(ValidationError, match="not supported by the byoc"):
             AgentSpec(**_byoc_spec(**{field: value}))

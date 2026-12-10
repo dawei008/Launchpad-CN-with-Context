@@ -236,9 +236,26 @@ describe("the list", () => {
 
     await waitFor(() => expect(asked.at(-1)).toEqual({ offset: 0, limit: 50, q: "applicant011" }));
     await waitFor(() => expect(screen.getByTestId("v2-applications-table").querySelectorAll("tbody tr")).toHaveLength(10));
-    // the count in the title stays how many wait in all
+    // the count in the title stays how many wait in all; how many the search found is said beside it
     expect(screen.getByTestId("v2-applications").textContent).toContain("Account applications (120)");
+    expect(screen.getByTestId("v2-applications-matched").textContent).toBe("10 of them have a login name with this in it.");
     expect(screen.queryByTestId("v2-applications-pager")).toBeNull();
+
+    fireEvent.change(screen.getByTestId("v2-applications-search"), { target: { value: "" } });
+    await waitFor(() => expect(asked.at(-1)).toEqual({ offset: 0, limit: 50, q: undefined }));
+    await waitFor(() => expect(screen.queryByTestId("v2-applications-matched")).toBeNull());
+  });
+
+  it("a search that finds more than a page says how many, and pages through them", async () => {
+    answer = waiting(120);
+    mount();
+    await screen.findByTestId("v2-applications-table");
+
+    fireEvent.change(screen.getByTestId("v2-applications-search"), { target: { value: "applicant00" } });
+
+    await waitFor(() => expect(screen.getByTestId("v2-applications-matched").textContent).toContain("100 of them"));
+    expect(screen.getByTestId("v2-applications").textContent).toContain("Account applications (120)");
+    expect(screen.getByTestId("v2-applications-pager").textContent).toContain("1 / 2");
   });
 
   it("a login name that can only be rejected has no usable approve", async () => {

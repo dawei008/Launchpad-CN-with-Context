@@ -12,7 +12,7 @@ from app.deployer import harness_local, version_build, zip_runtime
 from app.deployer.environment import runtime_environment
 from app.deployer.pipeline import STAGE_ORDER, StageContext, get_method
 from app.models.ledger import Agent
-from app.schemas.agent import AgentSpec, KnowledgeBaseRef, ToolRef
+from app.schemas.agent import AgentSpec, ToolRef
 from app.services import aws_clients
 from app.services import harness_convert as hc
 from app.templates import eval_worker
@@ -119,9 +119,8 @@ def test_render_refuses_a_non_harness_spec_and_a_missing_template(tmp_path):
         harness_local.render_harness_bundle(_spec(), _ws(), template_dir=tmp_path / "absent")
 
 
-def test_render_wires_native_tools_gateway_skills_and_kbs(tmp_path):
-    spec = _spec(native_tools=["shell"], tools=[GATEWAY], skills=["s3://b/skills/xyz/"],
-                 knowledge_bases=[KnowledgeBaseRef(kb_id="KB1", name="hr", description="policies")])
+def test_render_wires_native_tools_gateway_and_skills(tmp_path):
+    spec = _spec(native_tools=["shell"], tools=[GATEWAY], skills=["s3://b/skills/xyz/"])
     bundle = harness_local.render_harness_bundle(spec, _ws())
     main, client = bundle.files["main.py"], bundle.files["mcp_client/client.py"]
     assert "def shell(" in main and "def file_operations(" not in main
@@ -132,10 +131,6 @@ def test_render_wires_native_tools_gateway_skills_and_kbs(tmp_path):
     assert hc.GW_SOFTFAIL_START in main
     assert "s3_skill_sources = ['s3://b/skills/xyz/']" in main
     assert hc.discover_skills(bundle.files)[0] == ["s3://b/skills/xyz/"]
-    assert "launchpad_kb_tools.py" in bundle.files
-    assert "tools.extend([kb_search, kb_deep_search])" in main
-    assert "Mounted knowledge bases" in main  # kb_prompt_section folded into the default prompt
-    assert "'kb_search': 'Search the mounted" in main  # KB tool descriptions are bundle-tunable
     assert bundle.notes["gateway"].startswith("wired")
     assert bundle.notes["skills"].startswith("wired (1")
     # the ARN that produced the client URL is partition-aware

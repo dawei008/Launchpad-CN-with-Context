@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import time
 import types
 from datetime import UTC, datetime, timedelta
@@ -566,20 +567,105 @@ def test_every_turn_carries_the_jobs_credential(harness):
     h = harness({})
     seen = _spy(h)
     token = _worker_token(time.time() + 900)
+    # a file that ALSO holds a token for the data service in the clear (the shape a hub
+    # before the sealed path wrote; nothing writes it any more): the worker does not look
     user_token = _coa_token(time.time() + 900)
-    sink = _run(h, _needing(BOTH), {KEY: _tokens_file(token, coa=user_token)})
+    sink = _run(h, _needing(PRINCIPAL_ONLY), {KEY: _tokens_file(token, coa=user_token)})
     assert set(seen) == {S1, S2, S3}
-    for sid, meta in seen.items():
-        assert meta["principal"] == token
-        assert meta["coa"]["token"] == user_token and meta["coa"]["tools"] == "coa___"
-        caller = meta["coa"]["caller"]
-        # the hub says who and which agent; the worker which session, turn and entrance
-        assert caller["userSub"] == "sub-hr" and caller["agentId"] == "agt1"
-        assert caller["sessionId"] == sid and caller["entry"] == "replay"
-        assert caller["turn"].startswith("replay:j-batch_eval:") and len(caller["turn"]) <= 64
-    assert len({meta["coa"]["caller"]["turn"] for meta in seen.values()}) == 3
+    for meta in seen.values():
+        # ONE credential: the principal token (the initiator's COA token is sealed in it)
+        assert meta == {"principal": token}
+    assert user_token not in json.dumps(seen)
     assert set(sink.reads) == {KEY}  # the key is the job's own, derived from its id
     # bearer material never lands on an invocation line or a status
+    blob = json.dumps([sink.invocations, sink.statuses])
+    assert token not in blob and user_token not in blob
+
+
+def _said(caplog) -> str:
+    """Every log record of the run, whichever logger wrote it."""
+    return "\n".join(f"{r.name} {r.getMessage()} {r.exc_text or ''}" for r in caplog.records)
+
+
+def _credential_parts(token: str) -> list[str]:
+    """The token and its claims segment (its made-up signature is too short to search for)."""
+    return [token, token.split(".")[1]]
+
+
+@pytest.mark.parametrize("turns", ["answered", "failing"])
+def test_a_replay_leaves_nothing_of_the_credential_in_the_workers_log(harness, caplog, turns):
+    """The worker's log is the evaluation runtime's log group. The principal token it reads
+    out of the job's file holds the initiator's sealed data token and goes on every turn:
+    it is in no log record, invocation line or status — also when the turns fail and the
+    worker writes about the failure."""
+    caplog.set_level(logging.DEBUG)
+    h = harness({})
+    seen = _spy(h)
+    if turns == "failing":
+        sent = h.env.invoke
+
+        def fails(prompt, session_id, session_spec):
+            sent(prompt, session_id, session_spec)  # the spy sees what the turn carried
+            raise RuntimeError("the runtime answered 500")
+
+        h.env.invoke = fails
+    token = _worker_token(time.time() + 900)
+    sink = _run(h, _needing(PRINCIPAL_ONLY), {KEY: _tokens_file(token)})
+    # the turns did carry it …
+    assert set(seen) == {S1, S2, S3} and all(meta == {"principal": token} for meta in seen.values())
+    said = _said(caplog)
+    if turns == "failing":
+        assert "the runtime answered 500" in said  # … and the worker did write about them
+    blob = json.dumps([sink.invocations, sink.statuses], default=str)
+    for part in _credential_parts(token):
+        assert part not in said, "the principal token reached the worker's log"
+        assert part not in blob, "the principal token reached an invocation line or a status"
+
+
+def test_the_workers_own_sender_writes_nothing_of_the_credential(caplog):
+    """The path a deployed worker takes (no stand-in runtime): ``jobs_batch._invoke`` hands
+    the session to ``runtime_invoke.invoke_text``, which puts the token into the request
+    body and nowhere else — not into another field of the request, and not into a log."""
+    from app.services.strands_eval import runtime_invoke
+
+    caplog.set_level(logging.DEBUG)
+    token, calls = _worker_token(time.time() + 900), []
+
+    class Body:
+        def read(self) -> bytes:
+            return b'{"result": "ok"}'
+
+    class Client:
+        def invoke_agent_runtime(self, **params):
+            calls.append(params)
+            return {"response": Body(), "contentType": "application/json"}
+
+    env = types.SimpleNamespace(invoke=None, data_client=Client())
+    target = {"runtime_arn": "arn:aws-cn:bedrock-agentcore:cn-northwest-1:111122223333:runtime/a",
+              "agent_id": "agt1"}
+    session = {"session_id": S1, "launchpad_meta": {"principal": token}}
+    jobs_batch._invoke(env, target, session, "hi", S1, job_id="j-batch_eval")
+    (params,) = calls
+    assert json.loads(params["payload"])["launchpad"] == {"principal": token}
+    rest = repr({key: value for key, value in params.items() if key != "payload"})
+    for part in _credential_parts(token):
+        assert part not in rest, "the principal token reached another field of the request"
+        assert part not in _said(caplog), "the principal token reached the worker's log"
+    assert runtime_invoke.invoke_text  # the sender this test walks
+
+
+def test_a_job_that_asks_for_a_coa_token_in_the_clear_is_not_sent(harness):
+    """Only a hub from before the sealed path writes such a job. Its turns are refused:
+    this worker hands no runtime a token for the data service, whatever the file holds."""
+    h = harness({})
+    seen = _spy(h)
+    token, user_token = _worker_token(time.time() + 900), _coa_token(time.time() + 900)
+    sink = _run(h, _needing(BOTH), {KEY: _tokens_file(token, coa=user_token)})
+    assert seen == {} and h.runtime.calls == []
+    assert [r["status"] for r in sink.invocations] == ["failed"] * 3
+    for record in sink.invocations:
+        assert record["code"] == "evaluation.replay_credential_unavailable"
+        assert record["error_kind"] == "identity"
     blob = json.dumps([sink.invocations, sink.statuses])
     assert token not in blob and user_token not in blob
 
@@ -677,26 +763,25 @@ def test_an_expired_part_refuses_the_turn_and_a_renewed_file_is_picked_up():
         reads.append(key)
         return files.get(key)
 
-    held = worker_tokens.JobTokens(read, "j-batch_eval", dict(BOTH), clock=lambda: now[0])
+    asks = worker_tokens.JobTokens(read, "j-batch_eval", dict(BOTH), clock=lambda: now[0])
     with pytest.raises(worker_tokens.ReplayIdentityError) as refused:
-        held.parts()  # the COA part is needed and the file holds none
+        asks.principal()  # a job that wants a COA token beside it: never sent
     assert refused.value.code == "evaluation.replay_credential_unavailable"
-    files[KEY] = _tokens_file(_worker_token(1_500.0), coa=_coa_token(1_400.0))
-    token, coa = held.parts()
-    assert token == _worker_token(1_500.0) and coa["token"] == _coa_token(1_400.0)
+    held = worker_tokens.JobTokens(read, "j-batch_eval", dict(PRINCIPAL_ONLY),
+                                   clock=lambda: now[0])
+    assert held.principal() == _worker_token(1_500.0)
     count = len(reads)
     now[0] = 1_200.0
-    held.parts()
-    held.parts()
+    held.principal()
+    held.principal()
     # the file is read before EVERY turn, however much is left on what is held
     assert len(reads) == count + 2
-    now[0] = 1_450.0  # the hub did not renew it: expired
+    now[0] = 1_550.0  # the hub did not renew it: expired
     with pytest.raises(worker_tokens.ReplayIdentityError) as refused:
-        held.parts()
+        held.principal()
     assert refused.value.code == "evaluation.replay_credential_expired"
     files[KEY] = _tokens_file(_worker_token(2_400.0), coa=_coa_token(2_400.0))
-    token, coa = held.parts()
-    assert token == _worker_token(2_400.0) and coa["token"] == _coa_token(2_400.0)
+    assert held.principal() == _worker_token(2_400.0)
 
 
 def test_an_ended_credential_refuses_every_further_turn_with_the_hubs_reason(harness):

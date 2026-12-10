@@ -1,10 +1,11 @@
-"""A turn that outlives its 15-minute credentials (the hub's principal token and the user's
-COA token; docs/cn/interfaces/coa-delegation.md and
+"""A turn that outlives its 15-minute credential: the hub's principal token, in which the
+user's COA token rides sealed (docs/cn/interfaces/coa-delegation.md and
 docs/cn/interfaces/policy-principal-contracts.md I1). The runtime cannot ask the hub for
-anything, so while the turn's Runtime call is open the hub obtains the next credentials
-before the carried ones expire and invokes the SAME runtime session with the renewal
-(``services/turn_credentials.py``); the carrier swaps them into the running turn it names
-and never starts a turn for that request."""
+anything, so while the turn's Runtime call is open the hub obtains the next principal token
+before the carried one expires — sealing into it a COA token traded then — and invokes the
+SAME runtime session with the renewal (``services/turn_credentials.py``); the carrier swaps
+it into the running turn it names and never starts a turn for that request. A renewal never
+carries a token of the user by itself."""
 
 from __future__ import annotations
 
@@ -34,6 +35,7 @@ from tests.coa_delegation.conftest import (
     SESSION,
     WS,
     Body,
+    Interceptor,
     make_agent,
     oidc_rows,
     principal_of,
@@ -150,6 +152,18 @@ def principal_claims(signer, token: str, agent_id: str) -> dict:
                               agent_id=agent_id).claims
 
 
+def user_token_at_gateway(gate: Interceptor, principal_token: str) -> str:
+    """``coa/user-token`` as the gateway's interceptor writes it for this principal token."""
+    out = gate.call(principal_token)
+    assert "transformedGatewayRequest" in out, out
+    return out["transformedGatewayRequest"]["body"]["params"]["_meta"][TOKEN_KEY]
+
+
+def stated(principal_token: str) -> dict:
+    """The ``coa`` claim of a principal token: sealed (``v``) or the reason (``why``)."""
+    return codec.decode_unverified(principal_token)[1].get("coa") or {}
+
+
 def test_when_the_schedule_says_to_renew():
     assert turn_credentials.renew_after(900) == 720  # three minutes before a 15-minute end
     assert turn_credentials.renew_after(300) == 200  # a third of the life when that is less
@@ -157,8 +171,8 @@ def test_when_the_schedule_says_to_renew():
     assert 0 < turn_credentials.renew_after(0) < 3  # never a busy loop
 
 
-def test_a_running_turn_is_handed_both_credentials_fresh_in_one_request(
-        browser, provider, admin, plane, carrier_on, soon, signer):
+def test_a_running_turn_is_handed_a_fresh_principal_token_that_seals_a_fresh_user_token(
+        browser, provider, admin, plane, carrier_on, attached, soon, signer):
     user = signed_in(browser, provider, admin)
     agent = make_agent()
     thread = long_turn(agent, principal_of(user), plane)
@@ -170,36 +184,47 @@ def test_a_running_turn_is_handed_both_credentials_fresh_in_one_request(
     assert update["runtimeSessionId"] == turn["runtimeSessionId"]
     assert update["agentRuntimeArn"] == turn["agentRuntimeArn"]
     assert update.get("runtimeUserId") == turn.get("runtimeUserId")
-    # it names the running turn by the id that turn's own request carried
-    assert set(renewal) == {"turn", "principal", "coa"}
-    assert renewal["turn"] == first["turn"] == first["coa"]["caller"]["turn"]
-    # the user's token: a NEW one of the same user, same audience
-    assert renewal["coa"] != first["coa"]["token"]
-    claims = jwt.decode(renewal["coa"], provider.key.public_key(), algorithms=["RS256"],
+    # it names the running turn by the id that turn's own request carried — and carries
+    # ONE credential: no key for a user token exists any more
+    assert set(renewal) == {"turn", "principal"}
+    assert renewal["turn"] == first["turn"]
+    assert set(first) == {"turn", "principal"}
+    # the user's token inside it: a NEW one of the same user, same audience
+    gate = Interceptor(attached, carrier_on, agent)
+    old_user = user_token_at_gateway(gate, first["principal"])
+    new_user = user_token_at_gateway(gate, renewal["principal"])
+    assert new_user != old_user and provider.access_tokens[:2] == [old_user, new_user]
+    claims = jwt.decode(new_user, provider.key.public_key(), algorithms=["RS256"],
                         audience=oidc_fakes.DELEGATED_AUDIENCE, issuer=ISSUER)
     assert claims["sub"] == ADA["sub"] and claims["exp"] - claims["iat"] == 900
     # the principal token: the same token again with a later window (same policy session)
     before = principal_claims(signer, first["principal"], agent.id)
     after = principal_claims(signer, renewal["principal"], agent.id)
     assert renewal["principal"] != first["principal"]
-    for name in set(before) - {"jti", "iat", "exp"}:
+    for name in set(before) - {"jti", "iat", "exp", "coa"}:
         assert after[name] == before[name], name
     assert after["sst"] == before["iat"] and after["jti"] != before["jti"]
     assert after["exp"] - after["iat"] == before["exp"] - before["iat"] == 900
-    # nothing else rides on a renewal: no prompt, no second delegation
+    assert after["coa"]["ref"] == before["coa"]["ref"] and after["coa"]["v"] != before["coa"]["v"]
+    # nothing else rides on a renewal: no prompt, no reference — and nowhere in either
+    # request is the user's token, or its signature, in the clear
     assert update["payload"]["prompt"] == ""
     assert set(update["payload"]["launchpad"]) == {"renew"}
+    for request, token in ((turn, old_user), (update, new_user)):
+        sent = json.dumps(request["payload"])
+        assert token not in sent and token.split(".")[2] not in sent
     assert finish(thread, plane)["session_id"] == SESSION
 
 
 def test_a_turn_is_renewed_as_often_as_it_needs_and_not_after_it_ended(
-        browser, provider, admin, plane, carrier_on, soon, signer):
+        browser, provider, admin, plane, carrier_on, attached, soon, signer):
     user = signed_in(browser, provider, admin)
     agent = make_agent()
     thread = long_turn(agent, principal_of(user), plane)
     plane.wait_for(3)
     renewals = plane.renewals()[:3]
-    assert len({r["coa"] for r in renewals}) == 3 and len({r["principal"] for r in renewals}) == 3
+    assert len({r["principal"] for r in renewals}) == 3
+    assert len({stated(r["principal"])["v"] for r in renewals}) == 3  # a trade each time
     started = principal_claims(signer, plane.turns[0]["payload"]["launchpad"]["principal"],
                                agent.id)["iat"]
     # every renewal still says when the turn's FIRST token was issued
@@ -212,8 +237,8 @@ def test_a_turn_is_renewed_as_often_as_it_needs_and_not_after_it_ended(
     assert len(plane.turns) == 1  # a renewal is never a turn
 
 
-def test_the_streaming_entrance_renews_too(browser, provider, admin, carrier_on, soon,
-                                           monkeypatch):
+def test_the_streaming_entrance_renews_too(browser, provider, admin, carrier_on, attached,
+                                           soon, monkeypatch):
     updates: list[dict] = []
     arrived = threading.Event()
 
@@ -232,51 +257,76 @@ def test_the_streaming_entrance_renews_too(browser, provider, admin, carrier_on,
     monkeypatch.setattr(rt, "send_turn_update", update)
     user = signed_in(browser, provider, admin)
     events = list(invoke_service.invoke_agent_events(
-        make_agent(), "hi", session_id=SESSION, principal=principal_of(user), workspace=WS,
-        actor_id="default"))
+        make_agent(), "hi", session_id=SESSION, principal=principal_of(user),
+        workspace=WS, actor_id="default"))
     assert [e["data"]["text"] for e in events] == ["working", " done"]
     assert updates and updates[0]["session"].startswith("lpp-")
-    assert set(updates[0]["meta"]["renew"]) == {"turn", "principal", "coa"}
+    assert set(updates[0]["meta"]["renew"]) == {"turn", "principal"}
+    assert "v" in stated(updates[0]["meta"]["renew"]["principal"])
 
 
-# ─── which credential, for which turn ──────────────────────────────────────────
+# ─── which turn is renewed, and what its renewed token says ────────────────────
 
 
 @pytest.mark.parametrize("who", ["builtin_admin", "nobody"])
-def test_a_turn_without_a_user_is_handed_a_principal_token_and_never_a_user_token(
-        app, provider, plane, carrier_on, soon, who):
+def test_a_turn_without_a_user_is_handed_a_principal_token_that_seals_nothing(
+        app, provider, plane, carrier_on, attached, soon, who):
     principal = {"builtin_admin": lambda: Principal.from_identity(BUILTIN_ADMIN),
                  "nobody": lambda: None}[who]()
     thread = long_turn(make_agent(), principal, plane)
     plane.wait_for(2)
     assert all(set(renewal) == {"turn", "principal"} for renewal in plane.renewals())
+    assert all("v" not in stated(renewal["principal"]) for renewal in plane.renewals())
     assert provider.refreshes == []
     finish(thread, plane)
 
 
 def test_an_agent_without_coa_tools_gets_its_principal_token_renewed(
-        browser, provider, admin, plane, carrier_on, soon):
+        browser, provider, admin, plane, carrier_on, attached, soon):
     """The policy interceptor governs every Gateway tool, not COA's alone."""
     user = signed_in(browser, provider, admin)
     thread = long_turn(make_agent(tools=[HR_REF]), principal_of(user), plane)
     plane.wait_for(1)
     assert set(plane.renewals()[0]) == {"turn", "principal"}
+    assert stated(plane.renewals()[0]["principal"]) == {}
     assert "coa" not in plane.turns[0]["payload"]["launchpad"] and provider.refreshes == []
     finish(thread, plane)
 
 
-def test_the_plain_strands_template_is_renewed_but_never_handed_a_user_token(
-        browser, provider, admin, plane, carrier_on, soon):
+def test_the_plain_strands_template_is_renewed_the_same_way(
+        browser, provider, admin, plane, carrier_on, attached, soon):
     user = signed_in(browser, provider, admin)
-    thread = long_turn(make_agent("zip_runtime"), principal_of(user), plane)
+    agent = make_agent("zip_runtime")
+    thread = long_turn(agent, principal_of(user), plane)
     plane.wait_for(1)
     assert set(plane.renewals()[0]) == {"turn", "principal"}
+    gate = Interceptor(attached, carrier_on, agent)
+    assert user_token_at_gateway(gate, plane.renewals()[0]["principal"]) == \
+        provider.access_tokens[1]
+    finish(thread, plane)
+
+
+@pytest.mark.parametrize("method", ["harness", "zip_runtime"])
+def test_without_the_interceptor_a_renewal_trades_nothing_and_keeps_the_reason(
+        browser, provider, admin, plane, carrier_on, s3, soon, method):
+    """A gateway without its interceptor: the principal token is renewed for the policy
+    session's sake, states the reason again, and the provider is never asked."""
+    user = signed_in(browser, provider, admin)
+    thread = long_turn(make_agent(method), principal_of(user), plane)
+    plane.wait_for(2)
+    first = plane.turns[0]["payload"]["launchpad"]
+    assert first["coa"]["caller"]["noUserReason"] == "interceptor_missing"
+    assert "token" not in first["coa"]
+    for renewal in plane.renewals()[:2]:
+        assert set(renewal) == {"turn", "principal"}
+        assert stated(renewal["principal"]) == {"why": "interceptor_missing"}
+    assert provider.refreshes == [] and provider.access_tokens == []
     finish(thread, plane)
 
 
 @pytest.mark.parametrize("method, tools", [("byoc", None), ("harness", [])])
 def test_a_runtime_that_cannot_take_a_renewal_is_sent_none(
-        browser, provider, admin, plane, carrier_on, soon, method, tools):
+        browser, provider, admin, plane, carrier_on, attached, soon, method, tools):
     user = signed_in(browser, provider, admin)
     thread = long_turn(make_agent(method, tools=tools), principal_of(user), plane)
     assert quiet(plane) == 0
@@ -295,55 +345,59 @@ def test_with_the_carrier_off_nothing_is_carried_and_nothing_renewed(
 # ─── what can go wrong in the middle of a turn ─────────────────────────────────
 
 
-def test_a_provider_outage_delays_the_user_token_only(
-        browser, provider, admin, plane, carrier_on, soon):
+def test_a_provider_outage_renews_the_principal_token_without_a_user_token(
+        browser, provider, admin, plane, carrier_on, attached, soon):
+    """The policy half does not wait for the identity provider: the renewed token says why
+    it seals nothing — never the old sealed value again — and seals again once the provider
+    answers."""
     user = signed_in(browser, provider, admin)
     thread = long_turn(make_agent(), principal_of(user), plane)
     provider.down = True
-    quiet(plane, 0.1)  # one with both may have been on its way
+    quiet(plane, 0.1)  # one with a sealed token may have been on its way
     seen = len(plane.updates)
     plane.wait_for(seen + 2)
-    # the principal token does not wait for the identity provider
-    assert all(set(r) == {"turn", "principal"} for r in plane.renewals()[seen:seen + 2])
+    assert all(stated(r["principal"]) == {"why": "token_unavailable"}
+               for r in plane.renewals()[seen:seen + 2])
     provider.down = False
     seen = len(plane.updates)
     deadline = time.monotonic() + 10
-    while not any("coa" in r for r in plane.renewals()[seen:]):
+    while not any("v" in stated(r["principal"]) for r in plane.renewals()[seen:]):
         assert time.monotonic() < deadline
         time.sleep(0.02)
     finish(thread, plane)
 
 
-def test_a_signing_outage_delays_the_principal_token_only(
-        browser, provider, admin, plane, carrier_on, soon, monkeypatch):
+def test_a_signing_outage_delays_the_renewal_and_trades_no_token_for_nothing(
+        browser, provider, admin, plane, carrier_on, attached, soon, monkeypatch):
     user = signed_in(browser, provider, admin)
     thread = long_turn(make_agent(), principal_of(user), plane)
     sign = carrier_on.sign
     monkeypatch.setattr(carrier_on, "sign", lambda **_kw: (_ for _ in ()).throw(
         ConnectionError("kms unreachable")))
-    plane.wait_for(2)
-    assert any(set(r) == {"turn", "coa"} for r in plane.renewals())
+    quiet(plane, 0.1)  # one may have been on its way
+    assert quiet(plane) == 0  # without a signature there is nothing to deliver
     monkeypatch.setattr(carrier_on, "sign", sign)
     seen = len(plane.updates)
     deadline = time.monotonic() + 10
-    while not any("principal" in r for r in plane.renewals()[seen:]):
+    while not plane.renewals()[seen:]:
         assert time.monotonic() < deadline
         time.sleep(0.02)
+    assert "v" in stated(plane.renewals()[seen]["principal"])
     finish(thread, plane)
 
 
 def test_a_renewal_the_runtime_did_not_answer_is_sent_again(
-        browser, provider, admin, plane, carrier_on, soon):
+        browser, provider, admin, plane, carrier_on, attached, soon):
     user = signed_in(browser, provider, admin)
     plane.fail_updates = 2
     thread = long_turn(make_agent(), principal_of(user), plane)
     plane.wait_for(3)
-    assert all({"principal", "coa"} <= set(renewal) for renewal in plane.renewals()[:3])
+    assert all(set(renewal) == {"turn", "principal"} for renewal in plane.renewals()[:3])
     finish(thread, plane)
 
 
 def test_only_the_runtimes_own_answer_counts_as_taken(
-        browser, provider, admin, plane, carrier_on, soon, caplog):
+        browser, provider, admin, plane, carrier_on, attached, soon, caplog):
     """A runtime that answers the renewal without having swapped anything (another turn is
     running there, or none): the hub does not believe it was delivered and tries again."""
     caplog.set_level(logging.INFO, logger="launchpad.turn_credentials")
@@ -352,19 +406,19 @@ def test_only_the_runtimes_own_answer_counts_as_taken(
     thread = long_turn(make_agent(), principal_of(user), plane)
     plane.wait_for(2)
     said = "\n".join(record.getMessage() for record in caplog.records)
-    assert "did not take the renewed principal token and user token" in said
+    assert "did not take the renewed principal token" in said
     assert "carries a renewed" not in said
     plane.take = True
     deadline = time.monotonic() + 10
-    while "carries a renewed principal token and user token" not in "\n".join(
+    while "carries a renewed principal token" not in "\n".join(
             record.getMessage() for record in caplog.records):
         assert time.monotonic() < deadline
         time.sleep(0.02)
     finish(thread, plane)
 
 
-def test_a_user_the_provider_turns_away_mid_turn_gets_no_user_token_and_is_signed_out(
-        browser, provider, admin, plane, carrier_on, monkeypatch):
+def test_a_user_the_provider_turns_away_mid_turn_gets_no_renewal_and_is_signed_out(
+        browser, provider, admin, plane, carrier_on, attached, monkeypatch):
     checked: list[str] = []
     monkeypatch.setattr(idp_directory, "reconcile_in_background",
                         lambda user_id, settings=None: checked.append(user_id) or True)
@@ -377,8 +431,9 @@ def test_a_user_the_provider_turns_away_mid_turn_gets_no_user_token_and_is_signe
         assert time.monotonic() < deadline
         time.sleep(0.02)
     time.sleep(0.5)
-    # the running turn keeps the user token it has (COA cuts that off itself) …
-    assert plane.renewals() and all("coa" not in renewal for renewal in plane.renewals())
+    # the running turn keeps the token it has (COA cuts the sealed user token off itself):
+    # no renewal is delivered for somebody the provider turned away
+    assert plane.renewals() == [] and len(provider.access_tokens) == 1
     assert browser.get("/api/auth/status").json()["authenticated"] is False
     assert oidc_rows(user.id) == []
     finish(thread, plane)  # … and the turn itself is not torn down by the hub
@@ -386,7 +441,7 @@ def test_a_user_the_provider_turns_away_mid_turn_gets_no_user_token_and_is_signe
 
 @pytest.mark.parametrize("change", ["disabled", "role"])
 def test_an_account_that_may_not_act_any_more_gets_no_principal_token_either(
-        browser, provider, admin, plane, carrier_on, soon, change):
+        browser, provider, admin, plane, carrier_on, attached, soon, change):
     user = signed_in(browser, provider, admin)
     thread = long_turn(make_agent(tools=[HR_REF]), principal_of(user), plane)
     plane.wait_for(1)
@@ -406,20 +461,24 @@ def test_an_account_that_may_not_act_any_more_gets_no_principal_token_either(
 
 
 def test_a_renewal_leaves_nothing_of_a_credential_in_the_log(
-        browser, provider, admin, plane, carrier_on, soon, caplog):
+        browser, provider, admin, plane, carrier_on, attached, soon, caplog):
     caplog.set_level(logging.DEBUG)
     user = signed_in(browser, provider, admin)
     thread = long_turn(make_agent(), principal_of(user), plane)
     plane.wait_for(2)
     finish(thread, plane)
     logs = "\n".join(record.getMessage() for record in caplog.records)
-    assert "carries a renewed principal token and user token" in logs
+    assert "carries a renewed principal token" in logs
     carried = provider.access_tokens + provider.refresh_tokens() + [
         r["principal"] for r in plane.renewals()] + [
         plane.turns[0]["payload"]["launchpad"]["principal"]]
+    assert len(provider.access_tokens) >= 3  # the turn's and one per renewal
     for token in carried:
         assert token not in logs
         assert all(part not in logs for part in token.split(".")[1:])
+    # … nor the sealed value a principal token holds
+    for token in carried[-3:]:
+        assert stated(token)["v"] not in logs
 
 
 def test_the_switches_of_this_suite_are_the_deployments(app):
@@ -442,21 +501,21 @@ def carrier(request) -> dict:
 
 from tests.coa_delegation.test_carrier import litellm_model  # noqa: E402, F401 — the fixture
 
-OLD, NEW = synthetic_jwt("sub-ada", jti="old"), synthetic_jwt("sub-ada", jti="new")
+# a token of the user, as a hub before 1.0.10 would have put it into a renewal
+USER_TOKEN = synthetic_jwt("sub-ada", jti="user")
 P_OLD = synthetic_jwt("hub", alg="ES256", psid="psid-1", jti="p-old")
 P_NEW = synthetic_jwt("hub", alg="ES256", psid="psid-1", jti="p-new")
-CALLER = {"agentId": "agt1", "sessionId": "s" * 40, "turn": "turn-1", "userSub": "sub-ada"}
+CALLER = {"agentId": "agt1", "sessionId": "s" * 40, "turn": "turn-1",
+          "noUserReason": "interceptor_missing"}
 PSID_HEADER = "x-amzn-bedrock-agentcore-policy-session-id"
 
 
-def turn_payload(token: str | None = OLD, turn: str | None = "turn-1",
-                 principal: str | None = P_OLD, coa: bool = True) -> dict:
+def turn_payload(turn: str | None = "turn-1", principal: str | None = P_OLD,
+                 coa: bool = True) -> dict:
     launchpad: dict = {}
-    if coa:
+    if coa:  # the reference a gateway without its interceptor is sent — never a token
         launchpad["coa"] = {"tools": "coa___", "gateway": GATEWAY_URL,
                             "caller": {**CALLER, "turn": turn or "turn-1"}}
-        if token:
-            launchpad["coa"]["token"] = token
     if principal:
         launchpad["principal"] = principal
     if turn:
@@ -466,7 +525,7 @@ def turn_payload(token: str | None = OLD, turn: str | None = "turn-1",
 
 def renewal(turn: str = "turn-1", **fresh: str) -> dict:
     return {"prompt": "", "launchpad": {"renew": {
-        "turn": turn, **(fresh or {"principal": P_NEW, "coa": NEW})}}}
+        "turn": turn, **(fresh or {"principal": P_NEW})}}}
 
 
 def signed(carrier: dict, name: str = "coa___query"):
@@ -494,9 +553,9 @@ async def never():
     yield  # pragma: no cover
 
 
-def test_a_renewal_swaps_both_credentials_of_the_running_turn_and_starts_no_turn(carrier):
+def test_a_renewal_swaps_the_token_of_the_running_turn_and_starts_no_turn(carrier):
     carrier["launchpad_set_principal"](turn_payload())
-    assert meta(carrier) == {PRINCIPAL_KEY: P_OLD, CALLER_KEY: CALLER, TOKEN_KEY: OLD}
+    assert meta(carrier) == {PRINCIPAL_KEY: P_OLD, CALLER_KEY: CALLER}
     started: list = []
 
     async def entrypoint_body():
@@ -507,22 +566,29 @@ def test_a_renewal_swaps_both_credentials_of_the_running_turn_and_starts_no_turn
     assert drive(carrier, payload, entrypoint_body()) == [{"launchpad_renewed": True}]
     assert started == []  # the entrypoint's own work never began
     assert "renew" not in payload["launchpad"]
-    assert NEW not in json.dumps(payload) and P_NEW not in json.dumps(payload)
-    # same turn, same user, same caller reference — new credentials
-    assert meta(carrier) == {PRINCIPAL_KEY: P_NEW, CALLER_KEY: CALLER, TOKEN_KEY: NEW}
-    # another target's call carries the fresh principal token and still no user token
+    assert P_NEW not in json.dumps(payload)
+    # same turn, same caller reference — a new principal token
+    assert meta(carrier) == {PRINCIPAL_KEY: P_NEW, CALLER_KEY: CALLER}
+    # another target's call carries the fresh principal token and no reference
     assert meta(carrier, "hr-database___list") == {PRINCIPAL_KEY: P_NEW}
     assert signed(carrier).headers[PSID_HEADER] == "psid-1"
 
 
-@pytest.mark.parametrize("fresh, expected", [
-    ({"principal": P_NEW}, {PRINCIPAL_KEY: P_NEW, CALLER_KEY: CALLER, TOKEN_KEY: OLD}),
-    ({"coa": NEW}, {PRINCIPAL_KEY: P_OLD, CALLER_KEY: CALLER, TOKEN_KEY: NEW}),
+@pytest.mark.parametrize("fresh, taken", [
+    ({"coa": USER_TOKEN}, False),  # a user token alone renews nothing
+    ({"principal": P_NEW, "coa": USER_TOKEN}, True),  # the principal token, and only it
 ])
-def test_each_credential_is_renewed_on_its_own_schedule(carrier, fresh, expected):
+def test_a_user_token_in_a_renewal_is_held_nowhere_and_written_nowhere(carrier, fresh, taken):
+    """A renewal has one credential. What a request says under ``coa`` — the shape a hub
+    before 1.0.10 sent — never enters the turn's state and never becomes
+    ``coa/user-token``."""
     carrier["launchpad_set_principal"](turn_payload())
-    assert drive(carrier, renewal(**fresh), never()) == [{"launchpad_renewed": True}]
-    assert meta(carrier) == expected
+    sent = renewal(**fresh)
+    assert drive(carrier, sent, never()) == [{"launchpad_renewed": taken}]
+    assert USER_TOKEN not in json.dumps(sent)
+    assert USER_TOKEN not in json.dumps(carrier["_launchpad_principal_state"])
+    assert meta(carrier) == {PRINCIPAL_KEY: P_NEW if taken else P_OLD, CALLER_KEY: CALLER}
+    assert USER_TOKEN.encode() not in signed(carrier).content
 
 
 def test_the_policy_session_header_follows_the_renewed_principal_token(carrier):
@@ -553,8 +619,8 @@ def test_the_running_turn_still_ends_and_clears_after_a_renewal(carrier):
         yield "event"
 
     assert drive(carrier, turn_payload(), turn_body()) == ["event"]
-    assert [m[TOKEN_KEY] for m in seen] == [OLD, NEW]
     assert [m[PRINCIPAL_KEY] for m in seen] == [P_OLD, P_NEW]
+    assert all(TOKEN_KEY not in m for m in seen)
     # the turn is over: nothing is carried any more, and a late renewal finds no turn
     request = signed(carrier)
     assert b"_meta" not in request.content and PSID_HEADER not in request.headers
@@ -588,15 +654,14 @@ def test_the_next_turn_is_not_cleared_by_the_end_of_the_one_before(carrier):
     (turn_payload(), renewal(turn="turn-2")),  # another turn's renewal
     (turn_payload(turn=None), renewal()),  # a turn that was given no id takes none
     (None, renewal()),  # no turn is running
-    (turn_payload(token=None), renewal()),  # no user on this turn: no user token, and no half
-    (turn_payload(token=None), renewal(coa=NEW)),
     (turn_payload(principal=None), renewal()),  # no principal token: none is introduced
     (turn_payload(principal=None), renewal(principal=P_NEW)),
-    (turn_payload(coa=False), renewal(coa=NEW)),
+    (turn_payload(coa=False), renewal(coa=USER_TOKEN)),  # a user token renews nothing
+    (turn_payload(), renewal(coa=USER_TOKEN)),
     (turn_payload(), {"launchpad": {"renew": {"turn": "turn-1"}}}),  # nothing to renew
-    (turn_payload(), {"launchpad": {"renew": {"turn": "turn-1", "coa": ""}}}),
-    (turn_payload(), {"launchpad": {"renew": {"turn": "turn-1", "coa": NEW, "principal": 7}}}),
-    (turn_payload(), {"launchpad": {"renew": {"coa": NEW, "principal": P_NEW}}}),
+    (turn_payload(), {"launchpad": {"renew": {"turn": "turn-1", "principal": ""}}}),
+    (turn_payload(), {"launchpad": {"renew": {"turn": "turn-1", "principal": 7}}}),
+    (turn_payload(), {"launchpad": {"renew": {"principal": P_NEW}}}),  # names no turn
     (turn_payload(), {"launchpad": {"renew": "token"}}),
     (turn_payload(), {"launchpad": {"renew": None}}),
 ])

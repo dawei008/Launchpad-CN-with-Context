@@ -138,11 +138,13 @@ def handle(event: Any, context: Any, dependencies: Deps) -> dict[str, Any]:
         out = _fallback(event, call)
         try:
             # one line per failure: what failed (a type name), under which state of the
-            # gateway, and whether the request went on to its target
+            # gateway, and whether the request went on to its target. The line is made of
+            # these words alone: the request and the answer are never handed to the call
+            # that writes it (`tests/coa_delegation/test_guard.py` reads it that way)
+            outcome = "denied" if _denied(event, out) else "passed"
             dependencies.audit({"launchpad.policy.interceptor": {
                 "event": "internal_error", "error": type(exc).__name__,
-                "mode": getattr(call, "mode", None) or "unknown",
-                "outcome": "denied" if _denied(event, out) else "passed"}})
+                "mode": getattr(call, "mode", None) or "unknown", "outcome": outcome}})
         except Exception:
             pass
         return out

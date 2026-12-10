@@ -118,30 +118,33 @@ def test_reject_client_creator_names_the_fields():
     assert exc.value.detail == {"fields": ["created_by", "created_by_name"]}
 
 
+OTHER_KIND = "other_kind"  # a second side-table kind, only for the scoping check
+
+
 def test_record_lookup_forget_are_workspace_and_kind_scoped():
     db = SessionLocal()
     try:
-        creators.record(db, "ws-a", creators.KB, "KB1", Creator("u1", "ada"))
-        creators.record(db, "ws-a", creators.KB, "KB1", Creator("u2", "bob"))  # idempotent
-        creators.record(db, "ws-a", creators.EVALUATOR, "KB1", Creator("u3", "cy"))
-        creators.record(db, "ws-b", creators.KB, "KB1", Creator("u4", "dee"))
-        creators.record(db, "ws-a", creators.KB, "", Creator("u5", "eve"))  # no id: nothing
-        creators.record(db, "ws-a", creators.KB, "KB2", None)  # no principal: nothing
+        creators.record(db, "ws-a", OTHER_KIND, "R1", Creator("u1", "ada"))
+        creators.record(db, "ws-a", OTHER_KIND, "R1", Creator("u2", "bob"))  # idempotent
+        creators.record(db, "ws-a", creators.EVALUATOR, "R1", Creator("u3", "cy"))
+        creators.record(db, "ws-b", OTHER_KIND, "R1", Creator("u4", "dee"))
+        creators.record(db, "ws-a", OTHER_KIND, "", Creator("u5", "eve"))  # no id: nothing
+        creators.record(db, "ws-a", OTHER_KIND, "R2", None)  # no principal: nothing
 
-        assert creators.lookup(db, "ws-a", creators.KB, ["KB1", "KB2", ""]) == {
-            "KB1": {"created_by": "u1", "created_by_name": "ada"},
+        assert creators.lookup(db, "ws-a", OTHER_KIND, ["R1", "R2", ""]) == {
+            "R1": {"created_by": "u1", "created_by_name": "ada"},
         }
-        assert creators.lookup_one(db, "ws-a", creators.EVALUATOR, "KB1") == {
+        assert creators.lookup_one(db, "ws-a", creators.EVALUATOR, "R1") == {
             "created_by": "u3", "created_by_name": "cy",
         }
-        assert creators.lookup_one(db, "ws-b", creators.KB, "KB1")["created_by"] == "u4"
-        assert creators.lookup_one(db, "ws-a", creators.KB, "KB2") == creators.empty()
+        assert creators.lookup_one(db, "ws-b", OTHER_KIND, "R1")["created_by"] == "u4"
+        assert creators.lookup_one(db, "ws-a", OTHER_KIND, "R2") == creators.empty()
         assert db.query(ResourceCreator).count() == 3
 
-        creators.forget(db, "ws-a", creators.KB, "KB1")
-        creators.forget(db, "ws-a", creators.KB, "KB1")  # already gone: no error
-        assert creators.lookup_one(db, "ws-a", creators.KB, "KB1") == creators.empty()
-        assert creators.lookup_one(db, "ws-b", creators.KB, "KB1")["created_by"] == "u4"
+        creators.forget(db, "ws-a", OTHER_KIND, "R1")
+        creators.forget(db, "ws-a", OTHER_KIND, "R1")  # already gone: no error
+        assert creators.lookup_one(db, "ws-a", OTHER_KIND, "R1") == creators.empty()
+        assert creators.lookup_one(db, "ws-b", OTHER_KIND, "R1")["created_by"] == "u4"
     finally:
         db.close()
 
@@ -171,7 +174,7 @@ def test_a_member_dataset_records_the_member(ada):
 
 
 def test_a_posted_creator_is_never_honoured(ada):
-    """Request models that are open ignore the keys; closed ones (agents, keys, KBs)
+    """Request models that are open ignore the keys; closed ones (agents, keys)
     refuse with 422 — either way the server-derived creator wins."""
     user_id, client = ada
     res = client.post(

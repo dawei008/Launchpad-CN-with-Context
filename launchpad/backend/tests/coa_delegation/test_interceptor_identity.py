@@ -222,8 +222,10 @@ def test_a_persons_call_the_hub_sealed_no_token_for_is_not_sent(signer, hmac_key
 @pytest.mark.parametrize(("stated", "reason", "hint"), [
     ("builtin_admin", "builtin_admin", "sign in with a personal account"),
     ("unsupported_runtime", "unsupported_runtime",
-     "publish it from a platform template: as a Harness agent or, where the gateway has its "
-     "interceptor attached, as a Strands agent."),
+     "publish it from a platform template, as a Harness agent or as a Strands agent."),
+    # the ledger knows of no interceptor and one is in the path all the same
+    ("interceptor_missing", "interceptor_missing",
+     "does not have its interceptor attached"),
     ("token_unavailable", "token_unavailable", "Ask again in a few minutes"),
     ("provider_unsupported", "provider_unsupported", "cannot issue the token"),
     ("token_too_large", "token_too_large", "too large"),

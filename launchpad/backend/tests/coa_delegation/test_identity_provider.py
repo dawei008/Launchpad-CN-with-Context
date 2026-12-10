@@ -14,6 +14,7 @@ import pytest
 
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
+from app.policy.contracts import codec
 from app.services import coa_delegation, data_pages, identity_provider, idp_directory, oidc
 from app.services.identity_provider import (
     PURPOSE_CONSOLE,
@@ -24,6 +25,7 @@ from app.services.identity_provider import (
 from tests import oidc_fakes
 from tests.coa_delegation.conftest import (
     ADA,
+    WS,
     console,
     make_agent,
     oidc_rows,
@@ -282,12 +284,18 @@ def test_the_bundled_provider_still_serves_the_data_pages(provider, browser, adm
 
 
 def test_an_agents_call_to_coa_goes_without_a_user_and_says_why(
-        other_provider, browser, admin, data, carrier_on):
+        other_provider, browser, admin, data, carrier_on, attached):
     user = signed_in(browser, other_provider, admin)
-    turn(make_agent(), principal_of(user))
-    coa = data.coa()
-    assert "token" not in coa and "userSub" not in coa["caller"]
-    assert coa["caller"]["noUserReason"] == "provider_unsupported"
+    agent = make_agent()
+    delegation = coa_delegation.for_turn(agent, principal_of(user), session_id="s" * 40,
+                                         workspace=WS)
+    assert delegation.token is None and "userSub" not in delegation.caller
+    assert delegation.caller["noUserReason"] == "provider_unsupported"
+    turn(agent, principal_of(user))
+    # nothing of a data identity in the Runtime request; the principal token says why
+    assert data.coa() is None
+    claims = codec.decode_unverified(data.payloads()[0]["launchpad"]["principal"])[1]
+    assert claims["coa"] == {"why": "provider_unsupported"}
     assert other_provider.refreshes == []
     assert live(browser) and len(oidc_rows(user.id)) == 1
 

@@ -20,7 +20,6 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from app.evaluation.agent_tools import AgentTools, agent_tools
-from app.templates.kb_support import KB_DEEP_TOOL_NAME, KB_TOOL_NAME
 
 if TYPE_CHECKING:
     from app.evaluation.plan.contract import Scenario
@@ -59,15 +58,12 @@ def tools_of(catalog: Mapping[str, Any] | None) -> AgentTools:
 
 
 def support_tool_names(content: Mapping[str, Any]) -> set[str]:
-    """Names the platform mounts for selected Skills and knowledge bases, independently
-    of the Agent's ``tools``: the Skill loader of a Harness and the retrieval tools the
-    renderers wire for every mounted knowledge base."""
+    """Names the platform mounts for selected Skills, independently of the Agent's
+    ``tools``: the Skill loader of a Harness."""
     method = content.get("method") or ""
     names: set[str] = set()
     if method == "harness" and content.get("skills"):
         names.add("skills")
-    if method in ("harness", "zip_runtime") and content.get("knowledge_bases"):
-        names.update((KB_TOOL_NAME, KB_DEEP_TOOL_NAME))
     return names
 
 
@@ -128,7 +124,7 @@ def rule_catalog_errors(
             )
         if omitted:
             errors.append(
-                f"{prefix}: allowed omits mounted Skill/knowledge-base support tools: {omitted}"
+                f"{prefix}: allowed omits mounted Skill support tools: {omitted}"
             )
     return errors
 

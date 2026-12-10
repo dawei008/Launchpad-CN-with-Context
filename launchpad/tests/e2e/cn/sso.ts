@@ -67,8 +67,9 @@ export function newPassword(): string {
 }
 
 /** The address of the built-in administrator's local form (`LOCAL_SIGN_IN_URL` in the
- *  console's `auth/AuthGate.tsx`). The sign-in page does not offer the form where an
- *  identity provider is configured; without one the form is the page at this address too. */
+ *  console's `auth/AuthGate.tsx`). Where an identity provider is configured the console links
+ *  to it only after a sign-in that found the provider unusable; without one the form is the
+ *  page at this address too. */
 export const LOCAL_SIGN_IN_URL = "/?auth=local";
 
 /** Opens the built-in administrator's form by its address and leaves it showing. */
@@ -91,27 +92,36 @@ function onConsole(page: Page, origin: string): boolean {
 }
 
 /**
- * One sign-in at the provider, from the console's own button. Fills the provider's form when
- * it asks (it does not while its own session is alive and recent enough), and replaces a
- * temporary password when it insists. Returns where the user ended up.
+ * One sign-in at the provider. The console opened without a session goes straight on to the
+ * provider's sign-in, unless it has something to say first (then its own page, whose button
+ * leads there). Fills the provider's form when it asks (it does not while its own session is
+ * alive and recent enough), and replaces a temporary password when it insists. Returns where
+ * the user ended up.
  */
 export async function ssoSignIn(page: Page, account: IdpAccount, base = ""): Promise<SsoOutcome> {
-  await page.goto(`${base}/`);
-  const origin = new URL(page.url()).origin;
   // a refused sign-in comes back as `302 /?auth_error=<code>`; the page removes the code
   // from the address bar at once, so it is read off the callback's own answer
   let refusal = "";
+  let answered = false;
   const onResponse = (response: { url(): string; headers(): Record<string, string> }) => {
     if (!response.url().includes("/api/auth/oidc/callback")) return;
+    answered = true;
     const location = response.headers()["location"] ?? "";
-    refusal = new URL(location, origin).searchParams.get("auth_error") ?? "";
+    refusal = new URL(location, response.url()).searchParams.get("auth_error") ?? "";
   };
   page.on("response", onResponse);
-  await page.getByTestId("auth-sso-button").click();
-  // either the provider's form, or — its session being alive — straight back on the console
+  const opened = await page.goto(`${base}/`);
+  // the console's own address: by the time `goto` returns the page may be at the provider
+  const origin = new URL(opened?.url() ?? page.url()).origin;
   const password = page.locator("#password");
   const back = page.locator(`${SHELL}, [data-testid="auth-sso"]`);
   await password.or(back).first().waitFor({ timeout: 60_000 });
+  if (onConsole(page, origin) && !answered && (await page.getByTestId("auth-sso-button").isVisible())) {
+    // the console's own page (it had something to say): its button leads to the provider
+    await page.getByTestId("auth-sso-button").click();
+    // either the provider's form, or — its session being alive — straight back on the console
+    await password.or(back).first().waitFor({ timeout: 60_000 });
+  }
   if (!onConsole(page, origin)) {
     const name = page.locator("#username");
     if ((await name.count()) && (await name.isEditable())) await name.fill(account.email);

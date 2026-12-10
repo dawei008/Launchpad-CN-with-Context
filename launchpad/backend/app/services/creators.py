@@ -11,8 +11,8 @@ created outside the console are never backfilled — both fields read NULL.
 Ledger-backed kinds carry the two columns on their own row (`stamp` / `fields`).
 AWS-only kinds keep theirs in the workspace-scoped `resource_creators` table
 (`record` / `lookup` / `forget`). In the CN build every kind upstream kept there
-(knowledge bases, custom evaluators) has a ledger row of its own (`knowledge_bases`,
-`eval_evaluators`), so no kind is registered on the side table today; it is kept with
+(custom evaluators) has a ledger row of its own (`eval_evaluators`), so no kind is
+registered on the side table today; it is kept with
 upstream's exact API so a future AWS-only kind and the visibility clause
 (`visibility.hidden_aws_ids`) plug in unchanged.
 
@@ -40,9 +40,8 @@ if TYPE_CHECKING:
 
     from app.routers.auth import Identity
 
-# `resource_creators.kind` values — the AWS-only kinds. Both are ledger-backed in the CN
-# build (see the module docstring); the constants stay for the side-table API.
-KB = "knowledge_base"
+# `resource_creators.kind` values — the AWS-only kinds. Ledger-backed in the CN build
+# (see the module docstring); the constant stays for the side-table API.
 EVALUATOR = "evaluator"
 
 # The response / column names — the only two the client ever sees, and the two a

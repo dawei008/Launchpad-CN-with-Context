@@ -1,7 +1,7 @@
 """DeepSeek Harness template of the Harness method (`AgentSpec.harness_template == "deepseek"`).
 
 The self-built Harness bundle is rendered exactly as for the default template — model
-block, Gateway MCP clients (SigV4 + principal carrier), knowledge-base tools, builtins, A2A
+block, Gateway MCP clients (SigV4 + principal carrier), builtins, A2A
 peers, the memory library, the skills fetcher, the config-bundle reader — and this module
 then swaps the agent loop: three files are added (`launchpad_dsh_engine.py`, the loopback
 MCP bridge and the dsh overlay) and one block is grafted in front of the entrypoint that

@@ -75,7 +75,7 @@ describe("a member", () => {
     const deploy = screen.getByTestId("v2-access-perm-agents.deploy").textContent ?? "";
     expect(deploy).toContain("Create Agents and publish them again.");
     // the pages are the navigation's own: every entry the permission opens
-    expect(screen.getByTestId("v2-access-perm-pages-agents.deploy").textContent).toContain("Knowledge");
+    expect(screen.getByTestId("v2-access-perm-pages-agents.deploy").textContent).toContain("Registry");
     expect(screen.getByTestId("v2-my-access-account").textContent).toContain("li-wei");
     // no control on the page changes anything
     expect(screen.queryAllByRole("button")).toEqual([]);

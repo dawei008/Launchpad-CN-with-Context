@@ -24,7 +24,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
-from app.core.masked_columns import MaskedJSON, MaskedString, MaskedText
+from app.core.masked_columns import MaskedString, MaskedText
 
 
 def _id() -> str:
@@ -127,11 +127,6 @@ class Agent(Base):
     # payload — ``AgentSpec`` has no such field — and never editable through the
     # ordinary lifecycle routes, which refuse rows that carry it.
     system_key: Mapped[str | None] = mapped_column(String(64), index=True, default=None)
-    # The forced delete of a knowledge base the spec mounted stripped
-    # the pin here — `{kb_ids: [...], at: iso, by: username}` — and the deployed Runtime keeps
-    # its retrieval tool until the next successful publish, which clears this (`_finish`).
-    # The projection reads it as `kb_stale`; never a snapshot (a strip is not a publish).
-    last_strip: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
     # Inbound auth actually deployed onto the Runtime — snapshotted by the
     # deploy stage. AWS_IAM-only in this build: every
     # deploy writes "iam". A stored "jwt" is read back as IAM-equivalent
@@ -297,7 +292,7 @@ class ResourceCreator(Base):
     created outside the console has no row (its creator reads as unknown), and one
     deleted outside it leaves a harmless orphan that the workspace purge clears.
     `created_by` is the `users.id` (not a FK), `created_by_name` the display name.
-    In the CN build every such kind (knowledge bases, evaluators) is ledger-backed, so
+    In the CN build every such kind (evaluators) is ledger-backed, so
     the table holds no rows today — kept with upstream's API for parity (`services/
     creators.py`).
     """
@@ -315,7 +310,7 @@ class ResourceCreator(Base):
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
     workspace_id: Mapped[str] = mapped_column(String(32), index=True)
-    kind: Mapped[str] = mapped_column(String(32))  # knowledge_base | evaluator
+    kind: Mapped[str] = mapped_column(String(32))  # evaluator
     resource_id: Mapped[str] = mapped_column(String(128))
     created_by: Mapped[str | None] = mapped_column(String(32), index=True, default=None)
     created_by_name: Mapped[str | None] = mapped_column(String(64), default=None)
@@ -360,38 +355,6 @@ class MemoryStore(Base):
     )
 
 
-class KnowledgeBase(Base):
-    """A self-hosted knowledge base: no managed knowledge-base service exists in
-    `cn-northwest-1`, so this row is the console-facing identity of a KB whose
-    documents live in S3 (`kb/<kb_id>/<ds_id>/`) and whose indexed chunks live in a
-    dedicated OpenSearch index (`opensearch_http.kb_index_name(kb_id)`, one index per
-    KB). `data_sources` holds the full data-source list inline (there is
-    no AWS DataSource resource to mirror); ingestion job state lives in OpenSearch,
-    never here."""
-
-    __tablename__ = "knowledge_bases"
-    __table_args__ = (
-        Index("uq_knowledge_bases_workspace_name", "workspace_id", "name", unique=True),
-    )
-
-    kb_id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    workspace_id: Mapped[str] = mapped_column(String(32), index=True)
-    name: Mapped[str] = mapped_column(String(100))
-    description: Mapped[str] = mapped_column(String(1000), default="")
-    status: Mapped[str] = mapped_column(String(16), default="CREATING")
-    # CREATING | ACTIVE | FAILED | DELETING
-    failure_reasons: Mapped[list[str]] = mapped_column(MaskedJSON, default=list)
-    # [{ds_id, name, mode, bucket, prefix, status, created_at}]
-    data_sources: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
-    # The creating console principal (`app.services.creators`): `users.id` (NULL for the
-    # config admin / auth-disabled operator and preset-installed KBs) + the
-    # username at creation, display only. Server-set, never from a payload.
-    created_by: Mapped[str | None] = mapped_column(String(32), index=True, default=None)
-    created_by_name: Mapped[str | None] = mapped_column(String(64), default=None)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=_now, onupdate=_now
-    )
 # --- end CN memory/KB ---
 
 

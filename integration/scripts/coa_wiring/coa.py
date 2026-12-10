@@ -82,7 +82,8 @@ class Initializer:
             raw = payload.read() if hasattr(payload, "read") else payload
         except Exception as error:  # noqa: BLE001 - 客户端的任何报错都包成 CoaError，调用方只认这一种
             raise CoaError(
-                f"{self._function} {action}: {type(error).__name__}: {error}（没有拿到应答，这次调用可能已经生效）",
+                f"{self._function} {action}: {type(error).__name__}: {error}（没有拿到应答，这次调用可能已经生效："
+                f"先看函数的日志 /aws/lambda/{self._function} 再决定要不要重跑）",
                 uncertain=True,
             ) from error
         try:

@@ -19,9 +19,10 @@ the deploy path: deploy.sh uses only the record these leave behind
               and says which exist and what can be done.
 
 `prune`       destroy.sh, at its end, before kept_resources.py reports: looks for each
-              recorded resource of a stack that is gone and drops from the record the
-              ones that are not there any more (the operator deleted them with the
-              printed commands), so that a run after that lists only what still exists.
+              recorded resource of a stack that is gone (the ones that hold data, and
+              the security groups) and drops from the record the ones that are not
+              there any more (the operator deleted them with the printed commands, or
+              destroy.sh did), so that a run after that lists only what still exists.
               A lookup that fails keeps the row.
 
 `leftovers`   an operator, after a stack's FIRST creation failed and before the
@@ -164,10 +165,16 @@ def prune(args: argparse.Namespace) -> int:
     gone = {spec.partition("@")[0] for spec in args.gone}
     rows = read_ledger(path)
     absent: list[dict[str, str]] = []
-    for row in data_rows([row for row in rows if row["stack"] in gone]):
+    of_gone_stacks = [row for row in rows if row["stack"] in gone]
+    # The kept resources that hold no data are looked for too where there is a way to: destroy.sh
+    # deletes the runtimes' security groups itself (step 7), and a rerun must not list them as kept.
+    looked_for = data_rows(of_gone_stacks) + [
+        row for row in of_gone_stacks if row["type"] in _NOT_DATA_LABELS and row["physical_id"]
+    ]
+    for row in looked_for:
         found, note = exists(row["type"], row["physical_id"], args.region)
         if found is None:
-            warn(f"Could not look for {kind_of(row['type'])} {row['physical_id']}, so it stays listed: {note}")
+            warn(f"Could not look for {_label(row['type'])} {row['physical_id']}, so it stays listed: {note}")
         elif not found:
             absent.append(row)
     if not absent:
@@ -175,8 +182,16 @@ def prune(args: argparse.Namespace) -> int:
     write_ledger(path, [row for row in rows if row not in absent])
     print(f"Not there any more, so no longer recorded as kept ({path}):")
     for row in absent:
-        print(f"    {kind_of(row['type']):<40} {row['physical_id']}   (was in {row['stack']})")
+        print(f"    {_label(row['type']):<40} {row['physical_id']}   (was in {row['stack']})")
     return 0
+
+
+# Kept resources that hold no data and that prune looks for, with the word it shows for each.
+_NOT_DATA_LABELS = {"AWS::EC2::SecurityGroup": "security group"}
+
+
+def _label(resource_type: str) -> str:
+    return _NOT_DATA_LABELS.get(resource_type) or kind_of(resource_type)
 
 
 # ── collisions ───────────────────────────────────────────────────────────────
@@ -251,6 +266,10 @@ _PROBES: dict[str, tuple[list[str], tuple[str, ...]]] = {
     "AWS::SecretsManager::Secret": (
         ["secretsmanager", "describe-secret", "--secret-id", "NAME", "--query", "DeletedDate", "--output", "text"],
         ("ResourceNotFoundException",),
+    ),
+    "AWS::EC2::SecurityGroup": (
+        ["ec2", "describe-security-groups", "--group-ids", "NAME"],
+        ("InvalidGroup.NotFound",),
     ),
     "AWS::Logs::LogGroup": (
         [

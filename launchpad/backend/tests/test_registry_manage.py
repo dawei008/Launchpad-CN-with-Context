@@ -9,44 +9,7 @@ import pytest
 from app.services import aws_clients
 from app.services import registry_backend as reg
 from tests.conftest import set_default_resources, ws_ctx
-from tests.skill_records import unversioned
-
-
-class FakePaginator:
-    def __init__(self, keys):
-        self._keys = keys
-
-    def paginate(self, Bucket, Prefix):  # noqa: N803 (boto3 kwarg names)
-        yield {"Contents": [{"Key": k} for k in self._keys if k.startswith(Prefix)]}
-
-
-class FakeS3:
-    def __init__(self, existing=None):
-        self.existing = list(existing or [])
-        self.uploaded: list[str] = []
-        self.deleted: list[str] = []
-        self.put: list[str] = []
-
-    def get_paginator(self, name):
-        assert name == "list_objects_v2"
-        # a listing reflects the bucket: pre-existing + uploaded + put, minus deleted (the delete's
-        # sweep lists what the registration uploaded)
-        live = [k for k in [*self.existing, *self.uploaded, *self.put] if k not in self.deleted]
-        return FakePaginator(live)
-
-    def upload_file(self, src, bucket, key):
-        self.uploaded.append(key)
-
-    def put_object(self, Bucket, Key, Body):  # noqa: N803
-        self.put.append(Key)
-
-    def delete_object(self, Bucket, Key):  # noqa: N803
-        self.deleted.append(Key)
-
-    def delete_objects(self, Bucket, Delete, **kw):  # noqa: N803 — boto kwargs
-        for obj in Delete.get("Objects", []):
-            self.delete_object(Bucket=Bucket, Key=obj["Key"])
-        return {"Deleted": [{"Key": o["Key"]} for o in Delete.get("Objects", [])]}
+from tests.skill_records import SkillBucketS3, unversioned
 
 
 def test_register_mcp_record(client):
@@ -82,7 +45,7 @@ def test_register_rejects_bad_name(client):
 
 def test_register_skill_routes_to_console(client, monkeypatch):
     set_default_resources({"artifacts_bucket": "bkt", "registry_id": "local-default"})
-    fake = FakeS3()
+    fake = SkillBucketS3()
     monkeypatch.setattr(aws_clients, "client", lambda *a, **k: fake)
     res = client.post("/api/registry/records", json={
         "type": "AGENT_SKILLS", "name": "report-writer",
@@ -143,7 +106,7 @@ def test_mcp_descriptors_without_tools():
 @pytest.fixture
 def backend_ready(client, monkeypatch):
     set_default_resources({"artifacts_bucket": "bkt", "registry_id": "local-default"})
-    fake = FakeS3()
+    fake = SkillBucketS3()
     monkeypatch.setattr(aws_clients, "client", lambda *a, **k: fake)
     return fake
 

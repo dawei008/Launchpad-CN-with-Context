@@ -43,6 +43,11 @@ _MCP_FAILURES = {
     ),
     "unknown": _failed("SomeRole", "role", "AWS::IAM::Role", "Internal failure"),
     "rtfailed": _RUNTIME,
+    # Another stack's group that the runtimes use too (the identity stack's JwksClientSG in a real
+    # deployment), held by AgentCore's ENIs when its stack is deleted.
+    "jwks": _failed(
+        "JwksClientSGF05C680C", "sg-jwks", "AWS::EC2::SecurityGroup", "resource sg-jwks has a dependent object"
+    ),
 }
 _SUBNET = _failed("Subnet1", "subnet-1", "AWS::EC2::Subnet", "The subnet has dependencies and cannot be deleted.")
 _NAMESPACE = _failed("Ns", "ns-1", "AWS::ServiceDiscovery::PrivateDnsNamespace", "Namespace has services")
@@ -75,6 +80,7 @@ _FAKE_AWS = textwrap.dedent(
       case "$S" in
         pinned|wait|runtime|retry|imported|natleft|heldnetfail|netsgpinned|listfail|throttle) return 0 ;;
         lambdapinned|foreigneni|glue_agentcore) return 0 ;;
+        jwks*) [ ! -f "$ST/enis-released" ]; return ;;
         gd_held|gd_heldnoflag|gd_sgonly|gd_recreated|gd_vpclookupfail|gd_epdeny) return 0 ;;
         released)  # AWS lets go during the ENI wait
           [ -f "$ST/network-deleting" ] || return 0
@@ -225,9 +231,11 @@ _FAKE_AWS = textwrap.dedent(
       *"iam get-role --role-name Admin"*) echo arn:aws:iam::123456789012:role/Admin ;;
       *"ssm get-parameter"*"/serve/runtime-arn"*)
         [[ "$S" == rerun* ]] && exit 255
+        [[ "$S" == jwks* ]] && { [ -f "$ST/runtimes-gone" ] || [ "$S" != jwks ]; } && exit 255
         echo "arn:aws:bedrock-agentcore:us-east-1:1:runtime/${rt}_context_manager-AAA" ;;
       *"ssm get-parameter"*"/mcp/runtime-arn"*)
         [[ "$S" == rerun* ]] && exit 255
+        [[ "$S" == jwks* ]] && { [ -f "$ST/runtimes-gone" ] || [ "$S" != jwks ]; } && exit 255
         echo "arn:aws:bedrock-agentcore:us-east-1:1:runtime/${rt}_mcp_server-BBB" ;;
       # What the identity provider leaves behind, looked for once the stacks are gone: nothing here.
       *"ssm get-parameter"*"--name /coa3/config"*) echo "An error occurred (ParameterNotFound)" >&2; exit 254 ;;
@@ -260,8 +268,10 @@ _FAKE_AWS = textwrap.dedent(
             echo "An error occurred (ResourceNotFoundException)" >&2; exit 254 ;;
           *) echo "An error occurred (ResourceNotFoundException)" >&2; exit 254 ;;
         esac ;;
-      *"get-agent-runtime"*"context_manager-AAA"*) echo sg-serve ;;
-      *"get-agent-runtime"*"mcp_server-BBB"*) echo sg-mcp ;;
+      *"get-agent-runtime"*"context_manager-AAA"*)
+        if [[ "$S" == jwks* ]]; then printf 'sg-serve\tsg-jwks\n'; else echo sg-serve; fi ;;
+      *"get-agent-runtime"*"mcp_server-BBB"*)
+        if [[ "$S" == jwks* ]]; then printf 'sg-mcp\tsg-jwks\n'; else echo sg-mcp; fi ;;
       *"delete-agent-runtime"*)
         if [ "$S" = onefail ] && [[ "$a" == *context_manager-AAA* ]]; then
           echo "An error occurred (Conflict)" >&2; exit 254
@@ -273,6 +283,22 @@ _FAKE_AWS = textwrap.dedent(
           touch "$ST/sg-lookup-failed"; echo "An error occurred (RequestLimitExceeded)" >&2; exit 254
         fi
         [ -f "$ST/sgs-deleted" ] || printf 'sg-serve\tsg-mcp\n' ;;
+      # A group kept out of its stack's delete (jwks*), or one an older run left so (jwksorphan*): in
+      # no stack, found by the tag CloudFormation gave it. FAKE_TAGGED_SGS: other groups in the account,
+      # "<group>:<vpc>:<stack>". Answered as EC2 does: only those of the stacks and the VPC filtered on.
+      *"describe-security-groups"*"--group-ids sg-jwks"*)
+        [ -f "$ST/jwks-deleted" ] && { echo "An error occurred (InvalidGroup.NotFound)" >&2; exit 254; }
+        if [[ "$a" == *stack-name* ]]; then echo coa3-dev-mcp; else echo '{}'; fi ;;
+      *"describe-security-groups"*"tag:aws:cloudformation:stack-name"*)
+        echo "$a" >> "$ST/tag-searches"
+        stacks=",$(sed -E 's/.*Name=tag:aws:cloudformation:stack-name,Values=([^ ]+).*/\1/' <<< "$a"),"
+        vpc=""; [[ "$a" == *"Name=vpc-id,Values="* ]] && vpc=$(sed -E 's/.*Name=vpc-id,Values=([^ ]+).*/\1/' <<< "$a")
+        all=${FAKE_TAGGED_SGS:-}
+        [[ "$S" == jwksorphan* ]] && [ ! -f "$ST/jwks-deleted" ] && all="sg-jwks:vpc-123:coa3-dev-mcp $all"
+        for one in $all; do
+          IFS=: read -r g v k <<< "$one"
+          [[ "$stacks" == *",$k,"* ]] && { [ -z "$vpc" ] || [ "$vpc" = "$v" ]; } && printf '%s\t%s\t%s\n' "$g" "$v" "$k"
+        done ;;
       *"describe-security-groups"*"--group-ids sg-"*"stack-name"*)  # the group's owner stack
         if [ "$S" = sgnotfound ] && [[ "$a" == *sg-mcp* ]]; then
           echo "An error occurred (InvalidGroup.NotFound)" >&2; exit 254
@@ -286,6 +312,9 @@ _FAKE_AWS = textwrap.dedent(
           touch "$ST/sg-tried"; echo "An error occurred (DependencyViolation)" >&2; exit 254
         fi
         touch "$ST/sgs-deleted" ;;
+      *"delete-security-group"*"sg-jwks"*) touch "$ST/jwks-deleted" ;;
+      *"delete-security-group"*"sg-theirs"*|*"delete-security-group"*"sg-network-own"*)
+        echo "$a" >> "$ST/wrong-deletes" ;;
       *"delete-security-group"*) touch "$ST/sgs-deleted" ;;
       *"describe-network-interfaces"*"Values=sg-connector"*)  # ENIs of federated Glue connections
         case "$S" in
@@ -624,7 +653,11 @@ _FAKE_AWS = textwrap.dedent(
         else echo "{\"StackResourceSummaries\":[$FAKE_MCP_FAILURE]}"; fi ;;
       *"list-stack-resources"*"coa3-dev-network"*"AWS::EC2::VPC'"*)
         [ "$S" = gd_vpclookupfail ] && { echo "An error occurred (Throttling): Rate exceeded" >&2; exit 254; }
-        case "$S" in imported|gd_imported|gd_vpcstack*) echo None ;; lambda) echo vpc-from-stack ;; *) echo vpc-123 ;; esac ;;
+        case "$S" in
+          imported|gd_imported|gd_vpcstack*|jwksorphan_novpc) echo None ;;
+          lambda) echo vpc-from-stack ;;
+          *) echo vpc-123 ;;
+        esac ;;
       *"list-stack-resources"*"coa3-dev-network"*"$billable"*)
         if [ "$S" = natleft ]; then echo NatGateway1
         elif [ ! -f "$ST/network-deleting" ] && [ ! -f "$ST/network-gone" ]; then
@@ -655,6 +688,7 @@ _FAKE_AWS = textwrap.dedent(
             if [ -f "$ST/lambda-eni-deleted" ]; then touch "$ST/network-gone"; else touch "$ST/network-deleting"; fi ;;
           gd_imported|gd_vpcstack*) touch "$ST/network-gone" ;;  # GuardDuty's endpoint is in a VPC the stack does not own
           gd_vpcgone) touch "$ST/network-gone" ;;
+          jwks*) touch "$ST/network-gone" ;;
           gd_*) if held || gd_blocks || [ "$S" = gd_foreign ]; then touch "$ST/network-deleting"
             else touch "$ST/network-gone"; fi ;;
           *) touch "$ST/network-deleting" ;;
@@ -703,7 +737,7 @@ _FAKE_PNPM = textwrap.dedent(
         listfail|sibling|onefail|ownerlive|throttle) exit 0 ;;
         orphan|rerunsgfail|review|sgretry|netsgpinned|lambdapinned|released|otherenv) exit 0 ;;
         sgfailonce|foreigneni|netslow|inspect|inspectfail|inspectunknown|inspectflaky) exit 0 ;;
-        glue_*|vkg_*) exit 0 ;;
+        glue_*|vkg_*|jwksorphan*) exit 0 ;;
         gd_step7) ;;  # the mcp stack fails with nothing to fix
         gd_*) exit 0 ;;
         rerunfail) exit 1 ;;
@@ -2226,3 +2260,78 @@ def test_a_teardown_without_such_leftovers_says_nothing_about_them(tmp_path: Pat
     code, output, _ = _run(tmp_path, "clean")
     assert code == 0, output
     assert "Left:" not in output and "Could not look for" not in output
+
+
+# ── A security group the script kept out of a stack's delete ─────────────────
+# Seen on a fresh environment's uninstall (1.0.10 candidate): AgentCore had not released four
+# ENIs when the identity stack was deleted, and they held its JwksClientSG too, which the
+# runtimes use beside their own groups. The script kept that group out of the delete, and from
+# then on no run knew of it: the runtime groups are found by name, and it is not one of them.
+# Here the mcp stack stands in for the identity stack, sg-jwks for JwksClientSG.
+
+
+def _ledger(tmp_path: Path) -> str:
+    path = tmp_path / "retained" / "coa3-dev.us-east-1.tsv"
+    return path.read_text() if path.exists() else ""
+
+
+def _commands_for(output: str, sg: str) -> int:
+    return output.count(f"aws ec2 delete-security-group --region us-east-1 --group-id {sg}")
+
+
+def test_a_group_kept_out_of_a_delete_is_recorded_and_answered_for_on_every_run(tmp_path: Path) -> None:
+    # First run: the group fails its stack's delete on AgentCore's ENIs and is kept out of it.
+    code, output, calls = _run(tmp_path, "jwks")
+    assert code == 3, output
+    assert "--retain-resources JwksClientSGF05C680C" in calls
+    assert "sg-jwks" in _ledger(tmp_path) and "JwksClientSGF05C680C" in _ledger(tmp_path)
+    # Two runtimes name it: it is listed once, with its command.
+    assert _commands_for(output, "sg-jwks") == 1, output
+
+    # Later runs: the runtimes are gone, so nothing names it but the record.
+    (tmp_path / "state" / "runtimes-gone").touch()
+    code, output, calls = _run(tmp_path, "jwks")
+    assert code == 3, output
+    assert _commands_for(output, "sg-jwks") == 1, output
+    assert "delete-security-group --group-id sg-jwks" not in calls  # AgentCore still holds it
+
+    # Once AgentCore lets go, the next run deletes it, and the record drops it.
+    (tmp_path / "state" / "enis-released").touch()
+    code, output, calls = _run(tmp_path, "jwks")
+    assert code == 0, output
+    assert "delete-security-group --group-id sg-jwks" in calls
+    assert "sg-jwks" not in _ledger(tmp_path)
+
+
+def test_a_group_an_older_run_kept_unrecorded_is_found_by_its_stack_in_this_vpc(tmp_path: Path) -> None:
+    """The state the old script left: the group in no stack, not in the record, the network stack gone."""
+    (tmp_path / "state").mkdir()
+    (tmp_path / "state" / "network-gone").touch()
+    # Another stack's group in this VPC, and a group of this app's stack in another VPC.
+    tagged = "sg-theirs:vpc-123:lpcoa-dev-vpc sg-network-own:vpc-other:coa3-dev-mcp"
+    code, output, calls = _run(tmp_path, "jwksorphan", SCL_VPC_ID="vpc-123", FAKE_TAGGED_SGS=tagged)
+    assert code == 3, output
+    assert _commands_for(output, "sg-jwks") == 1, output
+    # Looked for in this VPC, among groups that CloudFormation made for this app's stacks only.
+    search = (tmp_path / "state" / "tag-searches").read_text()
+    assert "Name=vpc-id,Values=vpc-123" in search
+    assert "Values=coa3-dev-network,coa3-dev-mcp,coa3-dev-storage" in search
+
+    (tmp_path / "state" / "enis-released").touch()
+    code, output, calls = _run(tmp_path, "jwksorphan", SCL_VPC_ID="vpc-123", FAKE_TAGGED_SGS=tagged)
+    assert code == 0, output
+    assert "delete-security-group --group-id sg-jwks" in calls
+    # Neither of the others is touched or named.
+    assert not (tmp_path / "state" / "wrong-deletes").exists()
+    assert "sg-theirs" not in output and "sg-network-own" not in output
+
+
+def test_a_group_found_by_its_stack_where_the_vpc_is_not_known_is_named_not_deleted(tmp_path: Path) -> None:
+    (tmp_path / "state").mkdir()
+    (tmp_path / "state" / "network-gone").touch()
+    (tmp_path / "state" / "enis-released").touch()
+    code, output, calls = _run(tmp_path, "jwksorphan_novpc")
+    assert code == 1, output
+    assert "delete-security-group --group-id sg-jwks" not in calls
+    assert "sg-jwks" in output and "SCL_VPC_ID" in output
+    assert _commands_for(output, "sg-jwks") == 1, output

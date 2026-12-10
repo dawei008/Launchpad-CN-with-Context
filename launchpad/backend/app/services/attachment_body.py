@@ -7,8 +7,7 @@ from app.core.errors import envelope
 from app.schemas.attachments import MAX_REQUEST_BYTES
 
 _PATH = re.compile(
-    r"^/(?:api/chat/[^/]+|(?:api|v1)/agents/[^/]+/invoke(?:-stream)?"
-    r"|api/knowledge-bases/[^/]+/files)/?$"
+    r"^/(?:api/chat/[^/]+|(?:api|v1)/agents/[^/]+/invoke(?:-stream)?)/?$"
 )
 
 

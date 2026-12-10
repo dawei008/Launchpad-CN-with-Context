@@ -12,7 +12,7 @@ from app.evaluation.plan import contract as plans
 from app.evaluation.plan import tool_catalog
 from tests.eval_plan_fixtures import AGENT_SPEC, FACTS, GATEWAY_TOOL, RUNTIME_TOOL
 
-SUPPORT_TOOLS = {"skills", "kb_search", "kb_deep_search"}
+SUPPORT_TOOLS = {"skills"}
 
 
 def _scenario(*names):
@@ -34,14 +34,11 @@ def test_the_gateway_alias_is_the_harness_one():
 
 
 def test_support_tool_names_are_the_ones_the_renderers_mount():
-    from app.templates.kb_support import KB_DEEP_TOOL_NAME, KB_TOOL_NAME
-
-    assert {KB_TOOL_NAME, KB_DEEP_TOOL_NAME} | {"skills"} == SUPPORT_TOOLS
     assert tool_catalog.support_tool_names(FACTS) == SUPPORT_TOOLS
-    assert tool_catalog.support_tool_names({**FACTS, "knowledge_bases": []}) == {"skills"}
-    # a generated runtime mounts the retrieval tools, never the Harness Skill loader
-    assert tool_catalog.support_tool_names({**FACTS, "method": "zip_runtime"}) == {
-        KB_TOOL_NAME, KB_DEEP_TOOL_NAME}
+    # an older source that still lists a knowledge base mounts nothing more
+    assert tool_catalog.support_tool_names({**FACTS, "knowledge_bases": ["KB1"]}) == {"skills"}
+    # a generated runtime never gets the Harness Skill loader
+    assert tool_catalog.support_tool_names({**FACTS, "method": "zip_runtime"}) == set()
     # an Agent the platform did not render: nothing is guessed
     for method in ("byoc", "container", ""):
         assert tool_catalog.support_tool_names({**FACTS, "method": method}) == set()
@@ -51,6 +48,7 @@ def test_support_tool_names_are_the_ones_the_renderers_mount():
 def test_the_snapshot_is_the_agents_own_catalogue_and_round_trips():
     snap = tool_catalog.snapshot(AGENT_SPEC)
     assert snap["method"] == "harness" and snap["open"] is False and snap["patterns"] == []
+    # the fixture's knowledge-base key mounts nothing
     assert set(snap["names"]) == {RUNTIME_TOOL} | SUPPORT_TOOLS
     assert snap["fetched_at"].endswith("+00:00")
     tools = tool_catalog.tools_of(snap)
@@ -131,11 +129,11 @@ def test_positive_code_rules_are_held_to_the_catalogue_and_prohibitions_are_not(
     assert "payroll___get" in errors[0]
 
 
-def test_an_allowlist_must_keep_the_mounted_skill_and_knowledge_base_tools():
+def test_an_allowlist_must_keep_the_mounted_skill_tool():
     catalog = tool_catalog.snapshot(AGENT_SPEC)
     narrow = _code({"id": "only", "type": "tool_set", "allowed": [RUNTIME_TOOL]})
     errors = tool_catalog.rule_catalog_errors([narrow], FACTS, catalog)
-    assert errors == ["evaluators.tools.rules.only: allowed omits mounted Skill/knowledge-base "
+    assert errors == ["evaluators.tools.rules.only: allowed omits mounted Skill "
                       f"support tools: {sorted(SUPPORT_TOOLS)}"]
     full = _code({"id": "only", "type": "tool_set",
                   "allowed": [RUNTIME_TOOL, *sorted(SUPPORT_TOOLS)]})

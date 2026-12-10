@@ -48,17 +48,14 @@ this Keycloak and sends the tool call, signed; behind it are `delegation.py`'s l
 and COA's own dedicated service (`coa_service.py`, a second process on COA's interpreter —
 `coa/.venv`, or the checkout `OIDC_E2E_COA_SRC` names): it verifies the token, resolves the
 grant (the `Admin` group and the service identity hold one here, the run's member none) and
-writes the audit line. The item is run on both kinds of gateway a deployment can have:
-
-    (default)        nobody attached the interceptor: the backend puts the person's token into
-                     `_meta` itself (the carried path), and the built-in administrator's
-                     call is refused by COA — `coa.identity.no_user`, with COA's audit line
-    --interceptor    the product's own command (`attach_policy_interceptor.py --apply`) attached
-                     it, as `lpcoa-deploy up` / `upgrade` do: the token travels sealed
-                     in the principal token and the function puts it on the call; the built-in
-                     administrator's call is refused by the function, the console says why
-                     (`gateway.data_identity_required`, reason `builtin_admin`) and COA sees
-                     nothing of it
+writes the audit line. The gateway carries its interceptor, as every deployed one does: the
+product's own command (`attach_policy_interceptor.py --apply`) attaches it before the item
+runs, as `lpcoa-deploy up` / `upgrade` do. The token travels sealed in the principal token
+and the function puts it on the call; the built-in administrator's call is refused by the
+function, the console says why (`gateway.data_identity_required`, reason `builtin_admin`)
+and COA sees nothing of it. (On a gateway WITHOUT the interceptor nobody reads data and the
+item stops, saying so: `integration/tests/test_acceptance_identity.py`; the turns themselves
+are walked by `run.py`.)
 
 The driver reads the gateway (`GetGateway`, from the loopback control plane) to know which of
 the two it is on, as it does on a deployed environment.
@@ -246,8 +243,8 @@ def end_user_side(v: dict[str, str], state: Path) -> tuple[Any, Any, Any, str, A
             written = self.lines()
             return {"events": [{"timestamp": at, "message": line} for at, line in zip(self.seen, written, strict=True) if at >= kwargs["startTime"]]}
 
-    # as a bootstrap leaves it: the keys in the bucket, nothing attached. Whether the interceptor is then attached
-    # (`--interceptor`) is the caller's, with the product's own command
+    # as a bootstrap leaves it: the keys in the bucket, nothing attached. The interceptor is then attached with the
+    # product's own command
     _kms, aws, gateway, _runtime, settings = delegation.behind_the_backend(service)
     return service, gateway, Logs(), namespace, aws, settings
 
@@ -277,11 +274,7 @@ def main(argv: list[str] | None = None) -> int:
                         "(the operator's set-applications) and open it again afterwards; without it the page is as the realm has it")
     parser.add_argument("--end-user-identity", action="store_true", help="also run the second half of item 27 (needs 22 in --items): "
                         "for whom a COA tool call through the console is carried out")
-    parser.add_argument("--interceptor", action="store_true", help="with --end-user-identity: attach the gateway interceptor first, with "
-                        "the product's own command (the sealed path); without it the gateway has no interceptor (the carried path)")
     options = parser.parse_args(argv)
-    if options.interceptor and not options.end_user_identity:
-        parser.error("--interceptor is about the gateway behind item 27's second half: give --end-user-identity too")
     numbers = [int(n) for n in options.items.split(",") if n.strip()]
     if not numbers or set(numbers) - {21, 22, 23, 24, 28, 32, 33, 34, 35, 36, 37}:
         parser.error("--items: the local environment covers items 21 to 24, 28 and 32 to 37")
@@ -338,26 +331,17 @@ def main(argv: list[str] | None = None) -> int:
         service, gateway, logs, pinned, aws, settings = end_user_side(v, state)
         principal, control = service.principal, control_plane(aws)
         backend_env.update({"LAUNCHPAD_COA_GATEWAY_TARGET": "coa", "AWS_ACCESS_KEY_ID": "e2e-none", "AWS_SECRET_ACCESS_KEY": "e2e-none"})
-        if options.interceptor:
-            # what a deployed console host has in its environment: the interceptor switch, the resource map, the bundle
-            # writer's settings and where its AWS clients go — the attach command and the sealing need all of it
-            backend_env.update(settings)
+        # what a deployed console host has in its environment: the interceptor switch, the resource map, the bundle
+        # writer's settings and where its AWS clients go — the attach command and the sealing need all of it
+        backend_env.update(settings)
     subprocess.run([ENV_SH, "backend"], check=True, env=backend_env, capture_output=True)
     fixture = state / "acceptance-fixture.json"
     if gateway is not None:
-        if options.interceptor:
-            import delegation  # noqa: PLC0415
+        import delegation  # noqa: PLC0415
 
-            # the product's own command, run as on the console host; the ledger says "attached" only after its read-back
-            attached = delegation.interceptor_command(state, settings, "--apply")
-            print(f"the gateway interceptor: {attached.get('action')} by attach_policy_interceptor.py --apply", flush=True)
-        else:
-            import sqlite3  # noqa: PLC0415
-
-            with sqlite3.connect(state / "launchpad.db", timeout=30) as db:  # the workspace's gateway, as the bootstrap would have recorded it
-                row = db.execute("SELECT resources FROM workspaces WHERE id = 'default'").fetchone()
-                resources = {**json.loads((row[0] if row else None) or "{}"), "gateway_url": gateway.url, "gateway_id": "gw-e2e"}
-                db.execute("UPDATE workspaces SET resources = ? WHERE id = 'default'", (json.dumps(resources),))
+        # the product's own command, run as on the console host; the ledger says "attached" only after its read-back
+        attached = delegation.interceptor_command(state, settings, "--apply")
+        print(f"the gateway interceptor: {attached.get('action')} by attach_policy_interceptor.py --apply", flush=True)
         tools = ("list_metrics", "query", "describe_schema", "rag_retrieval", "translate_sparql", "graph_traversal")
         fixture.write_text(json.dumps({"calls": {tool: {"arguments": {"query": "revenue by region"} if tool == "query" else {}, "contains": []} for tool in tools}}))
 

@@ -56,7 +56,7 @@ def _sent_meta(job, s3) -> dict:
     """``payload.launchpad`` of the next turn the worker would send for ``job``."""
     tokens = worker_tokens.for_sink(job.spec, _Sink(s3, job.job_id))
     session = worker_tokens.with_identity(
-        {"session_id": SID, "launchpad_meta": None}, tokens, job_id=job.job_id)
+        {"session_id": SID, "launchpad_meta": None}, tokens)
     return dict(session.get("launchpad_meta") or {})
 
 

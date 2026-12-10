@@ -1,13 +1,12 @@
-"""Hub + workspace bootstrap of the self-hosted Memory/KB substrate.
+"""Hub + workspace bootstrap of the self-hosted Memory substrate.
 
 Reads the environment's ``launchpad-memory-<env>`` CDK stack outputs into the resource
-keys the memory and knowledge-base backends (and the runtime library,
+keys the memory backend (and the runtime library,
 `docs/cn/interfaces/memory-runtime.md`) expect, and prepares the environment's own
-OpenSearch domain (stack `launchpad-memory-domain-<env>`): the three fixed indices
-(`naming.memory_index()` / `jobs_index()` / `kb_docs_index()`, i.e.
-`launchpad-<env>-memory` / `-jobs` / `-kb-docs` — per-KB indices are the knowledge
-backend's own concern) plus the FGAC security role `launchpad_memory_rw_<env>`, whose index
-permissions are limited to `naming.index_patterns()`, and its role mapping.
+OpenSearch domain (stack `launchpad-memory-domain-<env>`): the two fixed indices
+(`naming.memory_index()` / `jobs_index()`, i.e. `launchpad-<env>-memory` / `-jobs`) plus
+the FGAC security role `launchpad_memory_rw_<env>`, whose index permissions are limited to
+`naming.index_patterns()`, and its role mapping.
 Every OpenSearch write is idempotent — a PUT only happens when the current GET differs
 from the desired body — so a second bootstrap pass reports everything `reused`.
 """
@@ -428,13 +427,11 @@ def _ensure_security(
 
 
 def fixed_indices() -> tuple[tuple[str, dict[str, Any]], ...]:
-    """This environment's three fixed indices with their bodies (per-KB indices are the
-    knowledge backend's own concern)."""
+    """This environment's two fixed indices with their bodies."""
     return (
         # the memory index's k-NN dimension follows the registry's active embedding row
         (naming.memory_index(), embedding_backend.vector_index_body(core.memory_index_body())),
         (naming.jobs_index(), core.jobs_index_body()),
-        (naming.kb_docs_index(), core.kb_docs_index_body()),
     )
 
 
@@ -446,7 +443,7 @@ def ensure_memory_substrate(
     agent_role_pattern: str,
     log: Callable[[str], None] = lambda _m: None,
 ) -> dict[str, list[str]]:
-    """Idempotent: the three fixed indices, the FGAC security role and its role
+    """Idempotent: the two fixed indices, the FGAC security role and its role
     mapping. A PUT only happens when the GET differs from the desired
     body, so a second pass over an already-provisioned domain creates nothing."""
     created: list[str] = []

@@ -6,7 +6,11 @@ key only when the key id is unknown."""
 from __future__ import annotations
 
 from tests.coa_delegation.conftest import (  # noqa: F401 — fixtures
+    BUCKET,
     COA_REF,
+    GW,
+    WS,
+    Interceptor,
     admin,
     app,
     browser,
@@ -18,17 +22,7 @@ from tests.coa_delegation.conftest import (  # noqa: F401 — fixtures
     signed_in,
     turn,
 )
-from tests.coa_delegation.test_sealed_turn import (  # noqa: F401 — fixtures and helpers
-    BUCKET,
-    GW,
-    WS,
-    Interceptor,
-    _principal_of_payload,
-    attached,
-    coa_target,
-    s3,
-    sealed_turn,
-)
+from tests.coa_delegation.test_sealed_turn import _principal_of_payload, sealed_turn
 from tests.policy_principal.conftest import signer  # noqa: F401 — fixture
 
 

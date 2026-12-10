@@ -27,12 +27,16 @@ then reads the gateway back and exits 1 if anything else changed
 "attached" alone does not say: the function runs THIS release's code and is configured for
 this gateway and the data target's name; the hub can seal — a seal key exists and the live
 gateway bundle names it; a target that carries the data service's name is the data service
-(``--coa-runtime-arn`` names the exact runtime, when the caller knows it).
+(``--coa-runtime-arn`` names the exact runtime, when the caller knows it); AgentCore
+delivers no application logs for the gateway or the data service's runtime — such a
+delivery records every data call's request with the asking person's token in it. A state
+that cannot be read is printed as ``NOT CONFIRMED`` and is not a finding. Attach refuses
+the same delivery.
 
-**Detach** takes the function out of the request path and clears the ledger: the hub then
-hands a person's COA token to a Harness runtime itself (the carried path), the other
-runtimes read no data through COA, and a replay of a data agent is refused. It is the way
-back, not a routine step.
+**Detach** takes the function out of the request path and clears the ledger: from then on
+no person's COA token is sent at all — every agent's data call is refused by COA with the
+reason ``interceptor_missing``, and a replay of a data agent is refused — until it is
+attached again. It is for taking a broken function out of the way, not a routine step.
 
 Target: this host's platform gateway (``gateway_name()``), nothing else. The function is the
 ``policy-interceptor`` stage's (``policy_interceptor_function_arn`` in the resource map);
@@ -153,6 +157,8 @@ def _verify(gateway_id: str, runtime_arn: str) -> int:
     print(json.dumps(report, indent=2, default=str))
     for problem in report["problems"]:
         print(f"NOT WHOLE: {problem}", file=sys.stderr)
+    for line in report["unconfirmed"]:
+        print(f"NOT CONFIRMED: {line}", file=sys.stderr)
     return 0 if report["ok"] else 1
 
 

@@ -47,10 +47,7 @@ function toolSummary(agent: AgentInfo): { names: string; n: number } {
   const spec = agent.spec ?? {};
   const refs = Array.isArray(spec.tools) ? (spec.tools as { name?: unknown }[]) : [];
   const names = refs.map((ref) => String(ref?.name ?? "")).filter(Boolean);
-  const extra = [
-    ...(Array.isArray(spec.skills) ? (spec.skills as unknown[]) : []),
-    ...(Array.isArray(spec.knowledge_bases) ? (spec.knowledge_bases as unknown[]) : []),
-  ].length;
+  const extra = Array.isArray(spec.skills) ? spec.skills.length : 0;
   return { names: names.slice(0, 3).join(", ") + (names.length > 3 ? "…" : ""), n: names.length + extra };
 }
 

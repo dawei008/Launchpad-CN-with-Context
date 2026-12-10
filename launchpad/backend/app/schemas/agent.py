@@ -566,21 +566,16 @@ EMBEDDING_NONE_REGISTERED_CODE = "embedding.none_registered"
 
 
 def assert_spec_embedding_available(spec: "AgentSpec") -> None:
-    """Long-term memory and knowledge bases embed text, and nothing is built in to embed
-    with: a spec that turns either on is refused at the request boundary while no embedding
-    model is registered — not later, inside the deploy job or at the agent's first recall."""
-    needs = []
-    if spec.memory.long_term:
-        needs.append("long-term memory")
-    if spec.knowledge_bases:
-        needs.append("knowledge bases")
-    if needs and active_embedding() is None:
+    """Long-term memory embeds text, and nothing is built in to embed with: a spec that
+    turns it on is refused at the request boundary while no embedding model is registered —
+    not later, inside the deploy job or at the agent's first recall."""
+    if spec.memory.long_term and active_embedding() is None:
         raise ModelRefusal(
             EMBEDDING_NONE_REGISTERED_CODE,
-            f"{' and '.join(needs)} need an embedding model and none is registered — an "
+            "long-term memory needs an embedding model and none is registered — an "
             f"administrator adds one to the model gateway under {MODEL_PROVIDERS_PAGE} and "
             "chooses it as the embedding model on the Model roles tab; until then turn "
-            f"{' and '.join(needs)} off",
+            "long-term memory off",
         )
 
 
@@ -602,9 +597,6 @@ MAX_TOKENS_CEILING = 131072
 # The renderers' placeholder marker; refused in member-supplied text
 # (AgentSpec._no_reserved_placeholder).
 RESERVED_PLACEHOLDER = "__LAUNCHPAD_"
-
-# Methods that can mount managed knowledge bases.
-KB_METHODS = {"harness", "zip_runtime"}
 
 # A named, platform-owned bundle of local @tool functions compiled into the
 # generated runtime. Deliberately NOT a ToolRef.type member: every existing member
@@ -785,18 +777,6 @@ class ToolRef(BaseModel):
                 "<account>:runtime/<id>)"
             )
         return self
-
-
-class KnowledgeBaseRef(BaseModel):
-    """Managed Knowledge Base mounted on the agent via the shared KB gateway.
-
-    name/description are denormalized at selection time — they feed the system
-    prompt and detail views without a round-trip to the knowledge base.
-    """
-
-    kb_id: str = Field(min_length=1, max_length=32, pattern=r"^[A-Za-z0-9]+$")
-    name: str = Field(default="", max_length=200)
-    description: str = Field(default="", max_length=1000)
 
 
 class MemoryConfig(BaseModel):
@@ -1109,12 +1089,6 @@ class AgentSpec(BaseModel):
     filesystem: FilesystemConfig = Field(default_factory=FilesystemConfig)
     # VPC networkModeConfig; mandatory whenever a BYO file system is mounted
     network: VpcNetwork | None = None
-    # Knowledge bases mounted on this agent (self-hosted on the workspace's OpenSearch
-    # domain): kb_search / kb_deep_search tools baked into the generated code run
-    # k-NN queries against each KB's own index with the runtime execution role (no
-    # gateway). See app/templates/kb_support.py and
-    # docs/cn/interfaces/kb-runtime.md.
-    knowledge_bases: list[KnowledgeBaseRef] = Field(default_factory=list, max_length=10)
     # Runtime service protocol. "a2a" deploys a standard A2A JSON-RPC server
     # (port 9000, serverProtocol=A2A) — zip_runtime only.
     protocol: Literal["http", "a2a"] = "http"
@@ -1167,7 +1141,7 @@ class AgentSpec(BaseModel):
         """BYOC scope — and the non-byoc system_prompt floor.
 
         The platform does not generate BYOC code, so it cannot wire toolkits,
-        skills, tools or knowledge bases into it — those are refused rather than
+        skills or tools into it — those are refused rather than
         silently ignored. ``system_prompt`` stays mandatory for every other
         method (the floor is here, not ``min_length=1`` on the field,
         so BYOC — whose code owns its own prompt — can omit it).
@@ -1182,7 +1156,7 @@ class AgentSpec(BaseModel):
             raise ValueError("method='byoc' requires the byoc settings block")
         if self.protocol != "http":
             raise ValueError("byoc agents speak the HTTP runtime contract only in v1")
-        for field_name in ("toolkits", "skills", "knowledge_bases"):
+        for field_name in ("toolkits", "skills"):
             if getattr(self, field_name):
                 raise ValueError(
                     f"{field_name} are not supported by the byoc method in v1 — "
@@ -1304,7 +1278,7 @@ class AgentSpec(BaseModel):
         harness_local's post-render scan, where a prompt carrying it would fail the job's first
         stage): refused in EVERY member-supplied string the templates may embed — the whole
         dumped spec walked recursively (prompt, tool names / configs incl. mcp URLs and gateway
-        tool patterns, skills URIs, KB / A2A text, …) except ``env`` values, which are never
+        tool patterns, skills URIs, A2A text, …) except ``env`` values, which are never
         rendered — naming the dotted path. Legitimate text (``LAUNCHPAD``, ``LAUNCHPAD_MODE``,
         ``__LAUNCHPAD`` without the trailing underscore, lower case) passes."""
 
@@ -1458,20 +1432,6 @@ class AgentSpec(BaseModel):
         if self.filesystem.byo and self.network is None:
             raise ValueError(
                 "BYO file systems (S3 Files / EFS) require VPC network configuration"
-            )
-        return self
-
-    @model_validator(mode="after")
-    def _kb_method_supported(self) -> "AgentSpec":
-        if self.knowledge_bases and self.method not in KB_METHODS:
-            raise ValueError(
-                "knowledge_bases are supported by the harness and zip_runtime "
-                "methods only"
-            )
-        if self.knowledge_bases and self.protocol == "a2a":
-            raise ValueError(
-                "knowledge_bases are not supported by protocol=a2a runtimes "
-                "(the A2A template carries no retrieval tool)"
             )
         return self
 
@@ -1661,8 +1621,6 @@ def validate_against_method(spec: "AgentSpec", caps: Any, workspace: Any) -> Non
         refuse("protocol", spec.protocol, caps.protocols)
     if (spec.memory.short_term or spec.memory.long_term) and not caps.memory:
         refuse("memory", "on", ("off",))
-    if spec.knowledge_bases and not caps.knowledge_bases:
-        refuse("knowledge_bases", spec.knowledge_bases[0].kb_id, ())
     if spec.byoc is not None:
         kind = spec.byoc.artifact_kind
         if kind not in caps.byoc_kinds:

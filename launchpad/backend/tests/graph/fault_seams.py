@@ -1596,10 +1596,8 @@ class ReferenceFaults(FaultMixin, ReferenceWorld):
     SEAMS = ("runtime", "opensearch", "s3")
     """``ReferenceWorld`` + the fault hook at the storage seams of the cross-entity deletes: the
     memory store delete's S3 purge and OpenSearch `delete_by_query` (memory-backend.md:
-    "the delete is complete once the ledger row is gone; the OpenSearch purge is best-effort"),
-    the KB force delete's cleanup steps (every storage step is best-effort, the pending
-    ones go to a retriable `kb_cleanup` job named in the response) and the agent's Runtime delete
-    (as in the agent graph)."""
+    "the delete is complete once the ledger row is gone; the OpenSearch purge is best-effort")
+    and the agent's Runtime delete (as in the agent graph)."""
 
     def __init__(self, clients, ada_id, fakes) -> None:
         super().__init__(clients, ada_id)
@@ -1616,13 +1614,7 @@ class ReferenceFaults(FaultMixin, ReferenceWorld):
                 if s.kind != "absent"
             ]
             return s3 + os_
-        if edge.id == "kb_force_delete_strips":
-            return [
-                with_at(s, "delete_index")
-                for s in shapes(family=family, seam="opensearch")
-                if s.kind != "absent"
-            ] + [with_at(s, "list_objects_v2") for s in shapes(family=family, seam="s3")]
-        if edge.id == "agent_delete_releases_kb":
+        if edge.id == "agent_delete":
             if family == "absent":
                 return [s for s in shapes(family=family, seam="runtime") if s.kind == "absent"]
             if family == "not_found":
@@ -1634,7 +1626,7 @@ class ReferenceFaults(FaultMixin, ReferenceWorld):
 
     @classmethod
     def fault_dst(cls, edge: Edge, shape: Shape) -> str:
-        if edge.id == "agent_delete_releases_kb":
+        if edge.id == "agent_delete":
             return edge.dst if shape.kind == "absent" else edge.src
         return edge.dst
 
@@ -1673,7 +1665,6 @@ class ReferenceFaults(FaultMixin, ReferenceWorld):
             self._arm_s3(shape, "list_objects_v2")
         elif shape.seam == "opensearch":
             self._arm_os(shape, "delete_by_query")
-            self._arm_os(shape, "delete_index")
         else:
             self._arm_delete(
                 shape
@@ -1682,10 +1673,10 @@ class ReferenceFaults(FaultMixin, ReferenceWorld):
             )
 
     def after_fault(self, edge: Edge, shape: Shape, out: Outcome) -> None:
-        """`before("agent_delete_releases_kb")` settles the canary (`cleaned`) and the run
+        """`before("agent_delete")` settles the canary (`cleaned`) and the run
         (`completed`) so the delete is not refused on the ledger; when the FAULT refused it the
         agent is back at `wired`, whose node means "canary running, run active" — restore them."""
-        if edge.id == "agent_delete_releases_kb" and out.dst == edge.src:
+        if edge.id == "agent_delete" and out.dst == edge.src:
             from app.evaluation.models import EvalRun
             from app.optimization.models import RuntimeCanary
             from tests.graph.test_graph_reference import _set
@@ -1699,9 +1690,7 @@ class ReferenceFaults(FaultMixin, ReferenceWorld):
             return self.refusal_with_faulted_seams(edge, shape, lambda: self._arm_all(shape))
         if edge.id == "memory_delete_after_agent_gone":
             return self._faulted_memory_delete(edge, shape)
-        if edge.id == "kb_force_delete_strips":
-            return self._faulted_kb_force(edge, shape)
-        if edge.id == "agent_delete_releases_kb":
+        if edge.id == "agent_delete":
             return self._faulted_agent_delete(edge, shape)
         raise NotImplementedError(edge.id)
 
@@ -1773,43 +1762,6 @@ class ReferenceFaults(FaultMixin, ReferenceWorld):
             "skipped step is reported with a redacted warning",
         )
 
-    def _faulted_kb_force(self, edge: Edge, shape: Shape) -> Outcome:
-        if shape.seam == "s3":
-            self._arm_s3(shape, shape.at)
-        else:
-            self._arm_os(shape, shape.at)
-        res = self.admin.delete(f"/api/knowledge-bases/{self.kb_id}?force=true")
-        body = _envelope_free(res, 200, what=f"{edge.id}@{shape.label}")
-        assert body["deleted"] is True and [a["id"] for a in body["stripped_agents"]] == [
-            self.agent_id
-        ]
-        cleanup = body.get("cleanup") or {}
-        pending = [s for s, v in cleanup.items() if v != "ok"]
-        assert pending and body.get("cleanup_job_id"), (
-            "a faulted cleanup step must leave a pending step and a retriable cleanup job",
-            body,
-        )
-        assert "Traceback" not in res.text, res.text[:400]
-        leaked = [m for m in LEAK_MARKERS if m in json.dumps(body.get("cleanup_warnings") or [])]
-        if leaked:  # type + status / code + operation only
-            raise LeakedSeamText(
-                f"{edge.id}@{shape.label}: cleanup_warnings carry raw seam text {leaked} — "
-                f"knowledge-backend.md: never a message or a response body"
-            )
-        observation = ""
-        out = self.ada.get(f"/api/agents/{self.agent_id}").json()
-        assert out["spec"].get("knowledge_bases", []) == [] and out["kb_stale"] is True
-        assert self.admin.get(f"/api/knowledge-bases/{self.kb_id}").status_code == 404
-        self.gone.add("kb")
-        return Outcome(
-            dst=edge.dst,
-            writes=frozenset({"knowledge_bases", "agents", "jobs"}),
-            clause="knowledge-backend.md (knowledge_selfhosted.delete_kb) — every storage step is "
-            "best-effort; the pending steps go to a retriable kb_cleanup job named "
-            "in the response",
-            observation=observation,
-        )
-
     def _faulted_agent_delete(self, edge: Edge, shape: Shape) -> Outcome:
         self._arm_delete(shape)
         if shape.kind == "absent":
@@ -1817,14 +1769,10 @@ class ReferenceFaults(FaultMixin, ReferenceWorld):
             body = _envelope_free(res, 200, what=edge.id)
             assert body["deleted"] is True and body["aws_resource_deleted"] is False, body
             assert self.agent_status() == "deleted"
-            res = self.admin.delete(f"/api/knowledge-bases/{self.kb_id}")
-            assert res.status_code == 200 and res.json()["deleted"] is True, res.text
-            self.gone.add("kb")
             return Outcome(
                 dst=edge.dst,
-                writes=frozenset({"agents", "knowledge_bases", "jobs"}),
-                clause="API_KB_DELETE — the runtime already gone: the row goes, "
-                "the KB is released",
+                writes=frozenset({"agents", "jobs"}),
+                clause="AGENTS_1_1 — the runtime already gone: the row goes",
             )
         res, escaped = _call_or_escape(
             lambda: self.ada.delete(f"/api/agents/{self.agent_id}"), shape, what=edge.id
@@ -1834,12 +1782,9 @@ class ReferenceFaults(FaultMixin, ReferenceWorld):
             assert mapped is not None, (shape.label, res.status_code, res.text[:300])
             _envelope(res, *mapped, what=edge.id)
         assert self.agent_status() == "active"
-        res = self.admin.delete(f"/api/knowledge-bases/{self.kb_id}")
-        assert res.status_code == 409 and res.json()["code"] == "kb.has_attached_agents", res.text
         return Outcome(
             dst=edge.src,
-            clause="api.md 'Errors' — the row kept, the KB still "
-            "mounted (409 kb.has_attached_agents)",
+            clause="api.md 'Errors' — the row kept",
             observation=f"documented unhandled 500 ({aws_error_code(escaped)})" if escaped else "",
         )
 

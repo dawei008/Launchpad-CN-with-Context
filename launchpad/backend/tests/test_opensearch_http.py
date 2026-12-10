@@ -77,8 +77,6 @@ def test_memory_index_mapping_is_knn_cosine_1024():
         assert body["mappings"]["properties"][field] == {"type": "keyword"}
     assert body["mappings"]["properties"]["text"] == {"type": "text"}
     assert body["mappings"]["properties"]["created_at"] == {"type": "date"}
-    assert core.kb_index_body()["mappings"]["properties"]["embedding"]["dimension"] == 1024
-    assert core.kb_index_name("KB1a2B", "t1") == "launchpad-t1-kb-kb1a2b"
 
 
 def test_knn_search_builds_a_filtered_knn_query_and_strips_embeddings():
@@ -101,15 +99,6 @@ def test_the_core_keeps_the_index_defaults():
     """Embeddings come from the registry's active row through its provider
     (`services/embedding_backend`); the shared core keeps only the index defaults."""
     assert core.EMBED_DIMENSIONS == 1024 and core.EMBED_MAX_CHARS == 8000
-
-
-def test_chunk_text_respects_size_and_overlap():
-    text = "\n\n".join(f"para {i} " + "word " * 120 for i in range(6))
-    chunks = core.chunk_text(text, size=1000, overlap=200)
-    assert all(len(c) <= 1000 for c in chunks) and len(chunks) >= 4
-    assert chunks[1].startswith(chunks[0][-200:].lstrip()[:20])   # overlap carried forward
-    assert core.chunk_text("", size=1000, overlap=200) == []
-    assert core.chunk_text("short", size=1000, overlap=200) == ["short"]
 
 
 def test_cosine_and_namespace_resolution():

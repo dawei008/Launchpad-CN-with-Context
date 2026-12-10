@@ -68,8 +68,9 @@ class ReadOnlyRequestError(ServeError):
     Raised when the question's own text holds a formed statement that changes
     data or schema (``question_statement.holds_write_statement``, read before any
     model is asked), or when the first statement the SQL writer produced for it
-    would (``sql_firewall.is_data_changing_statement``). The statement is never
-    run. Terminal, like :class:`AccessDeniedError`: no other
+    would (``sql_firewall.is_data_changing_statement``) or is the writer's
+    ``NOT_ANSWERABLE_WRITE`` row (``tier2.strategy.is_write_request_sql``; the
+    Ontop writer's row likewise). The statement is never run. Terminal, like :class:`AccessDeniedError`: no other
     way of answering is tried, because one that can only read would answer a
     different question (it would list the rows the asker wanted changed). In Deep
     Reasoning it ends the session from whichever SQL call raised it: the tools,

@@ -112,8 +112,10 @@ _NO_USER_HINTS = {
     f"only as a person. {_NOT_AGAIN}: sign in with a personal account and ask there.",
     "unsupported_runtime": "The way this agent is published cannot carry the identity of the person asking, so "
     "it reads no data for anyone. Asking again or opening another conversation will not help: the agent's "
-    "owner has to publish it from a platform template: as a Harness agent or, where the gateway has its "
-    "interceptor attached, as a Strands agent.",
+    "owner has to publish it from a platform template, as a Harness agent or as a Strands agent.",
+    "interceptor_missing": "This environment's gateway does not have its interceptor attached, and a person's "
+    "identity reaches the data service only through it, so agents here read no data for anyone. "
+    f"{_NOT_AGAIN}: tell an administrator, who attaches it with the deployment tool.",
     "token_unavailable": "The identity provider could not be reached for this person's token just now. Ask "
     "again in a few minutes.",
     "provider_unsupported": "This environment's identity provider cannot issue the token the data service "

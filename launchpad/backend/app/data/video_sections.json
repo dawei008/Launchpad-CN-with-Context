@@ -12,7 +12,6 @@
     {"id": "home", "categoryId": "home", "title": {"en": "Workbench", "zh-CN": "工作台"}, "path": "/v2"},
     {"id": "agents", "categoryId": "build", "title": {"en": "Agent Management", "zh-CN": "Agent"}, "path": "/v2/agents"},
     {"id": "registry", "categoryId": "build", "title": {"en": "Registry", "zh-CN": "资产目录"}, "path": "/v2/registry"},
-    {"id": "knowledge-bases", "categoryId": "build", "title": {"en": "Knowledge Bases", "zh-CN": "知识库"}, "path": "/v2/knowledge-bases"},
     {"id": "chat", "categoryId": "run", "title": {"en": "Chat", "zh-CN": "对话"}, "path": "/v2/chat"},
     {"id": "observability", "categoryId": "run", "title": {"en": "Observability", "zh-CN": "运行监控"}, "path": "/v2/observability"},
     {"id": "memory", "categoryId": "run", "title": {"en": "Memory", "zh-CN": "记忆"}, "path": "/v2/memory"},

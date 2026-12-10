@@ -24,14 +24,14 @@ afterEach(cleanup);
 
 const HARNESS = {
   tool_types: ["builtin", "gateway", "mcp", "a2a"], tool_auth_modes: [], protocols: ["http"],
-  memory: true, knowledge_bases: true, byoc_kinds: [], requires: ["artifacts_bucket"],
+  memory: true, byoc_kinds: [], requires: ["artifacts_bucket"],
 };
 function caps(builtin_tools: string[], native_tools: string[] = ["shell", "file_operations"]): MethodCapabilities {
   return { harness: { ...HARNESS, builtin_tools, native_tools } };
 }
 
 function cat(methodCaps: WizardCatalogs["methodCaps"]): WizardCatalogs {
-  return { loading: false, gatewayTargets: [], remoteMcp: [], agents: [], skills: [], kbCatalog: [], memories: [], methodCaps };
+  return { loading: false, gatewayTargets: [], remoteMcp: [], agents: [], skills: [], memories: [], methodCaps };
 }
 
 function renderCard(methodCaps: WizardCatalogs["methodCaps"]) {

@@ -394,10 +394,9 @@ find_runtime_sgs() {
     warn "Could not look up the runtime security groups: $out"
     return 1
   fi
-  for sg in $out; do
-    [[ " ${AGENTCORE_SG_IDS[*]-} " == *" $sg "* ]] || AGENTCORE_SG_IDS+=("$sg")
-  done
+  for sg in $out; do add_sg "$sg"; done
 }
+add_sg() { [[ " ${AGENTCORE_SG_IDS[*]-} " == *" $1 "* ]] || AGENTCORE_SG_IDS+=("$1"); }
 
 # The output of the command "${@:2}"; GONE if it fails with "$1" in its error,
 # UNKNOWN if it fails otherwise.
@@ -502,6 +501,7 @@ region_of() {
 # host (the path is printed), so a later run of a deferred teardown still knows.
 # Reads only; a failed lookup is a warning and the teardown goes on.
 RETAINED="$REPO_ROOT/scripts/lib/retained_resources.py"
+KEPT="$REPO_ROOT/scripts/lib/kept_resources.py"
 RETAINED_STACK_ARGS=()
 for i in "${!APP_STACKS[@]}"; do
   RETAINED_STACK_ARGS+=(--stack "${APP_STACKS[$i]}@${APP_STACK_REGIONS[$i]}")
@@ -636,7 +636,7 @@ else
     for SG_ID in $(aws bedrock-agentcore-control get-agent-runtime \
         --agent-runtime-id "$RUNTIME_ID" --region "$REGION" \
         --query 'networkConfiguration.networkModeConfig.securityGroups[]' --output text 2>/dev/null); do
-      [ "$SG_ID" != "None" ] && RT_SGS+=("$SG_ID") && AGENTCORE_SG_IDS+=("$SG_ID")
+      [ "$SG_ID" != "None" ] && RT_SGS+=("$SG_ID") && add_sg "$SG_ID"
     done
 
     info "Deleting AgentCore Runtime $RUNTIME_ID ..."
@@ -661,7 +661,7 @@ fi
 find_runtime_sgs
 
 # ── Step 2: Check AgentCore Runtime ENIs ──────────────────────────────────
-# AgentCore releases them up to 8 hours after the Runtimes are deleted. They hold
+# AgentCore releases them up to about 8 hours after the Runtimes are deleted (a little over 8 has been seen). They hold
 # only the runtime security groups, the subnets and the VPC, which step 7 finishes.
 echo ""
 echo "=== Step 2/7: Check AgentCore Runtime ENIs ==="
@@ -1530,7 +1530,7 @@ done
 # and delete it again. Returns 0 on progress, 1 when it needs a person.
 fix_failed_stack() {
   local name="$1" stack_region="$2" action logical physical rtype bucket rows
-  local retain=() buckets=() unknown=()
+  local retain=() buckets=() unknown=() kept_sgs=()
   for _ in 1 2 3; do
     buckets=()
     unknown=()
@@ -1546,6 +1546,9 @@ fix_failed_stack() {
           *) action="unknown" ;;
         esac
       fi
+      # A security group kept out of the delete is this script's to delete later (step 7).
+      [ "$action" == "retain-runtime-sg" ] && [[ " ${kept_sgs[*]-} " != *" $logical=$physical "* ]] \
+        && kept_sgs+=("$logical=$physical")
       case "$action" in
         retain-*) [[ " ${retain[*]-} " == *" $logical "* ]] || retain+=("$logical") ;;
         empty-bucket) buckets+=("$physical") ;;
@@ -1575,7 +1578,14 @@ fix_failed_stack() {
       err "delete-stack failed for $name."
       return 1
     fi
-    wait_stack_deleted "$name" "$stack_region" && { ok "Deleted $name (kept ${retain[*]})"; return 0; }
+    if wait_stack_deleted "$name" "$stack_region"; then
+      ok "Deleted $name (kept ${retain[*]})"
+      # In no stack from now on: recorded, so that every later run finds it again.
+      [ ${#kept_sgs[@]} -eq 0 ] || python3 "$KEPT" keep --prefix "$PREFIX" --env "$ENV" --region "$REGION" \
+        --stack "$name" "${kept_sgs[@]/#/--group=}" \
+        || warn "Could not record the security groups kept out of $name's delete: ${kept_sgs[*]}"
+      return 0
+    fi
     [ "$LAST_STATUS" == "DELETE_FAILED" ] || { err "$name is still $LAST_STATUS; run this again."; return 1; }
     # A retained Runtime can let its security group fail next: look again.
   done
@@ -1612,6 +1622,7 @@ DEFERRED=false
 NETWORK_FAILED=false
 PENDING_SG_IDS=()  # held only by AgentCore's ENIs: the teardown can finish later
 PROBLEM_SG_IDS=()  # kept by anything else: a failure
+UNPLACED_SG_IDS=()  # of a gone stack of ours, outside the VPC this run knows: named, not deleted
 OTHER_ENIS=""      # set by only_agentcore_enis, which a failure without AgentCore's ENIs never calls
 NETWORK_REGION=$(region_of "$NETWORK_STACK")
 # Only the VPC the network stack created, empty when the deployment was handed its VPC. GuardDuty's
@@ -1673,13 +1684,53 @@ delete_runtime_sg() {
     || [[ "$SG_DELETE_ERROR" == *InvalidGroup.NotFound* ]]
 }
 
-# Delete the runtime security groups no live stack owns any more (retained, or
-# left by an earlier run) once nothing holds them.
+# Security groups CloudFormation made for this app's stacks that are in no stack now: a run
+# before 1.0.10 kept them out of a delete without recording them. Only in this deployment's
+# VPC are they deleted; found where the VPC is not known, they are named and left.
+find_unowned_stack_sgs() {
+  local out sg vpc stack filters
+  filters=("Name=tag:aws:cloudformation:stack-name,Values=$(IFS=,; echo "${APP_STACKS[*]}")")
+  [ -n "$VPC_ID" ] && filters+=("Name=vpc-id,Values=$VPC_ID")
+  if ! out=$(aws ec2 describe-security-groups --region "$REGION" --filters "${filters[@]}" \
+      --query "SecurityGroups[].[GroupId,VpcId,Tags[?Key=='aws:cloudformation:stack-name'].Value | [0]]" \
+      --output text 2>&1); then
+    warn "Could not look for security groups of this deployment's stacks: $out"
+    return 1
+  fi
+  while read -r sg vpc stack; do
+    { [ -z "$sg" ] || [ "$sg" == "None" ]; } && continue
+    [[ " ${AGENTCORE_SG_IDS[*]-} " == *" $sg "* ]] && continue
+    stack_gone "$stack" "$(region_of "$stack")" || continue  # its stack still has it
+    if [ -n "$VPC_ID" ] && [ "$vpc" == "$VPC_ID" ]; then
+      add_sg "$sg"
+    else
+      [[ " ${UNPLACED_SG_IDS[*]-} " == *" $sg "* ]] || UNPLACED_SG_IDS+=("$sg")
+    fi
+  done <<< "$out"
+}
+
+# Delete the security groups no live stack owns any more once nothing holds them: the runtime
+# ones (retained, or left by an earlier run), and every one this script kept out of a delete.
 sweep_runtime_sgs() {
   local sg owner out
   PENDING_SG_IDS=()
   PROBLEM_SG_IDS=()
   find_runtime_sgs || LOOKUP_FAILED=true
+  if out=$(python3 "$KEPT" security-groups --prefix "$PREFIX" --env "$ENV" --region "$REGION"); then
+    for sg in $out; do add_sg "$sg"; done
+  else
+    LOOKUP_FAILED=true
+  fi
+  find_unowned_stack_sgs || LOOKUP_FAILED=true
+  for sg in ${UNPLACED_SG_IDS[@]+"${UNPLACED_SG_IDS[@]}"}; do
+    warn "Security group $sg was made for one of this deployment's stacks, which is gone. Not deleted:"
+    if [ -n "$VPC_ID" ]; then
+      warn "  it is not in $VPC_ID, the VPC this deployment is recorded in."
+    else
+      warn "  the VPC this deployment was in is not known. Set SCL_VPC_ID to it and run this again."
+    fi
+    [[ " ${PROBLEM_SG_IDS[*]-} " == *" $sg "* ]] || PROBLEM_SG_IDS+=("$sg")
+  done
   for sg in ${AGENTCORE_SG_IDS[@]+"${AGENTCORE_SG_IDS[@]}"}; do
     if ! owner=$(aws ec2 describe-security-groups --region "$REGION" --group-ids "$sg" \
         --query "SecurityGroups[0].Tags[?Key=='aws:cloudformation:stack-name'].Value | [0]" \
@@ -1700,7 +1751,7 @@ sweep_runtime_sgs() {
       agentcore) PENDING_SG_IDS+=("$sg") ;;
       none)
         if poll 60 10 delete_runtime_sg "$sg"; then
-          ok "Deleted retained runtime security group $sg"
+          ok "Deleted retained security group $sg"
         else
           warn "Could not delete runtime security group $sg: $SG_DELETE_ERROR"
           PROBLEM_SG_IDS+=("$sg")
@@ -2172,17 +2223,20 @@ if [ "$DEFERRED" = true ] && [ "$NETWORK_FAILED" = false ] && [ "$GLUE_FAILED" =
     --query "SecurityGroups[].Tags[?Key=='${PREFIX}:runtime-deleted-at'].Value | [] | [0]" --output text 2>/dev/null)
   echo ""
   echo "=== Teardown deferred: AWS still holds the AgentCore Runtimes' ENIs ==="
-  echo "Deleted everything that runs continuously: Neptune, OpenSearch, the"
-  echo "Fargate services, and the NAT gateway and VPC endpoints of a VPC COA created."
+  echo "Deleted what this script runs continuously: Neptune, OpenSearch, the Fargate"
+  echo "services, and the NAT gateway and VPC endpoints of a VPC COA created itself."
+  echo "A VPC the deployment tool's VPC stack created keeps its NAT gateways, interface"
+  echo "endpoints and Elastic IPs, billed until that stack is deleted (the uninstall"
+  echo "guide's VPC and address stack steps, after this script exits 0)."
   echo "A database or search domain this deployment keeps (listed at the end, if it keeps"
   echo "any) was not deleted and goes on running."
-  echo "What remains until the next run is network configuration AWS does not charge"
-  echo "for (the VPC, its subnets and the runtime security groups):"
+  echo "What this script still deletes on its next run is network configuration AWS does"
+  echo "not charge for (COA's network stack, the security groups the runtimes' ENIs hold):"
   [ -n "$NETWORK_LEFT" ] && echo "  $NETWORK_STACK: ${NETWORK_LEFT//$'\n'/$'\n'  $NETWORK_STACK: }"
-  for SG_ID in ${PENDING_SG_IDS[@]+"${PENDING_SG_IDS[@]}"}; do echo "  AgentCore Runtime security group $SG_ID"; done
+  for SG_ID in ${PENDING_SG_IDS[@]+"${PENDING_SG_IDS[@]}"}; do echo "  security group held by the runtimes' ENIs: $SG_ID"; done
   echo ""
   if [ -n "$DELETED_AT" ] && [ "$DELETED_AT" != "None" ]; then
-    echo "The runtimes were deleted at $DELETED_AT; AWS releases their ENIs up to 8 hours later."
+    echo "The runtimes were deleted at $DELETED_AT; AWS releases their ENIs up to about 8 hours later (a little over 8 has been seen)."
   fi
   echo "Then run this again to delete the rest:"
   RERUN_VARS="SCL_PREFIX=$PREFIX AWS_REGION=$REGION"
@@ -2252,7 +2306,10 @@ fi
 
 if [ "$DESTROY_EXIT" -ne 0 ] || [ "$NETWORK_FAILED" = true ] || [ "$GLUE_FAILED" = true ]; then
   err "The teardown did not finish; see the errors above."
-  [ ${#PROBLEM_SG_IDS[@]} -gt 0 ] && err "  Runtime security groups left: ${PROBLEM_SG_IDS[*]}"
+  if [ ${#PROBLEM_SG_IDS[@]} -gt 0 ]; then
+    err "  Security groups left: ${PROBLEM_SG_IDS[*]}. Once nothing holds one (see above), delete it:"
+    for SG_ID in "${PROBLEM_SG_IDS[@]}"; do err "    aws ec2 delete-security-group --region $REGION --group-id $SG_ID"; done
+  fi
   report_retained_resources
   exit 1
 fi

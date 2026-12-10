@@ -5,7 +5,6 @@ import {
   byocEnv,
   byocModelList,
   pythonLabel,
-  resolveKb,
   sameSkill,
   skillNameFromPath,
   toolkitToolNames,
@@ -35,7 +34,6 @@ export function WizardReview({
   const skillNames = form.skills.map(
     (p) => cat.skills.find((s) => sameSkill(s.path, p))?.name ?? ui.customSkills.find((c) => c.path === p)?.name ?? skillNameFromPath(p),
   );
-  const kbNames = form.selectedKbs.map((id) => resolveKb(id, cat.kbCatalog, []).name);
   const memory = {
     label: t("v2.agents.wizard.memoryOnly"),
     value: shortTermOff
@@ -109,7 +107,6 @@ export function WizardReview({
     const model = [{ label: t("v2.agents.model"), value: mono(form.modelId.trim()) }];
     const common = [
       { label: t("v2.agents.wizard.skills"), value: list(skillNames) },
-      { label: t("v2.agents.kbTitle"), value: list(kbNames) },
       memory,
     ];
     // harness / Strands: managed session storage is their only mount

@@ -280,8 +280,11 @@ def text_of(page: str) -> str:
 
 
 def open_form(page: Page) -> None:
+    """Open the console: it goes straight on to the provider's sign-in page, whose "申请账户"
+    leads to the provider's own registration page."""
     page.goto(f"{LP}/")
-    page.get_by_test_id("auth-apply-button").click()
+    run.reach_provider(page)  # a console that went there by itself often stops first: its button
+    page.locator("#kc-registration a").click()
     page.wait_for_selector("#kc-register-form")
 
 
@@ -296,10 +299,8 @@ def fill_and_submit(page: Page, username: str, contact: str, password: str = PAS
 
 
 def provider_sign_in(page: Page, username: str, password: str = PASSWORD) -> None:
-    """The console's sign-in button, then the provider's form."""
-    page.goto(f"{LP}/")
-    page.get_by_test_id("auth-sso-button").click()
-    page.wait_for_load_state("networkidle")
+    """Open the console (it goes on to the provider by itself), then the provider's form."""
+    run.start_sso(page)
     if page.url.startswith(f"{ISSUER}/") and page.locator("#password").count():
         if page.locator("#username").count() and page.locator("#username").is_editable():
             page.fill("#username", username)
@@ -344,11 +345,12 @@ def walk(playwright, handler, endpoint) -> None:  # noqa: PLR0915
     with run.browser_context(playwright) as context:
         page = context.new_page()
         page.goto(f"{LP}/")
-        page.wait_for_selector('[data-testid="auth-apply-button"]')
-        check("the sign-in page offers 申请账户 under the sign-in button, and asks for nothing itself",
-              page.get_by_test_id("auth-apply-button").inner_text().strip() == "申请账户"
-              and page.locator('[data-testid="auth-page"] input').count() == 0,
-              page.get_by_test_id("auth-apply").inner_text())
+        page.wait_for_selector("#kc-registration a")
+        check("the console opens on the provider's sign-in page: login name, password and 申请账户 on one page",
+              page.url.startswith(f"{ISSUER}/") and page.locator("#username").count() == 1
+              and page.locator("#password").count() == 1
+              and page.locator("#kc-registration a").inner_text().strip() == "申请账户",
+              page.locator("#kc-registration").inner_text())
         page.screenshot(path=str(shots / "1-sign-in-page.png"))
         open_form(page)
         fields = page.eval_on_selector_all("#kc-register-form input:not([type=hidden]):not([type=submit])",
@@ -403,7 +405,8 @@ def walk(playwright, handler, endpoint) -> None:  # noqa: PLR0915
               "申请已提交" in said and back.count() == 1, said[-160:])
         page.screenshot(path=str(shots / "3-application-received.png"))
         back.click()
-        page.wait_for_selector('[data-testid="auth-sso-button"]')
+        run.reach_provider(page)  # the console, without a session, goes on to the sign-in
+        page.wait_for_selector("#username")
         check("back at the console the applicant has no session", not run.status_of(page)["authenticated"])
 
         print("== while the application waits", flush=True)
@@ -418,6 +421,8 @@ def walk(playwright, handler, endpoint) -> None:  # noqa: PLR0915
               page.inner_text("body")[-120:])
         page.screenshot(path=str(shots / "4-waiting.png"))
         page.goto(f"{LP}/")
+        run.reach_provider(page)  # no session: the console goes on to the provider
+        page.wait_for_selector("#username")
         statuses = {path: run.api_status(page, path) for path in
                     ("/api/agents", "/api/coa/data/principals/me/grants", "/api/users", "/api/users/applications")}
         check("the console answers the applicant's browser as it answers anybody without a session",
@@ -546,11 +551,12 @@ def walk(playwright, handler, endpoint) -> None:  # noqa: PLR0915
         # its copy is older than a few seconds; until one starts it offers what it last heard
         time.sleep(6)
         page.goto(f"{LP}/")
-        page.get_by_test_id("auth-sso-button").click()
-        page.wait_for_load_state("networkidle")
-        page.goto(f"{LP}/")
+        page.wait_for_selector("#username")
+        offered = page.locator("#kc-registration a").count()
+        # and where the console shows its own page (here: after a refused sign-in), it does not either
+        page.goto(f"{LP}/?auth_error=auth.oidc_denied")
         page.wait_for_selector('[data-testid="auth-sso-button"]')
-        offered = page.locator('[data-testid="auth-apply-button"]').count()
+        offered += page.locator('[data-testid="auth-apply-button"]').count()
     check("closed by an operator the provider's page says so, takes nothing, and the console stops offering it",
           closed["registration"] == {"open": False, "reason": "closed by an operator"}
           and status == 0 and "现在不接受新的账户申请" in said and account("toolate") is None and offered == 0,

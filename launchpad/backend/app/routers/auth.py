@@ -21,6 +21,7 @@ provider only answers "who is this"; it is not asked again until the next sign-i
 
 import base64
 import binascii
+import dataclasses
 import hashlib
 import hmac
 import ipaddress
@@ -75,11 +76,32 @@ SESSION_TTL_SECONDS = 8 * 3600
 # either event signs the account's sessions out at once. A cookie of another version is refused.
 _COOKIE_VERSION = "3"
 
-# The two cookies of a sign-in through the provider, both HttpOnly and scoped to these
-# routes: the sign-in transaction (state, nonce, PKCE verifier — encrypted, ten
-# minutes), and the opaque handle of the `oidc_sessions` row that keeps the ID token
-# for the provider's logout.
+# The cookies of a sign-in through the provider, all HttpOnly and scoped to these routes:
+# the sign-in transaction (state, nonce, PKCE verifier — encrypted, ten minutes), and the
+# opaque handle of the `oidc_sessions` row that keeps the ID token for the provider's
+# logout. A transaction has a cookie of its own, named after a digest of its `state`
+# (`oidc_tx_cookie`): a browser that opens several tabs without a session starts as many
+# sign-ins at once, and each callback finds its own transaction by the `state` it brings.
 OIDC_TX_COOKIE = "launchpad_oidc_tx"
+# What the transactions in flight of one browser may take, together, of the Cookie header the
+# browser sends to /api/auth/*; a start beyond either bound drops the oldest first.
+#
+# The bytes: the product's nginx site (infra/ec2/nginx-site.sh) sets no
+# large_client_header_buffers, so nginx keeps its default of 4 buffers of 8 KB and answers
+# 400 to a request whose one header line passes 8,192 bytes, the Cookie line included; at
+# that point every /api/auth/* request of the browser fails until the cookies expire. The
+# same line carries the session cookie and the provider-session handle (under 300 bytes
+# together) and the transactions of sign-ins started at the same moment in other tabs, which
+# do not see each other's cookies: the transactions a start leaves get half the line, 4,096
+# bytes, counted as the browser writes them ("name=value; ").
+# The count: eight is more tabs than a browser restores at once to sign in.
+OIDC_TX_BYTES_MOST = 4096
+OIDC_TX_MOST = 8
+# A transaction's size is set by the page it returns to (its `next`): about 270 bytes for a
+# short path, 610 for 256 characters, 1,640 for the 1,024 `oidc.safe_next_path` allows.
+# A longer `next` is not carried: that sign-in lands on `/`, and a transaction stays small
+# enough for six to fit the budget (and far below the 4,096 bytes a browser keeps of one cookie).
+OIDC_TX_NEXT_MOST = 256
 OIDC_SESSION_COOKIE = "launchpad_oidc_session"
 OIDC_COOKIE_PATH = "/api/auth"
 
@@ -580,7 +602,9 @@ def _identity_fields(identity: Identity | None) -> dict[str, Any]:
 
 
 @router.get("/status")
-def status(request: Request) -> dict[str, Any]:
+def status(request: Request, response: Response) -> dict[str, Any]:
+    # who is signed in, read on every page load and acted on at once: never from a cache
+    response.headers["Cache-Control"] = "no-store"
     settings = get_settings()
     required = enabled(settings)
     identity, ended = (
@@ -798,13 +822,60 @@ def _redirect(target: str) -> RedirectResponse:
 
 
 def _sso_failure(
-    code: str, settings: Settings, *, spend_transaction: bool = True
+    code: str, settings: Settings, *, spent: str | None = None
 ) -> RedirectResponse:
-    """Back to the console's sign-in page, which shows the copy for `code`."""
+    """Back to the console's sign-in page, which shows the copy for `code`; `spent` is the
+    cookie of the transaction this outcome used up."""
     response = _redirect(f"/?auth_error={code}")
-    if spend_transaction:
-        _delete_oidc_cookie(response, OIDC_TX_COOKIE, settings)
+    if spent:
+        _delete_oidc_cookie(response, spent, settings)
     return response
+
+
+def oidc_tx_cookie(state: str) -> str:
+    """The name of the cookie that carries the transaction of `state`."""
+    return f"{OIDC_TX_COOKIE}_{hashlib.sha256(state.encode('utf-8')).hexdigest()[:24]}"
+
+
+def _in_flight(request: Request) -> list[str]:
+    return [name for name in request.cookies if name.startswith(f"{OIDC_TX_COOKIE}_")]
+
+
+def start_transaction(
+    request: Request, response: Response, tx: oidc.Transaction, settings: Settings
+) -> None:
+    """Give the browser the cookie of a new sign-in, beside the ones already in flight.
+
+    The new one and the newest of those in flight stay while together they are at most
+    `OIDC_TX_MOST` cookies and `OIDC_TX_BYTES_MOST` bytes; the rest are cleared, oldest
+    first (a cookie this console cannot read counts as the oldest; an age is in whole
+    seconds, and cookies of the same second go in any order). Only a cookie's age is read
+    here, never its content. A `next` longer than `OIDC_TX_NEXT_MOST` is not carried."""
+    if len(tx.next_path) > OIDC_TX_NEXT_MOST:
+        tx = dataclasses.replace(tx, next_path="/")
+    name, value = oidc_tx_cookie(tx.state), _encode_transaction(tx, settings)
+    cipher = _oidc_cipher(settings)
+    aged: list[tuple[float, str]] = []
+    for held in _in_flight(request):
+        try:
+            issued = cipher.extract_timestamp(request.cookies[held].encode("ascii"))
+            aged.append((float(issued), held))
+        except (InvalidToken, ValueError, UnicodeError):
+            aged.append((float("-inf"), held))
+    kept, used, full = 1, _cookie_bytes(name, value), False
+    for _issued, held in sorted(aged, reverse=True):  # the newest first
+        size = _cookie_bytes(held, request.cookies[held])
+        full = full or kept >= OIDC_TX_MOST or used + size > OIDC_TX_BYTES_MOST
+        if full:  # this one and every older one go
+            _delete_oidc_cookie(response, held, settings)
+        else:
+            kept, used = kept + 1, used + size
+    _set_oidc_cookie(response, name, value, oidc.TRANSACTION_TTL_S, settings)
+
+
+def _cookie_bytes(name: str, value: str) -> int:
+    """What one cookie takes of the Cookie header: `name=value` and the `; ` before the next."""
+    return len(name) + 1 + len(value.encode("utf-8")) + 2
 
 
 def _require_oidc(settings: Settings) -> None:
@@ -813,7 +884,7 @@ def _require_oidc(settings: Settings) -> None:
 
 
 @router.get("/oidc/login")
-def oidc_login(next: str = "/") -> RedirectResponse:  # noqa: A002 — the query name
+def oidc_login(request: Request, next: str = "/") -> RedirectResponse:  # noqa: A002 — the query name
     """Start a sign-in: 302 to the provider's authorization endpoint (code + PKCE)."""
     settings = get_settings()
     _require_oidc(settings)
@@ -823,13 +894,7 @@ def oidc_login(next: str = "/") -> RedirectResponse:  # noqa: A002 — the query
     except AppError as exc:
         return _sso_failure(exc.code, settings)
     response = _redirect(target)
-    _set_oidc_cookie(
-        response,
-        OIDC_TX_COOKIE,
-        _encode_transaction(tx, settings),
-        oidc.TRANSACTION_TTL_S,
-        settings,
-    )
+    start_transaction(request, response, tx, settings)
     return response
 
 
@@ -843,9 +908,11 @@ def oidc_callback(
     """Finish a sign-in: exchange the code, validate the ID token, issue the session.
 
     Always answers a redirect — to where the user was going, or to the sign-in page with
-    `?auth_error=<code>`. The transaction cookie is single-use: every outcome that matched
-    its `state` clears it, so a replayed callback URL finds no transaction; a callback
-    whose `state` is not the transaction's is refused without touching it.
+    `?auth_error=<code>`. The callback reads the one transaction cookie named after the
+    `state` it brings, and that cookie must hold that very `state`. It is single-use: every
+    outcome that matched its `state` clears it, so a replayed callback URL finds no
+    transaction; a callback whose `state` is not a transaction's is refused without touching
+    any, and the other sign-ins in flight in the browser are left alone.
     """
     settings = get_settings()
     _require_oidc(settings)
@@ -858,7 +925,8 @@ def oidc_callback(
         request, settings, code=code, state=state, error=error)
     if confirmed is not None:
         return confirmed
-    tx = _decode_transaction(request.cookies.get(OIDC_TX_COOKIE), settings)
+    spent = oidc_tx_cookie(state) if state else ""
+    tx = _decode_transaction(request.cookies.get(spent), settings) if spent else None
     if (
         tx is None
         or not state
@@ -867,13 +935,13 @@ def oidc_callback(
         # Not the answer to this browser's own request (another site can make a browser
         # GET this URL with anything in it): refuse, and leave a sign-in that may be in
         # flight alone — its transaction is not spent by someone else's forgery.
-        return _sso_failure(oidc.CODE_STATE_MISMATCH, settings, spend_transaction=False)
+        return _sso_failure(oidc.CODE_STATE_MISMATCH, settings)
     if error:
         # the provider's own refusal (e.g. the user cancelled); `error` is its code
         logger.info("oidc: provider returned error=%s", error[:64])
-        return _sso_failure(oidc.CODE_DENIED, settings)
+        return _sso_failure(oidc.CODE_DENIED, settings, spent=spent)
     if not code:
-        return _sso_failure(oidc.CODE_STATE_MISMATCH, settings)
+        return _sso_failure(oidc.CODE_STATE_MISMATCH, settings, spent=spent)
     db = SessionLocal()
     try:
         grant = oidc.exchange_code(settings, code, tx)
@@ -923,10 +991,10 @@ def oidc_callback(
         )
     except AppError as exc:
         logger.info("oidc: sign-in refused: %s", exc.code)
-        return _sso_failure(exc.code, settings)
+        return _sso_failure(exc.code, settings, spent=spent)
     finally:
         db.close()
-    _delete_oidc_cookie(response, OIDC_TX_COOKIE, settings)
+    _delete_oidc_cookie(response, spent, settings)
     _set_oidc_cookie(
         response, OIDC_SESSION_COOKIE, handle, max(1, expiry - int(time.time())), settings
     )

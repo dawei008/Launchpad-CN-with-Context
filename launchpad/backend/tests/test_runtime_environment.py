@@ -3,7 +3,7 @@
 import json
 
 from app.deployer.environment import runtime_environment
-from app.schemas.agent import AgentSpec, KnowledgeBaseRef, MemoryConfig, ToolRef
+from app.schemas.agent import AgentSpec, MemoryConfig, ToolRef
 from app.services import embedding_backend
 
 RESOURCES = {
@@ -115,15 +115,10 @@ def test_the_extract_model_block_rides_with_the_queue_url_and_is_absent_without_
     assert env["LAUNCHPAD_MEMORY_QUEUE_URL"] and "LAUNCHPAD_MEMORY_EXTRACT_MODEL" not in env
 
 
-def test_long_term_flag_and_kb_endpoint():
-    spec = PLAIN.model_copy(update={
-        "memory": MemoryConfig(short_term=True, long_term=True),
-        "knowledge_bases": [KnowledgeBaseRef(kb_id="KB1")],
-    })
+def test_long_term_flag():
+    spec = PLAIN.model_copy(update={"memory": MemoryConfig(short_term=True, long_term=True)})
     env = runtime_environment(spec, SUBSTRATE)
     assert env["LAUNCHPAD_MEMORY_LONG_TERM"] == "1"
-    assert env["LAUNCHPAD_KB_OS_ENDPOINT"] == "search-mem.example"
-    assert "LAUNCHPAD_KB_OS_ENDPOINT" not in runtime_environment(PLAIN, SUBSTRATE)
 
 
 def test_memory_off_or_no_substrate_adds_no_memory_keys():
@@ -133,9 +128,6 @@ def test_memory_off_or_no_substrate_adds_no_memory_keys():
     assert runtime_environment(off, SUBSTRATE) == MODEL_ENV
     env = runtime_environment(PLAIN, RESOURCES)
     assert env == {**MODEL_ENV, "LAUNCHPAD_MEMORY_ID": "launchpad_memory-abc123"}
-    # a KB mount without the substrate: no endpoint key (the tools fold the error)
-    kb = PLAIN.model_copy(update={"knowledge_bases": [KnowledgeBaseRef(kb_id="KB1")]})
-    assert "LAUNCHPAD_KB_OS_ENDPOINT" not in runtime_environment(kb, RESOURCES)
 
 
 def test_substrate_bucket_falls_back_to_the_artifacts_bucket():
@@ -187,10 +179,10 @@ def test_user_env_is_preserved_and_platform_keys_win():
     assert env["LAUNCHPAD_GATEWAY_URL"] == RESOURCES["gateway_url"]
 
 
-def test_mcp_and_kb_specs_do_not_get_gateway_env():
+def test_mcp_specs_do_not_get_gateway_env():
     """The shared-Gateway client is narrower than agent_iam._uses_gateway(): a
-    remote MCP server is a different transport, and harness KBs ride the KB
-    gateway, so neither should be handed launchpad-gw credentials."""
+    remote MCP server is a different transport, so it is not handed launchpad-gw
+    credentials."""
     remote = PLAIN.model_copy(
         update={"tools": [ToolRef(type="mcp", name="deepwiki",
                                  config={"url": "https://mcp.deepwiki.com/mcp"})]}
@@ -279,7 +271,7 @@ def test_the_reserved_env_budget_covers_every_key_a_maximal_configuration_inject
     # the policy module writes no runtime key
     assert not any(k.startswith("LAUNCHPAD_POLICY_") for k in env_mod.PLATFORM_ENV_KEYS)
 
-    # everything on: both memory tiers with recall knobs, a KB, the Gateway, an as_user tool,
+    # everything on: both memory tiers with recall knobs, the Gateway, an as_user tool,
     # a named environment, both continuation knobs changed
     monkeypatch.setattr(memory_selfhosted, "recall_env_for", lambda mid: {
         memory_selfhosted.ENV_MEMORY_HALF_LIFE_DAYS: "7",
@@ -299,7 +291,6 @@ def test_the_reserved_env_budget_covers_every_key_a_maximal_configuration_inject
     monkeypatch.setattr(settings, "continuation_max_tokens", 64)
     spec = PLAIN.model_copy(update={
         "memory": MemoryConfig(short_term=True, long_term=True),
-        "knowledge_bases": [KnowledgeBaseRef(kb_id="kb1", name="kb")],
         "tools": [ToolRef(type="gateway", name="launchpad-gw-t1"),
                   ToolRef(type="rest", name="crm", config={"url": "https://example.com"},
                           auth={"connection": "crm-conn", "kind": "oauth2", "mode": "as_user"})],

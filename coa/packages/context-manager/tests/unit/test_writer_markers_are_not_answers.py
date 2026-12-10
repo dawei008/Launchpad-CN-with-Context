@@ -112,7 +112,9 @@ async def test_the_sentence_is_in_the_language_of_the_question(question, chinese
     result = await _answer(question, FIELD_ROW, FIELD_SQL)
 
     assert bool(_HAN.search(result.synthesized_answer.replace(FIELD_REASON, ""))) is chinese
-    assert FIELD_REASON in result.synthesized_answer
+    # The writer's reason is in English: a Chinese sentence leaves it out
+    # (test_not_answerable_reason_language.py), an English one quotes it.
+    assert (FIELD_REASON in result.synthesized_answer) is not chinese
 
 
 @pytest.mark.asyncio
@@ -166,7 +168,11 @@ def test_every_marker_a_writer_is_told_to_use_has_a_sentence_in_both_languages()
         prefix.removeprefix("NOT_ANSWERABLE_").removesuffix(":") for prefix in tier2_strategy.NOT_ANSWERABLE_PREFIXES
     }
 
-    assert named == recognised == {"RANGE", "FIELD"}
+    assert recognised == {"RANGE", "FIELD"}
+    # WRITE is the one marker that is no answer: a request to change data, refused with
+    # ReadOnlyRequestError and its own sentence (test_write_request_in_words.py).
+    assert tier2_strategy.NOT_ANSWERABLE_WRITE_MARKER == "NOT_ANSWERABLE_WRITE"
+    assert named == recognised | {"WRITE"}
     for kind in tier2_strategy.NOT_ANSWERABLE_PREFIXES.values():
         english = plain_answers.not_answerable(kind, "the reason", "What is it?")
         chinese = plain_answers.not_answerable(kind, "the reason", "是多少？")

@@ -407,7 +407,7 @@ def real_deps(args: argparse.Namespace, ids: Identifiers) -> items.Deps:
     session = boto3.Session(profile_name=args.profile, region_name=ids.region) if args.profile else boto3.Session(region_name=ids.region)
     if session.get_credentials() is None:
         raise Refused("没有找到 AWS 凭证")
-    once = Config(read_timeout=300, retries={"total_max_attempts": 1})  # 管理函数的动作不自动重试
+    once = Config(read_timeout=300, retries={"total_max_attempts": 1})  # 客户端不自动重试；只读的动作由 aws.Directory 再问一次
     return items.Deps(
         transport=UrllibTransport(os.path.expanduser(args.ca_file)),
         ssm=session.client("ssm"),

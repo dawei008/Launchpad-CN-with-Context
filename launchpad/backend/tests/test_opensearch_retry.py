@@ -143,11 +143,11 @@ def test_retry_log_names_the_failure_without_the_body():
 
 
 def _probe_answers(cluster: str) -> list:
-    """Scripted pool answers for one full healthy probe: cluster health, the three
+    """Scripted pool answers for one full healthy probe: cluster health, the two
     index HEADs, the FGAC role GET and the role mapping GET."""
     return [
         (200, {"status": cluster}),
-        200, 200, 200,
+        200, 200,
         (200, {mb.security_role(): mb.security_role_body()}),
         (200, {mb.security_role(): {"users": ["arn:aws-cn:iam::111:role/exec"]}}),
     ]
@@ -171,11 +171,11 @@ def test_stage_exhausts_its_retries_then_the_probe_passes_through_the_same_wrapp
     healthy, detail = mb.probe_memory_substrate(client)
     assert healthy, detail
     assert detail == (
-        f"cluster {cluster}; 3 indices present; "
+        f"cluster {cluster}; 2 indices present; "
         f"security role and role mapping {mb.security_role()} present"
     )
     assert sleeps == [1.0, 2.0, 1.0]  # the probe's own retry
-    assert [m for m, _u in pool.calls[3:]] == ["GET", "GET", "HEAD", "HEAD", "HEAD", "GET", "GET"]
+    assert [m for m, _u in pool.calls[3:]] == ["GET", "GET", "HEAD", "HEAD", "GET", "GET"]
     assert pool.calls[-2][1].endswith(ROLE_PATH)
     assert pool.calls[-1][1].endswith(f"/_plugins/_security/api/rolesmapping/{mb.security_role()}")
     assert pool.outcomes == []
@@ -295,11 +295,11 @@ def test_funnel_caches_one_client_per_read_timeout(funnel):
 def test_the_console_backends_ask_for_the_interactive_tier_and_bootstrap_does_not(
     funnel, monkeypatch,
 ):
-    """The request-thread callers (`memory_selfhosted`, `knowledge_selfhosted`) pass
+    """The request-thread caller (`memory_selfhosted`) passes
     both interactive constants; the bootstrap stages call the funnel with no overrides
     (3 attempts / 30 s) — asserted by reading their call sites, since running a bootstrap
     stage needs a whole substrate."""
-    from app.services import knowledge_selfhosted, memory_selfhosted
+    from app.services import memory_selfhosted
 
     seen: list[dict] = []
 
@@ -315,11 +315,10 @@ def test_the_console_backends_ask_for_the_interactive_tier_and_bootstrap_does_no
                    "memory_queue_url": "https://sqs.example/q", "artifacts_bucket": "b"},
     )
     memory_selfhosted.SelfHostedMemoryBackend()._os(ws)
-    knowledge_selfhosted.SelfHostedKnowledgeBackend()._os(ws)
     assert seen == [{
         "attempts": opensearch_retry.INTERACTIVE_ATTEMPTS,
         "read_timeout": opensearch_retry.INTERACTIVE_READ_TIMEOUT_SECONDS,
-    }] * 2
+    }]
     app_dir = pathlib.Path(aws_clients.__file__).resolve().parents[1]
     for stage in ("services/bootstrap.py", "services/workspace_bootstrap.py"):
         text = (app_dir / stage).read_text(encoding="utf-8")

@@ -355,10 +355,9 @@ def for_workspace(workspace: Any) -> GatewaySeal | None:
     """The SEALED path of a workspace — its gateway's interceptor is, by the hub's ledger,
     verified attached (``policy_gateway_state``: written by the attach step after its
     read-back) — or ``None``: no interceptor there, so nothing would open a sealed token,
-    and the person's token travels carried (to a Harness runtime, in the clear).
-    The hub chooses per gateway; an agent's
-    code has no say in it — where the interceptor is attached it discards whatever the
-    runtime carries."""
+    no person's token is traded and nobody reads data through that gateway
+    (``coa_delegation.REASON_INTERCEPTOR_MISSING``). An agent's code has no say in it —
+    where the interceptor is attached it discards whatever the runtime carries."""
     from app.core.db import SessionLocal
     from app.services import policy_gateway_state
 

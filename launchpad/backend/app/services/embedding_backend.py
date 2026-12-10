@@ -1,4 +1,4 @@
-"""Embeddings for the self-hosted Memory / Knowledge-Base substrate.
+"""Embeddings for the self-hosted Memory substrate.
 
 The ACTIVE embedding row of the model registry (`schemas.agent.active_embedding`) decides
 three things the hub does:
@@ -18,8 +18,7 @@ three things the hub does:
 
 Nothing is built in: until an administrator registers an embedding model (on the model
 gateway) and it is the active one, there is no row — `require_active_row` refuses with 409
-`embedding.none_registered`, naming the page, and long-term memory and knowledge bases stay
-unavailable.
+`embedding.none_registered`, naming the page, and long-term memory stays unavailable.
 
 `app/services/opensearch_http.py` is the byte-identical core shared with the Lambda and the
 runtime template and is deliberately NOT touched: everything registry-aware lives here.
@@ -51,7 +50,7 @@ KIND_OPENAI_COMPATIBLE = PROVIDER_OPENAI_COMPATIBLE
 DEFAULT_TIMEOUT_S = 30.0
 E_NONE_REGISTERED = "embedding.none_registered"
 NONE_REGISTERED_MESSAGE = (
-    "no embedding model is registered — long-term memory and knowledge bases need one: an "
+    "no embedding model is registered — long-term memory needs one: an "
     f"administrator adds an embedding model to the model gateway under {MODEL_PROVIDERS_PAGE} "
     "and chooses it as the embedding model on the Model roles tab"
 )

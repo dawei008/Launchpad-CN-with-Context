@@ -191,11 +191,11 @@ test("s07c — batch replay runs on the evaluation worker (HR assistant: GoalSuc
   ledger(`s07c PASS hr=${hrRun} (${a.seconds}s) rt=${rtRun} (${b.seconds}s)`);
 });
 
-test("s07d — SCORE NOW on the KB session (UI card + API): 2 evaluators scored without a run; 6 evaluators → 422", async ({ page }, testInfo) => {
+test("s07d — SCORE NOW on the gateway tool session (UI card + API): 2 evaluators scored without a run; 6 evaluators → 422", async ({ page }, testInfo) => {
   stepGate("s07");
   test.setTimeout(25 * 60 * 1000);
   const sessions = stateRequire("sessions", "s05");
-  const sid = sessions.hr[1]; // the kb_search session of s05a
+  const sid = sessions.hr[1]; // the gateway tool session of s05a
   const PICK = ["Builtin.Helpfulness", "Builtin.Coherence"];
   await page.goto(`/v2/observability?tab=sessions&view=session&id=${encodeURIComponent(sid)}`);
   const card = page.getByTestId("v2-obs-score-now");

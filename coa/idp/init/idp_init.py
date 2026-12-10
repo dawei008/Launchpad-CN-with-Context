@@ -44,8 +44,9 @@ REALM = "platform"
 # What the sign-in page shows above the form.
 REALM_DISPLAY_NAME = "统一登录"
 # The realm's sign-in pages wear the console's look: a login theme in the provider's image
-# (idp/keycloak/themes/platform; style sheets only, Keycloak's own pages underneath), named
-# here. A realm that names a theme the image does not have is shown Keycloak's default.
+# (idp/keycloak/themes/platform; style sheets and the sign-in page's introduction, Keycloak's
+# own pages underneath), named here. A realm that names a theme the image does not have is
+# shown Keycloak's default.
 LOGIN_THEME = "platform"
 # The same theme has the account page's part (idp/keycloak/themes/platform/account): Keycloak's
 # own page with one script, which keeps the address made up for an account without a mailbox

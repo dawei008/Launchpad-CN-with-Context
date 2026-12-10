@@ -90,9 +90,51 @@ def not_answerable(kind: str, reason: str, question: str, *, reason_shown: bool 
         return _NOT_ANSWERABLE_TABLE_UNNAMED[1 if chinese else 0]
     # The writer often ends its sentence itself; inside the brackets that reads as a doubled stop.
     reason = " ".join(reason.split()).rstrip("。.") if reason_shown else ""
+    if chinese and reason:
+        reason = _in_chinese(reason)
     bracketed = (f"（{reason}）" if chinese else f" ({reason})") if reason else ""
     sentences = _NOT_ANSWERABLE.get(kind, _NOT_ANSWERABLE[NOT_ANSWERABLE_UNKNOWN])
     return sentences[1 if chinese else 0].format(reason=bracketed)
+
+
+# The two refusals the prompts spell out, in English, around the words the writer is told to
+# take from the question (``no <measure> field for <entity>``, ``<what was asked> is outside the
+# data; <table> covers <range>``).
+_FIELD_FRAME = re.compile(r"no\s+(?P<measure>.+?)\s+field\s+for\s+(?P<entity>.+)", re.IGNORECASE)
+_RANGE_FRAME = re.compile(
+    r"(?P<asked>.+?)\s+is\s+outside\s+the\s+data(?:\s*[;；,，]\s*(?P<table>\S+)\s+covers\s+(?P<span>.+))?",
+    re.IGNORECASE,
+)
+_LATIN_WORD = re.compile(r"[A-Za-z]{2,}")
+
+
+def _reads_as_chinese(words: str) -> bool:
+    """Chinese, or no word in Latin letters at all (``2031``, ``2025-06``)."""
+    return bool(_HAN_RE.search(words)) or not _LATIN_WORD.search(words)
+
+
+def _in_chinese(reason: str) -> str:
+    """A writer's reason as a Chinese sentence quotes it: the prompts' frames in Chinese, or nothing.
+
+    The words inside a frame are the writer's (told to take them from the question); when they
+    are English the reason is left out, and the sentence still says what kind of thing is
+    missing. A reason in no frame is quoted when it holds Chinese, as the writer wrote it.
+    """
+    field = _FIELD_FRAME.fullmatch(reason)
+    if field:
+        measure, entity = field["measure"], field["entity"]
+        return f"没有{entity}的{measure}" if _reads_as_chinese(measure) and _reads_as_chinese(entity) else ""
+    out_of_range = _RANGE_FRAME.fullmatch(reason)
+    if out_of_range:
+        asked = out_of_range["asked"]
+        if not _reads_as_chinese(asked):
+            return ""
+        text = f"{asked}{' ' if asked[-1].isascii() else ''}不在数据里"
+        span = re.sub(r"\s+to\s+", " 至 ", out_of_range["span"] or "", flags=re.IGNORECASE)
+        if span and not _LATIN_WORD.search(span):
+            text += f"，{out_of_range['table']} 覆盖 {span}"
+        return text
+    return reason if _HAN_RE.search(reason) else ""
 
 
 def without_writer_markers(text: str) -> str:

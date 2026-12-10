@@ -393,7 +393,7 @@ def test_extractor_role_reads_the_identity_secret_and_prefixes_only(env_template
     # this environment's family — the provider of whichever row a message names
     assert "apikeycredentialprovider/launchpad-*-t1" in text
     assert "bedrock-agentcore-identity!default/apikey/launchpad-*-t1-*" in text
-    assert "memory/*" in text and "kb/*" in text
+    assert "memory/*" in text and "kb/*" not in text
     assert "es:ESHttp" in text and "sqs:ReceiveMessage" in text
     # models are reached through the model gateway with a provider key, never an AWS
     # model API: the role holds no model-invocation action
@@ -575,24 +575,18 @@ def test_extractor_logs_into_a_retention_bounded_group(template: Template):
     assert fn["Properties"]["LoggingConfig"]["LogGroup"]["Ref"] in groups
 
 
-def test_extractor_may_send_to_its_own_queue_and_knows_its_url(template: Template):
-    """the sync message fans one `kb_ingest_doc` message per changed document out
-    onto the extractor's own queue — the role gets `sqs:SendMessage` on THAT queue only, and
-    the function learns the queue URL. No other grant changes."""
+def test_extractor_only_receives_from_its_queue(template: Template):
+    """Since 1.0.10 the extractor sends nothing: the knowledge-base fan-out that sent one
+    message per document onto its own queue is gone, and with it `sqs:SendMessage` and the
+    queue URL."""
     fn = next(iter(template.find_resources("AWS::Lambda::Function").values()))
-    env = fn["Properties"]["Environment"]["Variables"]
-    assert "Ref" in env["LAUNCHPAD_MEMORY_QUEUE_URL"]
-    assert env["LAUNCHPAD_MEMORY_QUEUE_URL"]["Ref"].startswith("MemoryQueue")
-    send_statements = [
-        stmt for stmt in _extractor_statements(template)
-        if "sqs:SendMessage" in (stmt["Action"] if isinstance(stmt["Action"], list)
-                                 else [stmt["Action"]])
-    ]
-    assert len(send_statements) == 1, send_statements
-    resource = send_statements[0]["Resource"]
-    assert resource["Fn::GetAtt"][0].startswith("MemoryQueue")
-    assert resource["Fn::GetAtt"][1] == "Arn"
-    # the queue's event source stays one message per invocation (one document's work), capped
+    assert "LAUNCHPAD_MEMORY_QUEUE_URL" not in fn["Properties"]["Environment"]["Variables"]
+    actions = {
+        action for stmt in _extractor_statements(template)
+        for action in (stmt["Action"] if isinstance(stmt["Action"], list) else [stmt["Action"]])
+    }
+    assert "sqs:SendMessage" not in actions and "sqs:ReceiveMessage" in actions
+    # the queue's event source stays one message per invocation (one turn's work), capped
     # at 5 concurrent invocations by default (the single OpenSearch node, the account)
     template.has_resource_properties("AWS::Lambda::EventSourceMapping", Match.object_like(
         {"BatchSize": 1, "ScalingConfig": {"MaximumConcurrency": 5}}))

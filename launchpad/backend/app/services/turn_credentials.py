@@ -1,23 +1,23 @@
-"""The credentials a running turn carries, kept valid for as long as the turn runs.
+"""The credential a running turn carries, kept valid for as long as the turn runs.
 
-A turn carries up to two short-lived credentials into the runtime, both good for 15 minutes:
-the hub's principal token (who the agent acts for, read by the Gateway's policy interceptor —
-``services/principal_mint.py``) and the signed-in user's COA access token
-(``services/coa_delegation.py``). A Harness turn may run for an hour, and the runtime cannot
-ask the hub for anything. So the hub pushes: while the turn's Runtime call is open,
-``kept_fresh`` obtains the next credential ``RENEW_MARGIN_S`` before the carried one expires
-and invokes the SAME runtime session with
+A turn carries one short-lived credential into the runtime, good for 15 minutes: the hub's
+principal token (who the agent acts for, read by the Gateway's policy interceptor —
+``services/principal_mint.py``). The signed-in user's COA access token rides sealed INSIDE
+it (``services/coa_delegation.py``) and is never a credential of its own here. A Harness
+turn may run for an hour, and the runtime cannot ask the hub for anything. So the hub
+pushes: while the turn's Runtime call is open, ``kept_fresh`` obtains the next credential
+``RENEW_MARGIN_S`` before the carried one expires and invokes the SAME runtime session with
 
-    payload["launchpad"]["renew"] = {"turn": "<the turn's id>", "principal": "…", "coa": "…"}
+    payload["launchpad"]["renew"] = {"turn": "<the turn's id>", "principal": "…"}
 
-(only the credentials that are due). The carrier in the runtime swaps them into the running
+The carrier in the runtime swaps it into the running
 turn that id names — the id the turn's own request carried as ``payload["launchpad"]["turn"]``
 — answers ``{"launchpad_renewed": true|false}`` and never starts a turn for that request
 (``templates/principal_carrier.py.tmpl``).
 
-One loop, one delivery, one retry rule for both credentials; what differs is only how the
-next value is had (``Credential.renew``): signing the same claims again, or the refresh
-grant at the identity provider. A credential whose owner may not act any more (``Refused``)
+One loop, one delivery, one retry rule; how the next value is had is the credential's own
+(``Credential.renew``): signing the same claims again, with a COA token traded now at the
+identity provider sealed into them. A credential whose owner may not act any more (``Refused``)
 is not renewed again and the turn keeps the one it has until that expires. Nothing here logs
 a credential.
 """
@@ -58,7 +58,7 @@ class Refused(Exception):
 class Credential:
     """One renewable credential of a turn."""
 
-    name: str  # its key in the renewal ("principal" | "coa")
+    name: str  # its key in the renewal ("principal")
     label: str  # how a log line names it — never its value
     expires_in: float  # the lifetime of the value the turn started with, seconds
     # the next value and its lifetime; None = cannot be had right now (tried again);

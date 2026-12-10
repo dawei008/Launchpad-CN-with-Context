@@ -6,6 +6,7 @@ with real resource ARNs; before bootstrap the defaults keep the app
 runnable locally.
 """
 
+import logging
 import re
 from collections.abc import Callable
 from functools import lru_cache
@@ -20,7 +21,7 @@ from pydantic_settings import (
     SettingsConfigDict,
 )
 
-from app.core.features import FEATURES
+from app.core.features import FEATURES, RETIRED_FEATURES
 from app.core.naming import ENV_NAME_PATTERN, validate_env_name
 
 # `schemas.model_catalog.MIN_MODEL_MAX_TOKENS`; that package imports this module, so the
@@ -202,6 +203,13 @@ class Settings(BaseSettings):
     @field_validator("features")
     @classmethod
     def _known_features(cls, value: list[str]) -> list[str]:
+        retired = [f for f in value if f in RETIRED_FEATURES]
+        if retired:
+            logging.getLogger("launchpad.config").warning(
+                "features: %s no longer exist in this release and are ignored; remove them "
+                "from LAUNCHPAD_FEATURES / the features list of the config", ", ".join(retired),
+            )
+        value = [f for f in value if f not in RETIRED_FEATURES]
         unknown = [f for f in value if f not in FEATURES]
         if unknown:
             raise ValueError(

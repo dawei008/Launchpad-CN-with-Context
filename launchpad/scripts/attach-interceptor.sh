@@ -16,10 +16,11 @@
 #
 # --check exits 0 only when the sealed path is whole (attach_policy_interceptor.py --verify):
 # the live gateway carries this environment's interceptor and the hub's ledger says so; the
-# function runs THIS release's code and is configured for this gateway and the data target's
-# name; the hub can seal — a seal key exists and the live gateway bundle names it; a target
-# that carries the data service's name is the data service (with --coa-runtime-arn, exactly
-# that runtime). "Attached" alone says none of the last three.
+# function runs THIS release's code, configured for this gateway and the data target's name;
+# the hub can seal (a seal key the live bundle names); the target of the data service's name
+# is the data service (--coa-runtime-arn: exactly that runtime); AgentCore delivers no
+# application logs of the gateway or that runtime (they record the person's token; --apply
+# refuses the same; a read that failed prints NOT CONFIRMED). "Attached" says none of these.
 #
 # Environment: LAUNCHPAD_ENV_FILE (/etc/launchpad/env) · UV · LAUNCHPAD_OWNER_HOME.
 set -euo pipefail

@@ -1,27 +1,32 @@
 # <launchpad-principal-carrier:v1>  # --- CN per-user principal ---
 # The hub mints a short-lived principal token per turn (who the agent acts for) and sends it
-# as payload["launchpad"]["principal"]. This block keeps it for the turn and puts it into
-# params._meta["launchpad/principal"] of every Gateway MCP tools/call and tools/list the
-# SigV4 transport sends (contract I2), plus Global's policy-session header. The token is a
-# bearer credential: it is never logged, never shown to the model, never put into memory.
+# as payload["launchpad"]["principal"]. This block TAKES IT OUT of the payload when the turn
+# starts (the entrypoint, the memory hooks and anything that logs or traces the payload never
+# see it), keeps it for the turn and puts it into params._meta["launchpad/principal"] of
+# every Gateway MCP tools/call and tools/list the SigV4 transport sends (contract I2), plus
+# Global's policy-session header. The token is a bearer credential — where the Gateway's
+# interceptor is attached it holds, sealed, the token the data service reads the person's
+# data with: it is never logged, never shown to the model, never put into memory.
 # One AgentCore Runtime session runs in its own microVM and the MCP client signs requests on
 # its own background thread, so the token is held per process (not in a context variable) —
 # and only for the TURN: set when the turn starts, cleared when it ends (a `finally`), so a
 # later turn never inherits it; a turn without a token clears the previous one at its start.
 #
-# COA delegation (docs/cn/interfaces/coa-delegation.md): a turn started by a
-# signed-in console user may also carry payload["launchpad"]["coa"] = {"tools": "<target>___",
-# "gateway": "<gateway url>", "caller": {...}, "token": "<the user's access token>"}. It is
-# TAKEN OUT of the payload when the turn starts (nothing downstream ever sees it), kept and
-# cleared with the principal token, and put into params._meta["coa/caller-ref"] /
-# ["coa/user-token"] of exactly the tools/call requests that name a tool of that target and
-# go to that Gateway URL — never tools/list, never another target, never another server.
-# A turn may outlive its 15-minute credentials. The hub then invokes the SAME runtime session
-# with payload["launchpad"]["renew"] = {"turn": "<the turn's id>", "principal": "<a fresh
-# principal token>", "coa": "<a fresh user token>"} (either or both) — the id being the one
-# the turn's own request carried as payload["launchpad"]["turn"]. That invocation is not a
-# turn: it swaps the credentials of the running turn it names (and of no other), answers
-# {"launchpad_renewed": true|false} and ends.
+# COA delegation (docs/cn/interfaces/coa-delegation.md): the person's token for the data
+# service never comes here. The Gateway's interceptor opens it out of the principal token
+# and writes it onto the call itself; this block holds no such token and writes none. On a
+# Gateway WITHOUT its interceptor nobody reads data, and the hub says why: such a turn
+# carries payload["launchpad"]["coa"] = {"tools": "<target>___", "gateway": "<gateway url>",
+# "caller": {..., "noUserReason": "<word>"}} — a caller reference and a reason, no token.
+# It is taken out of the payload when the turn starts, kept and cleared with the principal
+# token, and put into params._meta["coa/caller-ref"] of exactly the tools/call requests that
+# name a tool of that target and go to that Gateway URL — never tools/list, never another
+# target, never another server — so the data service's refusal names the reason.
+# A turn may outlive its 15-minute principal token. The hub then invokes the SAME runtime
+# session with payload["launchpad"]["renew"] = {"turn": "<the turn's id>", "principal": "<a
+# fresh principal token>"} — the id being the one the turn's own request carried as
+# payload["launchpad"]["turn"]. That invocation is not a turn: it swaps the token of the
+# running turn it names (and of no other), answers {"launchpad_renewed": true|false} and ends.
 #
 # BYOC: this file ships verbatim as samples/byoc/launchpad_policy_principal.py. Run every
 # invocation inside `with launchpad_principal_scope(payload):` (or wrap an async-generator
@@ -35,7 +40,6 @@ import threading as _lp_principal_threading
 
 LAUNCHPAD_PRINCIPAL_META_KEY = "launchpad/principal"
 LAUNCHPAD_POLICY_SESSION_HEADER = "x-amzn-bedrock-agentcore-policy-session-id"
-LAUNCHPAD_COA_TOKEN_META_KEY = "coa/user-token"
 LAUNCHPAD_COA_CALLER_META_KEY = "coa/caller-ref"
 _LAUNCHPAD_PRINCIPAL_METHODS = ("tools/call", "tools/list")
 _launchpad_principal_lock = _lp_principal_threading.Lock()
@@ -58,9 +62,10 @@ def _launchpad_principal_psid(token):
 
 
 def _launchpad_coa_take(payload):
-    """The turn's COA delegation, REMOVED from the request payload (the entrypoint, the
-    memory hooks and anything that logs or traces the payload never see the user's token):
-    ``{"tools", "gateway", "caller", "token"}`` — or None (absent, or not the hub's shape)."""
+    """The turn's COA caller reference, REMOVED from the request payload: ``{"tools",
+    "gateway", "caller"}`` — or None (absent, or not the hub's shape). Nothing else of what
+    the payload says under that name is kept: this block never holds a token for the data
+    service."""
     if not isinstance(payload, dict) or not isinstance(payload.get("launchpad"), dict):
         return None
     value = payload["launchpad"].pop("coa", None)
@@ -70,18 +75,17 @@ def _launchpad_coa_take(payload):
     if not (isinstance(tools, str) and tools and isinstance(gateway, str) and gateway
             and isinstance(caller, dict)):
         return None
-    token = value.get("token")
-    return {"tools": tools, "gateway": gateway, "caller": dict(caller),
-            "token": token if isinstance(token, str) and token else None}
+    return {"tools": tools, "gateway": gateway, "caller": dict(caller)}
 
 
 def launchpad_set_principal(payload):
-    """The turn starts: this turn's token (and COA delegation) from the request payload, or
-    none (which clears a previous turn's). Returns the token set — hand it to
+    """The turn starts: this turn's token (and COA caller reference) TAKEN OUT of the
+    request payload — whatever reads the payload afterwards finds neither — or none (which
+    clears a previous turn's). Returns the token set — hand it to
     ``launchpad_clear_principal``."""
     token, turn = None, None
     if isinstance(payload, dict) and isinstance(payload.get("launchpad"), dict):
-        value = payload["launchpad"].get("principal")
+        value = payload["launchpad"].pop("principal", None)
         token = value if isinstance(value, str) and value else None
         value = payload["launchpad"].get("turn")
         turn = value if isinstance(value, str) and value else None
@@ -106,9 +110,8 @@ def launchpad_clear_principal(token=None):
 
 def launchpad_renew(payload):
     """A renewal the hub sent into a running turn: ``None`` when ``payload`` is not one (it
-    is a turn), else whether the fresh credentials were taken — all of them or none, only by
-    the running turn the renewal names, and each only where that turn already carries one of
-    its kind (a turn without a user is never given a user token). The renewal is removed
+    is a turn), else whether the fresh principal token was taken — only by the running turn
+    the renewal names, and only where that turn already carries one. The renewal is removed
     from the payload either way; nothing else of the process state is touched."""
     if not isinstance(payload, dict) or not isinstance(payload.get("launchpad"), dict):
         return None
@@ -117,25 +120,15 @@ def launchpad_renew(payload):
     value = payload["launchpad"].pop("renew")
     if not isinstance(value, dict):
         return False
-    turn, principal, coa_token = value.get("turn"), value.get("principal"), value.get("coa")
-    if not (isinstance(turn, str) and turn) or (principal is None and coa_token is None):
+    turn, principal = value.get("turn"), value.get("principal")
+    if not (isinstance(turn, str) and turn) or not (isinstance(principal, str) and principal):
         return False
-    for fresh in (principal, coa_token):
-        if fresh is not None and not (isinstance(fresh, str) and fresh):
-            return False
     with _launchpad_principal_lock:
         state = _launchpad_principal_state
-        if state["turn"] != turn:
+        if state["turn"] != turn or not state["token"]:
             return False
-        if principal is not None and not state["token"]:
-            return False
-        if coa_token is not None and (state["coa"] is None or not state["coa"]["token"]):
-            return False
-        if principal is not None:
-            state["token"] = principal
-            state["psid"] = _launchpad_principal_psid(principal)
-        if coa_token is not None:
-            state["coa"] = {**state["coa"], "token": coa_token}
+        state["token"] = principal
+        state["psid"] = _launchpad_principal_psid(principal)
     return True
 
 
@@ -189,8 +182,8 @@ def _launchpad_principal_message(message, token):
 
 
 def _launchpad_coa_message(message, coa):
-    """The caller reference (and the user's token, when the turn has one) into ``_meta`` of a
-    tools/call that names a tool of the COA target; every other message is left alone."""
+    """The caller reference into ``_meta`` of a tools/call that names a tool of the COA
+    target; every other message is left alone. No token: this block has none to write."""
     if not isinstance(message, dict) or message.get("method") != "tools/call":
         return False
     params = message.get("params")
@@ -201,13 +194,12 @@ def _launchpad_coa_message(message, coa):
     if not isinstance(meta, dict):
         meta = params["_meta"] = {}
     meta[LAUNCHPAD_COA_CALLER_META_KEY] = dict(coa["caller"])
-    if coa["token"]:
-        meta[LAUNCHPAD_COA_TOKEN_META_KEY] = coa["token"]
     return True
 
 
 def _launchpad_coa_for(url):
-    """The turn's COA delegation when ``url`` is the Gateway it was issued for, else None."""
+    """The turn's COA caller reference when ``url`` is the Gateway it was issued for, else
+    None."""
     coa = _launchpad_principal_current()[2]
     if coa is None or not isinstance(url, str):
         return None
@@ -216,9 +208,9 @@ def _launchpad_coa_for(url):
 
 def launchpad_principal_body(body, url=None):
     """``body`` (a JSON-RPC message or batch, bytes) with the principal token in ``_meta`` of
-    every tools/call / tools/list and — when ``url`` is the Gateway the turn's COA delegation
-    was issued for — that delegation in ``_meta`` of the tools/call requests to the COA
-    target. ``body`` itself when nothing applies (no token, other methods, not JSON)."""
+    every tools/call / tools/list and — when ``url`` is the Gateway the turn's COA caller
+    reference was issued for — that reference in ``_meta`` of the tools/call requests to the
+    COA target. ``body`` itself when nothing applies (no token, other methods, not JSON)."""
     token = _launchpad_principal_current()[0]
     coa = _launchpad_coa_for(url)
     if not (token or coa) or not body:
@@ -240,8 +232,8 @@ def launchpad_principal_body(body, url=None):
 
 def _launchpad_with_principal(request):
     """The httpx request the SigV4 auth flow signs: the carrier body + the psid header — the
-    principal on tools/call and tools/list, the COA delegation on tools/call of the COA
-    target at its Gateway; any other request is signed unchanged."""
+    principal on tools/call and tools/list, the COA caller reference on tools/call of the
+    COA target at its Gateway; any other request is signed unchanged."""
     import httpx  # the MCP client's own transport library (a dependency of `mcp`)
 
     token, psid, coa = _launchpad_principal_current()

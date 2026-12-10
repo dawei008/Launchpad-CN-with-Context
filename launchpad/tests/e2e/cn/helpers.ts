@@ -95,7 +95,6 @@ export interface HarnessWizardOpts {
   prompt: string;
   gateways?: string[];
   skills?: string[];
-  kbs?: string[];
   longTerm?: boolean;
   evidencePrefix: string;
 }
@@ -116,11 +115,6 @@ export async function createHarnessViaWizard(page: Page, o: HarnessWizardOpts): 
   for (const s of o.skills ?? []) {
     const box = page.getByTestId("v2-agent-skills").locator("label", { hasText: s }).locator('input[type="checkbox"]');
     await expect(box, `skill ${s} should be listed`).toBeVisible();
-    await box.check();
-  }
-  for (const k of o.kbs ?? []) {
-    const box = page.getByTestId("v2-agent-kbs").locator("label", { hasText: k }).locator('input[type="checkbox"]');
-    await expect(box, `knowledge base ${k} should be listed`).toBeVisible();
     await box.check();
   }
   if (o.longTerm) await page.getByTestId("v2-agent-long-term").check();

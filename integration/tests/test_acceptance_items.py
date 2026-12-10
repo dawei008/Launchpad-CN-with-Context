@@ -127,7 +127,10 @@ DEFECTS = [
     # 六个工具是以合成账号的身份调的：它在数据域里没有授权，就读不到（给服务主体的授权不算数，见下面 27 的后一半）
     (_set("wiring", "user_granted", False), I.COA_TOOLS, {"ok.query.succeeded", "coa_wiring.exit_status"}, []),
     # 专用服务按服务身份回答没带令牌的调用
-    (_set("wiring", "service_fallback", True), I.COA_TOOLS, {"without_user.refused", "coa_wiring.exit_status"}, []),
+    # 拦截器挂着时这条不带令牌的直连调用先被它拒，到不了专用服务；接线阶段（还没挂）才看得见这个缺陷
+    (_call("the service answers a call without a token, on a gateway whose interceptor is not attached yet", lambda e: (
+        setattr(e.wiring, "interceptor_attached", False), setattr(e.wiring, "service_fallback", True))), I.COA_TOOLS,
+     {"without_user.refused", "coa_wiring.exit_status"}, []),
     # ---- 32 到 36：统一登录剩下的五项
     (_set("idp", "sign_out_ends_the_session", False), I.SIGN_OUT,
      {"second_sign_in.asks_for_the_password_again", "provider_sign_out.ends_the_console_session", "provider_sign_out.data_pages_refused"}, []),
@@ -265,14 +268,13 @@ DEFECTS = [
     # 专用服务还是旧的：两个键被忽略，调用照常成功，授权和记录都还在服务主体名下
     (_set("env", "coa_reads_the_user_token", False), I.COA_TOOLS,
      {"user_with_a_grant.audit_line_names_the_user", "user_without_a_grant.call_is_refused", "user_without_a_grant.refusal_names_the_code",
-      "user_without_a_grant.audit_line_names_the_user", "no_user_token.call_is_refused", "no_user_token.refusal_names_the_code"}, []),
+      "user_without_a_grant.audit_line_names_the_user"}, []),
     # 后端这一次没带用户令牌：到 COA 时没有点名用户，有授权的人也读不到
     (_set("env", "console_carries_the_user", False), I.COA_TOOLS,
      {"user_with_a_grant.call_succeeds", "user_with_a_grant.audit_line_names_the_user", "user_without_a_grant.refusal_names_the_code",
       "user_without_a_grant.audit_line_names_the_user"}, []),
-    # 没带用户令牌的调用按服务身份执行
-    (_set("env", "coa_answers_without_a_user", True), I.COA_TOOLS,
-     {"no_user_token.call_is_refused", "no_user_token.refusal_names_the_code", "no_user_token.audit_line_says_refused_for_naming_nobody"}, []),
+    # （没带用户令牌的调用按服务身份执行：拦截器挂着时到不了专用服务，和“拦截器不在请求路径上”合在一起的那一行在
+    # test_acceptance_identity.py）
     (_set("env", "ungranted_user_falls_back", True), I.COA_TOOLS,
      {"user_without_a_grant.call_is_refused", "user_without_a_grant.refusal_names_the_code", "user_without_a_grant.audit_line_names_the_user",
       "user_without_a_grant.audit_line_says_refused_for_want_of_a_grant"}, []),
@@ -281,13 +283,12 @@ DEFECTS = [
     (_set("env", "audit_subject", "00000000-0000-4000-8000-000000000000"), I.COA_TOOLS,
      {"user_with_a_grant.audit_line_names_the_users_subject", "user_without_a_grant.audit_line_names_the_users_subject"}, []),
     (_set("env", "audit_principal", "somebody-else"), I.COA_TOOLS,
-     {"user_with_a_grant.carried_out_on_the_service_identitys_channel", "no_user_token.audit_line_says_refused_for_naming_nobody"}, []),
+     {"user_with_a_grant.carried_out_on_the_service_identitys_channel"}, []),
     (_set("env", "refusal_carries_the_code", False), I.COA_TOOLS, {"user_without_a_grant.refusal_names_the_code"}, []),
-    (_set("env", "audit_gives_the_reason", False), I.COA_TOOLS, {"no_user_token.audit_line_says_refused_for_naming_nobody"}, []),
     (_set("env", "audit_lines_arrive", False), I.COA_TOOLS,
      {"user_with_a_grant.audit_line_names_the_user", "user_with_a_grant.audit_line_names_the_users_subject",
       "user_without_a_grant.audit_line_names_the_users_subject", "user_with_a_grant.carried_out_on_the_service_identitys_channel",
-      "user_without_a_grant.audit_line_says_refused_for_want_of_a_grant", "no_user_token.audit_line_says_refused_for_naming_nobody"}, []),
+      "user_without_a_grant.audit_line_says_refused_for_want_of_a_grant"}, []),
     (_set("env", "audit_omits_the_subject", True), I.COA_TOOLS,
      {"user_with_a_grant.audit_line_names_the_users_subject", "user_without_a_grant.audit_line_names_the_users_subject"}, []),
     (_call("no subject on the line, and the management function does not tell the id", lambda e: (
@@ -296,7 +297,6 @@ DEFECTS = [
     (_set("env", "audit_namespace", fakes.OTHER_NAMESPACE), I.COA_TOOLS, {"user_with_a_grant.carried_out_on_the_service_identitys_channel"}, []),
     (_set("env", "audit_outcome_of_a_refusal", "error"), I.COA_TOOLS, {"user_without_a_grant.audit_line_says_refused_for_want_of_a_grant"}, []),
     (_set("env", "user_refusal_reason", "user_token_expired"), I.COA_TOOLS, {"user_without_a_grant.audit_line_says_refused_for_want_of_a_grant"}, []),
-    (_set("env", "service_line_names_a_stale_user", True), I.COA_TOOLS, {"no_user_token.audit_line_says_refused_for_naming_nobody"}, []),
     # 按用户做的那一次读到的不是夹具期望的内容（他的授权看不到那个指标）
     (_set("env", "user_sees", '{"metrics": []}'), I.COA_TOOLS, {"user_with_a_grant.call_succeeds"}, []),
     # 第一个管理员在 COA 里没有授权（不在 Admin 组）：他的调用被拒，不是靠服务身份做成
@@ -996,6 +996,7 @@ def test_behind_the_interceptor_the_two_items_say_what_they_need_when_there_is_n
 
 
 def test_without_the_interceptor_the_two_items_send_their_calls_without_a_user(env, files, accept):
+    env.wiring.interceptor_attached = False  # 接线阶段：拦截器还没挂
     code, out, _ = accept("--items", EXCLUSIVE, "--expect", EXCLUSIVE, "--run-id", "r1", *EXECUTE, environ={})
     assert code == 0, out
     report = _wiring_report(files, I.KILLSWITCH, "check-killswitch")

@@ -1,10 +1,10 @@
 # ruff: noqa: F811  — pytest fixtures are imported by name from tests.test_visibility
 """REFERENCE graph — cross-entity dependencies walked through the real routes.
 
-Graph: ``tests/graph/graphs/reference.yaml``. One wired world: ada's active agent mounts a
-knowledge base and pins a managed memory; a run of ada's is replaying her dataset; a running
-canary on the agent lists a custom evaluator. Hermetic: the self-hosted KB / memory backends
-run on the fakes, the agent delete's AWS seams are recorded no-ops, the chat producer is
+Graph: ``tests/graph/graphs/reference.yaml``. One wired world: ada's active agent pins a
+managed memory; a run of ada's is replaying her dataset; a running
+canary on the agent lists a custom evaluator. Hermetic: the self-hosted memory backend
+runs on the fakes, the agent delete's AWS seams are recorded no-ops, the chat producer is
 scripted. Every delete below is attempted while (or after) another row still points at the
 target.
 """
@@ -20,13 +20,12 @@ import app.routers.agents as agents_router
 import app.services.chat as chat_service
 from app.core.db import SessionLocal
 from app.evaluation.models import EvalRun
-from app.models.ledger import Agent, SpecSnapshot
+from app.models.ledger import Agent
 from app.optimization.models import RuntimeCanary
-from app.services import knowledge_backend, memory_backend
+from app.services import memory_backend
 from app.services import opensearch_http as core
-from app.services.knowledge_selfhosted import SelfHostedKnowledgeBackend
 from app.services.memory_selfhosted import SelfHostedMemoryBackend
-from tests.conftest import set_default_resources, ws_ctx
+from tests.conftest import set_default_resources
 from tests.graph import neighbourhood
 from tests.graph.executor import GRAPHS, World, assert_tables_explicit, params_for
 from tests.graph.walks import run_walk, walk_seeds
@@ -52,9 +51,7 @@ def seams(monkeypatch):
     fakes = {"s3": FakeS3(), "opensearch": FakeOpenSearch(), "sqs": FakeSQS(),
              "embedder": FakeEmbedder()}
     fakes["opensearch"].ensure_index(core.jobs_index("t1"), core.jobs_index_body())
-    fakes["opensearch"].ensure_index(core.kb_docs_index("t1"), core.kb_docs_index_body())
     fakes["opensearch"].ensure_index(core.memory_index("t1"), core.memory_index_body())
-    knowledge_backend.set_backend(SelfHostedKnowledgeBackend(**fakes, clock=lambda: T0))
     memory_backend.set_backend(SelfHostedMemoryBackend(**fakes, clock=lambda: T0))
     set_default_resources(SUBSTRATE)
     monkeypatch.setattr(agents_router, "start_deploy_async", lambda jid: None)
@@ -92,24 +89,18 @@ class ReferenceWorld(World):
     UNDRIVEN: dict[str, str] = {}
     # agent_delete_with_running_canary is a refusal self-loop: the 409 `agent.in_use` guard.
     XFAIL: dict[str, str] = {}
-    #: the force strip is an edge of its own
-    FIXED: dict[str, list[str]] = {"kb-force-delete-keeps-mount": ["kb_force_delete_strips"]}
 
     def __init__(self, clients, ada_id: str) -> None:
         super().__init__(clients)
         self.ada_id = ada_id
         self.gone: set[str] = set()  # kinds deleted so far (the graph's *_again refusals)
         tag = uuid.uuid4().hex[:6]
-        ws = ws_ctx(SUBSTRATE, region="cn-northwest-1", id="default")
-        kb = knowledge_backend.get_backend().create_kb(ws, f"g-kb-{tag}", "", {"mode": "upload"})
-        self.kb_id = kb["kb_id"]
         res = self.admin.post("/api/memory/resources", json={"name": f"g_mem_{tag}"})
         assert res.status_code == 201, res.text
         self.memory_id = res.json()["id"]
         self.agent_id = _active_agent(f"g-ref-{tag}", created_by=ada_id)
         spec = {"name": f"g-ref-{tag}", "method": "zip_runtime", "system_prompt": "p",
-                "protocol": "http", "knowledge_bases": [{"kb_id": self.kb_id}],
-                "memory": {"memory_id": self.memory_id}}
+                "protocol": "http", "memory": {"memory_id": self.memory_id}}
         _set(Agent, self.agent_id, spec=spec)
         self.dataset_id = _dataset(ada_id, f"g-ref-ds-{tag}")
         self.run_id = _add(EvalRun(
@@ -122,7 +113,7 @@ class ReferenceWorld(World):
             ada_id, champion_agent_id=self.agent_id, challenger_agent_id=self.agent_id,
             status="running", artifacts={"online_evaluators": [self.evaluator_id]},
         )
-        self.ids |= {self.kb_id, self.memory_id, self.agent_id, self.dataset_id, self.run_id,
+        self.ids |= {self.memory_id, self.agent_id, self.dataset_id, self.run_id,
                      self.evaluator_id, self.canary_id}
 
     # -- helpers -------------------------------------------------------------------
@@ -148,46 +139,13 @@ class ReferenceWorld(World):
             db.close()
 
     def before(self, edge) -> None:
-        if edge.id == "agent_delete_releases_kb":
+        if edge.id == "agent_delete":
             if self.canary_status() == "running":
                 _set(RuntimeCanary, self.canary_id, status="cleaned")  # "(no canary"
             if self.run_status() in ("queued", "invoking", "waiting", "evaluating"):
                 _set(EvalRun, self.run_id, status="completed")  # ", no ACTIVE run)" — §1.3
 
     # -- edges: guards while wired -------------------------------------------------------
-    def edge_kb_force_delete_strips(self, edge) -> None:
-        """API_KB_DELETE: the force strips the pin from
-        the mounting agent in the shared layer, marks it `kb_stale`, writes no snapshot, and the
-        shared ledger scan has no "pins knowledge base … that no longer exists" line left."""
-        snaps_before = _count(SpecSnapshot, agent_id=self.agent_id)
-        body = self.expect(self.admin.delete(f"/api/knowledge-bases/{self.kb_id}?force=true"), edge)
-        assert body["deleted"] is True
-        assert [a["id"] for a in body["stripped_agents"]] == [self.agent_id]
-        out = self.ada.get(f"/api/agents/{self.agent_id}").json()
-        assert out["spec"].get("knowledge_bases", []) == []
-        assert out["kb_stale"] is True and out["last_strip"]["kb_ids"] == [self.kb_id]
-        assert _count(SpecSnapshot, agent_id=self.agent_id) == snaps_before
-        assert self.admin.get(f"/api/knowledge-bases/{self.kb_id}").status_code == 404
-        self.gone.add("kb")
-
-    def edge_kb_force_delete_member(self, edge) -> None:
-        """API_KB_DELETE: a member's force is the administrator's override refused —
-        403 before any ledger guard, the mount and the KB untouched (digest oracle)."""
-        self.expect(self.ada.delete(f"/api/knowledge-bases/{self.kb_id}?force=true"), edge)
-        out = self.ada.get(f"/api/agents/{self.agent_id}").json()
-        assert [k["kb_id"] for k in out["spec"]["knowledge_bases"]] == [self.kb_id]
-        assert out["kb_stale"] is False
-        assert self.admin.get(f"/api/knowledge-bases/{self.kb_id}").status_code == 200
-
-    def edge_kb_delete_again(self, edge) -> None:
-        assert "kb" in self.gone
-        self.expect(self.admin.delete(f"/api/knowledge-bases/{self.kb_id}"), edge)
-
-    def edge_kb_delete_mounted(self, edge) -> None:
-        body = self.expect(self.admin.delete(f"/api/knowledge-bases/{self.kb_id}"), edge)
-        assert body["detail"]["agents"]
-        assert self.admin.get(f"/api/knowledge-bases/{self.kb_id}").status_code == 200
-
     def edge_memory_delete_pinned(self, edge) -> None:
         body = self.expect(self.admin.delete(f"/api/memory/resources/{self.memory_id}"), edge)
         assert {a["id"] for a in body["detail"]["agents"]} == {self.agent_id}
@@ -235,13 +193,10 @@ class ReferenceWorld(World):
         assert self.run_status() == edge.expect["run_kept"]
 
     # -- edges: the agent goes -------------------------------------------------------------
-    def edge_agent_delete_releases_kb(self, edge) -> None:
+    def edge_agent_delete(self, edge) -> None:
         res = self.ada.delete(f"/api/agents/{self.agent_id}")
         assert res.status_code == 200, res.text
         assert self.agent_status() == edge.expect["agent_status"]
-        res = self.admin.delete(f"/api/knowledge-bases/{self.kb_id}")
-        assert res.status_code == edge.expect["kb_delete_status"], res.text
-        assert res.json()["deleted"] is True
 
     def edge_memory_delete_after_agent_gone(self, edge) -> None:
         assert "memory" not in self.gone, "the graph reaches this edge once"

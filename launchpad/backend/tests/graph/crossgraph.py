@@ -35,8 +35,8 @@ from app.models.ledger import Agent
 from app.optimization.models import ExperimentAssignment, RuntimeCanary
 
 PAIRINGS = ("agent_x_canary", "agent_x_chat", "dataset_x_run", "agent_x_run",
-            "agent_x_kbmem", "canary_x_dataset", "agent_x_offboarding")
-FULL_INJECTION_PAIRINGS = ("agent_x_kbmem", "canary_x_dataset", "agent_x_offboarding")
+            "agent_x_memory", "canary_x_dataset", "agent_x_offboarding")
+FULL_INJECTION_PAIRINGS = ("agent_x_memory", "canary_x_dataset", "agent_x_offboarding")
 MIN_LEN, MAX_LEN = 20, 40
 VERIFY_SEEDS = 6
 SOAK_SEEDS = 60

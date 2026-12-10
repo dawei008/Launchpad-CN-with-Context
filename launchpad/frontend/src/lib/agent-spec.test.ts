@@ -23,7 +23,6 @@ const CATALOGS: AgentFormCatalogs = {
   remoteMcp: [],
   agents: [],
   storedGatewayConfig: {},
-  kbInfo: (id) => ({ kb_id: id, name: id, description: "" }),
 };
 const CONNECTIONS: ConnectionRef[] = [
   { name: "team-idp", kind: "oauth2", status: "ready" },
@@ -229,12 +228,12 @@ describe("options offered per deploy method", () => {
   const caps = {
     harness: {
       builtin_tools: ["code-interpreter"], tool_types: ["builtin", "gateway", "mcp", "a2a"], tool_auth_modes: [],
-      native_tools: ["shell", "file_operations"], protocols: ["http"], memory: true, knowledge_bases: true,
+      native_tools: ["shell", "file_operations"], protocols: ["http"], memory: true,
       byoc_kinds: [], requires: ["artifacts_bucket"],
     },
     zip_runtime: {
       builtin_tools: [], tool_types: ["gateway", "rest", "a2a"], tool_auth_modes: ["as_agent", "as_user"],
-      native_tools: [], protocols: ["http", "a2a"], memory: true, knowledge_bases: true,
+      native_tools: [], protocols: ["http", "a2a"], memory: true,
       byoc_kinds: [], requires: ["artifacts_bucket"],
     },
   };
@@ -247,7 +246,7 @@ describe("options offered per deploy method", () => {
     expect(optionOffered(caps, "harness", "protocols", "a2a")).toBe(false);
     expect(optionOffered(caps, "harness", "native_tools", "shell")).toBe(true);
     expect(optionOffered(caps, "zip_runtime", "native_tools", "shell")).toBe(false);
-    expect(flagOffered(caps, "harness", "knowledge_bases")).toBe(true);
+    expect(flagOffered(caps, "harness", "memory")).toBe(true);
     // a method the server does not list, or no declaration at all, offers everything
     expect(optionOffered(caps, "byoc", "byoc_kinds", "code_zip")).toBe(true);
     expect(optionOffered(null, "harness", "builtin_tools", "new-tool")).toBe(true);

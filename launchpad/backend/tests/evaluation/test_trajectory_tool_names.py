@@ -21,6 +21,7 @@ def _harness_spec(name: str = "hr-agent") -> dict:
             {"type": "gateway", "name": "hr-database", "config": {"tools": [HR]}},
             {"type": "builtin", "name": "code-interpreter"},
         ],
+        # a spec stored before 1.0.10 may still carry this key: it mounts nothing
         "knowledge_bases": [{"kb_id": "KB1", "name": "policies"}],
     }
 
@@ -44,7 +45,8 @@ def _scenario(trajectory: list[str], sid: str = "s1") -> dict:
 # ── the catalogue ──────────────────────────────────────────────────────────
 def test_harness_catalogue_prefixes_gateway_tools_and_adds_support_tools():
     tools = agent_tools.agent_tools(_harness_spec())
-    assert {HR_RUNTIME, "code_interpreter", "kb_search", "kb_deep_search"} <= tools.names
+    assert {HR_RUNTIME, "code_interpreter"} <= tools.names
+    assert not {"kb_search", "kb_deep_search"} & tools.names
     assert HR not in tools.names and not tools.open
     assert tools.canonical(HR) == HR_RUNTIME  # the declared spelling gains the alias
 
@@ -81,11 +83,11 @@ def test_create_linked_dataset_stores_the_runtime_name(client):
     agent_id = _agent(_harness_spec(), "harness")
     res = client.post("/api/eval/datasets", json={
         "name": "hr-golden", "agent_id": agent_id,
-        "items": [_scenario([HR, "kb_search"])]})
+        "items": [_scenario([HR, "code_interpreter"])]})
     assert res.status_code == 201, res.text
     body = res.json()
     assert body["agent_id"] == agent_id
-    assert body["items"][0]["expected_trajectory"] == [HR_RUNTIME, "kb_search"]
+    assert body["items"][0]["expected_trajectory"] == [HR_RUNTIME, "code_interpreter"]
     assert body["tool_name_rewrites"] == [{"scenario_id": "s1", "from": HR, "to": HR_RUNTIME}]
 
 
@@ -93,13 +95,13 @@ def test_create_linked_dataset_refuses_an_unknown_tool(client):
     agent_id = _agent(_harness_spec(), "harness")
     res = client.post("/api/eval/datasets", json={
         "name": "hr-bad", "agent_id": agent_id,
-        "items": [_scenario(["kb_serch", "code_interpreter"])]})
+        "items": [_scenario(["code_interpretr", HR])]})
     assert res.status_code == 422
     body = res.json()
     assert body["code"] == "dataset.unknown_tool"
-    assert body["detail"]["unknown"] == {"s1": ["kb_serch"]}
+    assert body["detail"]["unknown"] == {"s1": ["code_interpretr"]}
     assert HR_RUNTIME in body["detail"]["agent_tools"]
-    assert "kb_search" in body["detail"]["suggestions"]["kb_serch"]
+    assert "code_interpreter" in body["detail"]["suggestions"]["code_interpretr"]
     db = SessionLocal()
     try:
         assert db.query(EvalDataset).filter_by(name="hr-bad").count() == 0

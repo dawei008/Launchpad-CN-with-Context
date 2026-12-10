@@ -15,12 +15,12 @@ This module is the one place that deletes keys for a sweep:
   callers' guards report (`redacted_error`).
 * :func:`delete_prefix` lists the prefix (paginated) and deletes what it finds.
 * :meth:`SweepResult.raise_for_residue` turns refused keys into :class:`S3SweepResidue`, so a
-  step loop that already guards a raised failure (`memory_selfhosted.delete_memory_resource`,
-  `kb_cleanup.run_steps`) reports the residue the same way: `skipped` / `pending` plus one
+  step loop that already guards a raised failure (`memory_selfhosted.delete_memory_resource`)
+  reports the residue the same way: `skipped` / `pending` plus one
   redacted warning line (`s3: S3SweepResidue: 2 of 3 objects refused (AccessDenied ×2)`).
 
-Nothing here retries: the KB cleanup job re-runs its pending step, the memory purge and the
-registry sweep are reported for the operator (memory-backend.md / registry-backend.md).
+Nothing here retries: the memory purge and the registry sweep are reported for the operator
+(memory-backend.md / registry-backend.md).
 """
 
 from __future__ import annotations

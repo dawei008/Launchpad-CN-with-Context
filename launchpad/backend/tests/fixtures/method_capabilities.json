@@ -6,7 +6,6 @@
       "container_image",
       "container_source"
     ],
-    "knowledge_bases": false,
     "memory": true,
     "native_tools": [],
     "protocols": [
@@ -27,7 +26,6 @@
       "code-interpreter"
     ],
     "byoc_kinds": [],
-    "knowledge_bases": true,
     "memory": true,
     "native_tools": [
       "file_operations",
@@ -50,7 +48,6 @@
   "zip_runtime": {
     "builtin_tools": [],
     "byoc_kinds": [],
-    "knowledge_bases": true,
     "memory": true,
     "native_tools": [],
     "protocols": [

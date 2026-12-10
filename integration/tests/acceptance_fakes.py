@@ -1465,6 +1465,8 @@ class DataStores:
 class Env:
     def __init__(self) -> None:
         self.wiring = wiring_fakes.World()
+        # 部署和升级都会挂上拦截器：没挂的网关上谁也读不了数（验收的 27 项在那里先停下）
+        self.wiring.interceptor_attached = True
         self.wiring.add_target()
         self.wiring.granted = True  # 给服务主体的授权：专用服务不看它
         self.wiring.console_url, self.wiring.issuer = CONSOLE, ISSUER
@@ -1570,6 +1572,9 @@ class Env:
         reason = "builtin_admin" if user is None else None
         if user is not None and not self.console_carries_the_user:
             user, reason = None, "token_unavailable"
+        if not world.interceptor_attached:
+            # 网关上没有拦截器：后端不换任何人的令牌，只带调用方引用和原因词，专用服务按“没带令牌”拒
+            user, reason = None, "interceptor_missing"
         acting = user if self.coa_reads_the_user_token else None
         allowed = acting is not None and ("Admin" in acting["groups"] or acting["email"] in self.granted_users)
         if acting is not None and not allowed and self.ungranted_user_falls_back:

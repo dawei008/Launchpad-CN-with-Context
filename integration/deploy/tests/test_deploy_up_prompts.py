@@ -164,7 +164,7 @@ def test_a_line_of_the_input_file_that_this_version_no_longer_has_says_what_to_d
     code, _, err = up()
     assert code == 2 and fresh.calls == []
     (problem,) = [line for line in err.splitlines() if "LPCOA_RETIRED_INPUT" in line]
-    assert "这一版去掉了的输入项" in problem and "升级清单和版本说明" in problem and "先记下来" in problem and "从up.env里去掉这一行" in problem
+    assert "这一版去掉了的输入项" in problem and "升级清单和版本说明" in problem and "先记下来" in problem and "再从 up.env 里去掉这一行" in problem
     write_input()
     code, out, err = up()
     assert code == 0, (out + err)[-800:]

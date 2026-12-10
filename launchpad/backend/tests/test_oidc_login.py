@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import pathlib
 import time
 import urllib.parse
 from datetime import UTC, datetime, timedelta
@@ -78,6 +79,22 @@ def _sso(client, provider, next_path: str | None = None, **claims):
     return client.get("/api/auth/oidc/callback", params=query)
 
 
+def _state(start) -> str:
+    query = urllib.parse.urlsplit(start.headers["location"]).query
+    return dict(urllib.parse.parse_qsl(query))["state"]
+
+
+def _tx_cookie(start) -> str:
+    """The name of the transaction cookie a sign-in's start set."""
+    return auth.oidc_tx_cookie(_state(start))
+
+
+def _transactions_set(response) -> dict[str, str]:
+    """The transaction cookies a response sets or clears, `{name: Set-Cookie line}`."""
+    prefix = f"{auth.OIDC_TX_COOKIE}_"
+    return {name: line for name, line in _set_cookies(response).items() if name.startswith(prefix)}
+
+
 def _failure(response) -> str:
     """The `auth_error` code a refused sign-in redirects the browser back with."""
     assert response.status_code == 302, response.text
@@ -119,6 +136,13 @@ def _set_cookies(response) -> dict[str, str]:
 
 
 # ─── what the console advertises ───────────────────────────────────────────────
+
+
+def test_status_is_never_answered_from_a_cache(browser, provider, admin):
+    for client in (browser, admin):
+        assert client.get("/api/auth/status").headers["cache-control"] == "no-store"
+    _signed_in(browser, provider, admin)
+    assert browser.get("/api/auth/status").headers["cache-control"] == "no-store"
 
 
 def test_status_names_the_provider_sign_in_and_nothing_about_registration(browser):
@@ -180,7 +204,8 @@ def test_login_redirects_to_the_provider_with_code_flow_and_pkce(browser, provid
     # the client secret is the backend's: it never goes through the browser
     assert CLIENT_SECRET not in response.headers["location"]
 
-    cookie = _set_cookies(response)[auth.OIDC_TX_COOKIE]
+    assert list(_transactions_set(response)) == [auth.oidc_tx_cookie(query["state"])]
+    cookie = _set_cookies(response)[_tx_cookie(response)]
     assert "HttpOnly" in cookie and "Path=/api/auth" in cookie and "SameSite=lax" in cookie
     assert "Max-Age=600" in cookie
     # encrypted: neither the state nor the nonce is readable in it, let alone the verifier
@@ -254,7 +279,8 @@ def test_an_approved_account_signs_in_and_gets_the_console_session(browser, prov
     max_age = int(session.split("Max-Age=")[1].split(";")[0])
     assert 0 < max_age <= 8 * 3600
     # the transaction is spent; the handle of the kept ID token is opaque
-    assert 'launchpad_oidc_tx=""' in cookies[auth.OIDC_TX_COOKIE]
+    spent = _transactions_set(response)
+    assert len(spent) == 1 and all('=""' in line for line in spent.values())
     handle = cookies[auth.OIDC_SESSION_COOKIE]
     assert "HttpOnly" in handle and "Path=/api/auth" in handle
     # no token in any cookie: the browser never holds one
@@ -397,7 +423,7 @@ def test_a_forged_callback_is_refused_and_cannot_abort_the_sign_in_in_flight(
     ):
         response = browser.get("/api/auth/oidc/callback", params=forged)
         assert _failure(response) == "auth.oidc_state_mismatch"
-        assert auth.OIDC_TX_COOKIE not in _set_cookies(response)  # the transaction is untouched
+        assert not _transactions_set(response)  # no transaction is touched
     assert provider.fetched("/token") == exchanges  # no code was ever sent to the provider
     assert browser.get("/api/auth/status").json()["authenticated"] is False
     assert browser.get("/api/auth/oidc/callback", params=query).headers["location"] == "/"
@@ -408,7 +434,7 @@ def test_a_callback_with_the_right_state_but_no_code_spends_the_transaction(brow
     query = provider.authorize(_start(browser).headers["location"], **ADA)
     response = browser.get("/api/auth/oidc/callback", params={"state": query["state"]})
     assert _failure(response) == "auth.oidc_state_mismatch"
-    assert 'launchpad_oidc_tx=""' in _set_cookies(response)[auth.OIDC_TX_COOKIE]
+    assert '=""' in _set_cookies(response)[auth.oidc_tx_cookie(query["state"])]
     assert _failure(browser.get("/api/auth/oidc/callback", params=query)) == (
         "auth.oidc_state_mismatch"
     )
@@ -425,12 +451,112 @@ def test_replaying_a_callback_url_does_not_sign_in_again(browser, provider, admi
     assert browser.get("/api/auth/status").json()["authenticated"] is False
 
 
+def test_sign_ins_started_side_by_side_each_finish_at_their_own_page(browser, provider, admin):
+    """Several tabs opened without a session start a sign-in each, at once: every callback
+    finds its own transaction by its `state`, lands where its tab was going and spends only
+    its own cookie."""
+    _signed_in(browser, provider, admin)
+    browser.post("/api/auth/logout")
+    pages = ["/v2/agents", "/v2/chat?agent=a1", "/v2/settings/users", "/v2/eval"]
+    answers = [
+        provider.authorize(_start(browser, page).headers["location"], **ADA) for page in pages
+    ]
+    assert len({auth.oidc_tx_cookie(answer["state"]) for answer in answers}) == len(pages)
+    for page, answer in reversed(list(zip(pages, answers, strict=True))):  # in any order
+        response = browser.get("/api/auth/oidc/callback", params=answer)
+        assert response.headers["location"] == page
+        assert list(_transactions_set(response)) == [auth.oidc_tx_cookie(answer["state"])]
+    assert browser.get("/api/auth/status").json()["authenticated"] is True
+
+
+def test_a_callback_reads_only_the_transaction_of_its_own_state(browser, provider, admin):
+    """The cookie of the `state` named must hold that `state`: another transaction of the same
+    browser, put under that name, is refused and nothing is exchanged."""
+    _signed_in(browser, provider, admin)
+    browser.post("/api/auth/logout")
+    first = provider.authorize(_start(browser).headers["location"], **ADA)
+    second = provider.authorize(_start(browser).headers["location"], **ADA)
+    exchanges = provider.fetched("/token")
+    swapped = browser.cookies.get(auth.oidc_tx_cookie(first["state"]))
+    name = auth.oidc_tx_cookie(second["state"])
+    browser.cookies.set(name, swapped, domain="console.test", path="/api/auth")
+    refused = browser.get("/api/auth/oidc/callback", params=second)
+    assert _failure(refused) == "auth.oidc_state_mismatch"
+    assert provider.fetched("/token") == exchanges
+    # the first one, untouched, still finishes
+    assert browser.get("/api/auth/oidc/callback", params=first).headers["location"] == "/"
+
+
+def test_a_browser_keeps_a_bounded_number_of_sign_ins_in_flight(browser, provider, monkeypatch):
+    """A page that makes a browser start sign-ins over and over cannot grow its cookies: past
+    `OIDC_TX_MOST` the oldest are dropped, and their callbacks are refused. (A transaction's
+    age is its cookie's issue time, in whole seconds: the starts here are a second apart.)"""
+    real, starts = time.time, []
+    for n in range(auth.OIDC_TX_MOST + 3):
+        monkeypatch.setattr(time, "time", lambda n=n: real() + n)
+        starts.append(_start(browser, f"/v2/agents?n={n}"))
+    monkeypatch.setattr(time, "time", real)
+    prefix = f"{auth.OIDC_TX_COOKIE}_"
+    held = sorted(name for name in browser.cookies.keys() if name.startswith(prefix))
+    assert held == sorted(_tx_cookie(start) for start in starts[-auth.OIDC_TX_MOST :])
+    oldest = provider.authorize(starts[0].headers["location"], **ADA)
+    refused = browser.get("/api/auth/oidc/callback", params=oldest)
+    assert _failure(refused) == "auth.oidc_state_mismatch"
+
+
+def _transactions_held(browser) -> int:
+    """Bytes the browser's transaction cookies take of its Cookie header (`name=value; ` each)."""
+    prefix = f"{auth.OIDC_TX_COOKIE}_"
+    return sum(
+        len(name) + 1 + len(value) + 2
+        for name, value in browser.cookies.items()
+        if name.startswith(prefix)
+    )
+
+
+@pytest.mark.parametrize("length", [1, 200, auth.OIDC_TX_NEXT_MOST, 700, 1024])
+def test_the_transactions_in_flight_stay_within_the_cookie_budget(
+    browser, provider, monkeypatch, length
+):
+    """However many sign-ins a page makes the browser start, and however long the page they
+    return to, their cookies stay within `OIDC_TX_BYTES_MOST`: the line nginx refuses past
+    8 KB (400 for every /api/auth/* request of the browser) is never reached by them."""
+    real = time.time
+    page = ("/v2/agents?q=" + "a" * 1024)[:length] if length > 1 else "/"
+    for n in range(20):
+        monkeypatch.setattr(time, "time", lambda n=n: real() + n)
+        start = _start(browser, page)
+        assert _tx_cookie(start) in browser.cookies  # the newest is always kept
+        assert _transactions_held(browser) <= auth.OIDC_TX_BYTES_MOST
+    monkeypatch.setattr(time, "time", real)
+
+
+def test_a_page_too_long_for_a_transaction_is_not_carried(browser, provider, admin):
+    _signed_in(browser, provider, admin)
+    browser.post("/api/auth/logout")
+    fits = "/v2/agents?q=" + "a" * (auth.OIDC_TX_NEXT_MOST - len("/v2/agents?q="))
+    assert len(fits) == auth.OIDC_TX_NEXT_MOST
+    assert _sso(browser, provider, fits, **ADA).headers["location"] == fits
+    browser.post("/api/auth/logout")
+    assert _sso(browser, provider, fits + "a", **ADA).headers["location"] == "/"
+
+
+def test_the_budget_rests_on_nginx_s_default_header_line():
+    """`OIDC_TX_BYTES_MOST` is half of nginx's default line of 8 KB: a site that set its own
+    large_client_header_buffers would need the budget worked out again."""
+    site_script = pathlib.Path(__file__).resolve().parents[2] / "infra" / "ec2" / "nginx-site.sh"
+    site = site_script.read_text(encoding="utf-8")
+    assert "large_client_header_buffers" not in site
+    assert auth.OIDC_TX_BYTES_MOST == 8192 // 2
+
+
 def test_a_tampered_or_foreign_transaction_cookie_is_refused(browser, provider):
     query = provider.authorize(_start(browser).headers["location"], **ADA)
-    genuine = browser.cookies.get(auth.OIDC_TX_COOKIE)
+    name = auth.oidc_tx_cookie(query["state"])
+    genuine = browser.cookies.get(name)
     for forged in (genuine[:-4] + "AAAA", "not-a-cookie", genuine[10:]):
-        browser.cookies.delete(auth.OIDC_TX_COOKIE)
-        browser.cookies.set(auth.OIDC_TX_COOKIE, forged, domain="console.test", path="/api/auth")
+        browser.cookies.delete(name)
+        browser.cookies.set(name, forged, domain="console.test", path="/api/auth")
         response = browser.get("/api/auth/oidc/callback", params=query)
         assert _failure(response) == "auth.oidc_state_mismatch"
     assert not provider.fetched("/token")
@@ -438,10 +564,11 @@ def test_a_tampered_or_foreign_transaction_cookie_is_refused(browser, provider):
 
 def test_a_transaction_expires_after_ten_minutes(browser, provider, monkeypatch):
     query = provider.authorize(_start(browser).headers["location"], **ADA)
-    genuine = browser.cookies.get(auth.OIDC_TX_COOKIE)
+    name = auth.oidc_tx_cookie(query["state"])
+    genuine = browser.cookies.get(name)
     real = time.time
     monkeypatch.setattr(time, "time", lambda: real() + 601)
-    browser.cookies.set(auth.OIDC_TX_COOKIE, genuine, domain="console.test", path="/api/auth")
+    browser.cookies.set(name, genuine, domain="console.test", path="/api/auth")
     assert _failure(browser.get("/api/auth/oidc/callback", params=query)) == (
         "auth.oidc_state_mismatch"
     )
@@ -449,14 +576,12 @@ def test_a_transaction_expires_after_ten_minutes(browser, provider, monkeypatch)
 
 def test_the_providers_own_refusal_is_reported_as_such(browser, provider):
     start = _start(browser)
-    state = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(start.headers["location"]).query))[
-        "state"
-    ]
+    state = _state(start)
     response = browser.get(
         "/api/auth/oidc/callback", params={"error": "access_denied", "state": state}
     )
     assert _failure(response) == "auth.oidc_denied"
-    assert 'launchpad_oidc_tx=""' in _set_cookies(response)[auth.OIDC_TX_COOKIE]
+    assert '=""' in _set_cookies(response)[auth.oidc_tx_cookie(state)]
 
 
 # ─── the provider leg failing ──────────────────────────────────────────────────
@@ -466,9 +591,7 @@ def test_a_provider_that_is_down_is_told_on_the_consoles_own_page(browser, provi
     provider.down = True
     response = browser.get("/api/auth/oidc/login")
     assert _failure(response) == "auth.oidc_unavailable"
-    assert auth.OIDC_TX_COOKIE not in {
-        name for name, line in _set_cookies(response).items() if '=""' not in line
-    }
+    assert not {name for name, line in _transactions_set(response).items() if '=""' not in line}
 
 
 def test_a_provider_outage_is_noticed_even_with_a_cached_discovery_document(
@@ -759,7 +882,7 @@ def test_a_console_with_a_provider_marks_every_cookie_secure_whatever_the_run_mo
     """The run mode of these tests is `dev`; the sign-in transaction and the session must
     still never travel in the clear."""
     start = _start(browser)
-    assert "Secure" in _set_cookies(start)[auth.OIDC_TX_COOKIE]
+    assert "Secure" in _set_cookies(start)[_tx_cookie(start)]
     _signed_in(browser, provider, admin)
     browser.post("/api/auth/logout")
     cookies = _set_cookies(_sso(browser, provider, **ADA))

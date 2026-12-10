@@ -57,25 +57,25 @@ body=$(get /api/auth/status); code=${body##*$'\n'}
 [ "$(printf '%s' "${body%$'\n'*}" | jq -r .authenticated)" = true ] && ok "GET /api/auth/status" "authenticated" || bad "GET /api/auth/status" "$code"
 
 body=$(get /api/capabilities); feats=$(printf '%s' "${body%$'\n'*}" | jq -c .features)
-# Known feature lists: the ten kept modules, 12 (+ evaluation, optimization) and
-# 13 (12 + policy — the default on a host with the Cedar engine registered). When
+# Known feature lists: the nine kept modules, 11 (+ evaluation, optimization) and
+# 12 (11 + policy — the default on a host with the Cedar engine registered). When
 # LAUNCHPAD_E2E_FEATURES is set (a JSON array) it is the only accepted list.
 want="${LAUNCHPAD_E2E_FEATURES:-}"
-want10='["agents","chat","registry","memory","knowledge_bases","identity","gateway","observability","workspaces","users"]'
-want12='["agents","chat","registry","memory","knowledge_bases","identity","gateway","observability","workspaces","users","evaluation","optimization"]'
-want13='["agents","chat","registry","memory","knowledge_bases","identity","gateway","observability","workspaces","users","evaluation","optimization","policy"]'
+want9='["agents","chat","registry","memory","identity","gateway","observability","workspaces","users"]'
+want11='["agents","chat","registry","memory","identity","gateway","observability","workspaces","users","evaluation","optimization"]'
+want12='["agents","chat","registry","memory","identity","gateway","observability","workspaces","users","evaluation","optimization","policy"]'
 if [ -n "$want" ]; then
   [ "$(printf '%s' "$feats" | jq -S .)" = "$(printf '%s' "$want" | jq -S .)" ] && ok "GET /api/capabilities" "$(printf '%s' "$feats" | jq length) features (LAUNCHPAD_E2E_FEATURES)" || bad "GET /api/capabilities" "$feats (want LAUNCHPAD_E2E_FEATURES=$want)"
-elif [ "$(printf '%s' "$feats" | jq -S .)" = "$(printf '%s' "$want13" | jq -S .)" ]; then ok "GET /api/capabilities" "13 features (12 + policy)"
-elif [ "$(printf '%s' "$feats" | jq -S .)" = "$(printf '%s' "$want12" | jq -S .)" ]; then ok "GET /api/capabilities" "12 features (evaluation + optimization)"
-elif [ "$(printf '%s' "$feats" | jq -S .)" = "$(printf '%s' "$want10" | jq -S .)" ]; then ok "GET /api/capabilities" "10 features (the ten kept modules)"
+elif [ "$(printf '%s' "$feats" | jq -S .)" = "$(printf '%s' "$want12" | jq -S .)" ]; then ok "GET /api/capabilities" "12 features (11 + policy)"
+elif [ "$(printf '%s' "$feats" | jq -S .)" = "$(printf '%s' "$want11" | jq -S .)" ]; then ok "GET /api/capabilities" "11 features (evaluation + optimization)"
+elif [ "$(printf '%s' "$feats" | jq -S .)" = "$(printf '%s' "$want9" | jq -S .)" ]; then ok "GET /api/capabilities" "9 features (the nine kept modules)"
 else bad "GET /api/capabilities" "$feats"; fi
 
 body=$(get /api/workspaces); st=$(printf '%s' "${body%$'\n'*}" | jq -r '.workspaces[] | select(.is_default) | .bootstrap_status')
 [ "$st" = ready ] && ok "GET /api/workspaces" "default bootstrap_status=ready" || bad "GET /api/workspaces" "$st"
 
 for p in /api/agents /api/system-agents /api/identity/connections /api/governance/gateways /api/tools \
-         /api/registry/records /api/knowledge-bases /api/memory/overview /api/memory/resources \
+         /api/registry/records /api/memory/overview /api/memory/resources \
          /api/observability/dashboard /api/overview; do
   body=$(get "$p"); code=${body##*$'\n'}
   [ "$code" = 200 ] && ok "GET $p" "$code $(printf '%s' "${body%$'\n'*}" | head -c 60 | tr '\n' ' ')…" || bad "GET $p" "$code"

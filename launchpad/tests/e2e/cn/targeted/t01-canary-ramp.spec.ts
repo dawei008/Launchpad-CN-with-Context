@@ -8,7 +8,7 @@ import { softly, act, FIFTEEN_MIN, GATEWAY_TARGET, pollUntil, PROMPTS, record, r
  * The storyline's canary candidate ("end every reply with Cheers!") can lose at
  * 90/10 (control-wins, significant) and is then rolled back by design, so the 50/50 and 1/99
  * ramp stages — and the case where the treatment arm's telemetry arrives last — stay unexercised. This spec
- * tests that path alone (≤ 45 min): deploy the zip-runtime twin (gateway only, no KB) → a
+ * tests that path alone (≤ 45 min): deploy the zip-runtime twin (gateway only) → a
  * 9-prompt replay dataset → canary with a quality-improving candidate → traffic / verdict per
  * ramp stage (90/10 → 50/50 → 1/99) → `complete` → cleanup, asserting per stage that the per-arm
  * telemetry wait reaches `log group 2/2`, the verdict shape, and the advance / complete semantics.

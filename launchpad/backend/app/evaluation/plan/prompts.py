@@ -260,15 +260,6 @@ def user_prompt(
     skills = [str(s) for s in spec.get("skills") or [] if s]
     if skills:
         parts.append("## Its skills\n\n" + "\n".join(f"- {_clip(s, 200)}" for s in skills[:20]))
-    knowledge = []
-    for ref in spec.get("knowledge_bases") or []:
-        if isinstance(ref, Mapping):
-            label = str(ref.get("name") or ref.get("kb_id") or "").strip()
-            text = _clip(ref.get("description"), 300)
-            if label:
-                knowledge.append(f"- {label}" + (f" — {text}" if text else ""))
-    if knowledge:
-        parts.append("## Its knowledge bases\n\n" + "\n".join(knowledge[:20]))
     should_do = _clip(should_do, MAX_REQUIREMENT_CHARS)
     must_not = _clip(must_not, MAX_REQUIREMENT_CHARS)
     parts.append("## What the owner says it must do well\n\n" + (should_do or "(not stated)"))
@@ -474,7 +465,7 @@ def normalise(
     content = {
         "version": 1,
         **{k: facts.get(k) for k in ("name", "method", "tools", "native_tools",
-                                     "builtin_tools", "skills", "knowledge_bases")},
+                                     "builtin_tools", "skills")},
         "summary": _clip(answer.get("summary"), 4000),
         "golden_tests": tests,
         "evaluator_recommendations": recs,

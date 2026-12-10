@@ -12,6 +12,7 @@
   "auth": {
     "title": "Sign in",
     "checking": "Checking session",
+    "leavingForSso": "Going to single sign-on",
     "missingCredentials": "Enter both username and password.",
     "invalidCredentials": "Username or password is incorrect.",
     "loginFailed": "Unable to sign in. Check the connection and try again.",
@@ -21,7 +22,9 @@
     "ended": {
       "removed": "An administrator deleted this account. Ask an administrator if you still need access.",
       "signedOut": "You were signed out: the sign-in was ended somewhere else, or your account was changed. Sign in again.",
-      "expired": "You are signed out: you signed out in another tab, or the sign-in ran out. Sign in again."
+      "expired": "You are signed out: you signed out in another tab, or the sign-in ran out. Sign in again.",
+      "self": "You signed out.",
+      "autoStopped": "The console went to single sign-on by itself several times within a minute, so it stops here. Press the button below to try again. If this keeps happening, contact an administrator."
     },
     "accessChanged": "An administrator changed your role or permissions. This page now shows what your account may do.",
     "roleMember": "MEMBER",
@@ -65,7 +68,7 @@
       "backToSso": "Back to single sign-on",
       "pendingTitle": "Waiting for approval",
       "pendingBody": "You are signed in at the identity provider and your console account was created. An administrator has to approve it before you can use the console; sign in again once it is approved.",
-      "unavailable": "The identity provider cannot be reached right now. Try again later. Administrators can still sign in with the local password.",
+      "unavailable": "The identity provider cannot be reached right now. Try again later.",
       "noEmail": "Your identity has no e-mail address at the identity provider. Ask an administrator to add one.",
       "identityConflict": "No console account could be created for your identity: its e-mail address already belongs to another account. Contact an administrator.",
       "denied": "The sign-in was cancelled or refused at the identity provider.",
@@ -73,7 +76,8 @@
     },
     "local": {
       "title": "Built-in administrator break-glass sign-in",
-      "subtitle": "For operators while single sign-on is down: sign in with the built-in administrator account and the password kept in the parameter store. Everyone else goes back to single sign-on."
+      "subtitle": "For operators while single sign-on is down: sign in with the built-in administrator account and the password kept in the parameter store. Everyone else goes back to single sign-on.",
+      "whileDown": "Operators only:"
     },
     "rateLimited": "Too many failed sign-in attempts from this address. Try again in {{seconds}} seconds.",
     "apply": {
@@ -84,7 +88,6 @@
   "nav": {
     "createAgent": "Agent Management",
     "registry": "Registry",
-    "knowledgeBases": "Knowledge Bases",
     "chat": "Chat",
     "observability": "Observability",
     "gateway": "Gateways & tools",
@@ -198,8 +201,6 @@
       "fsSgs": "SECURITY GROUP IDS",
       "fsNote": "Managed session storage persists /mnt files across stop/resume of the same session (14-day idle expiry). Re-publish creates a new runtime version — session storage is reset.",
       "fsNoteByo": "BYO mounts switch the runtime to VPC networking (TCP 2049 egress to the mount targets required). The execution role is granted mount permissions automatically. Re-publish resets managed session storage only.",
-      "kbNote": "The generated Harness gets two tools that search these knowledge bases: kb_search (one similarity search per knowledge base, fast) and kb_deep_search (separate similarity searches for the question and its clauses, de-duplicated — slower, for comparisons and evidence spread across documents). The query is embedded with the platform's embedding model and searched in the platform's vector index with the agent's execution role.",
-      "kbNoteDirect": "The generated agent gets two tools that search these knowledge bases: kb_search (one similarity search per knowledge base, fast) and kb_deep_search (separate similarity searches for the question and its clauses, de-duplicated — slower, for comparisons and evidence spread across documents). The query is embedded with the platform's embedding model and searched in the platform's vector index with the runtime's execution role. Changing the selection needs a re-publish.",
       "a2aNote": "A2A agents serve the standard Agent-to-Agent protocol (JSON-RPC on the runtime endpoint, agent card at /.well-known/agent-card.json). The Registry card advertises the real endpoint and the skills below — other agents route by them. Chat works as usual; config-bundle experiments don't apply.",
       "a2aSkillName": "skill name",
       "a2aSkillDesc": "what this skill does — the routing surface other agents match on",
@@ -518,161 +519,6 @@
       "body": "This permanently removes “{{name}}” from the registry. Agents already deployed keep working; the record just leaves the catalog."
     }
   },
-  "knowledge": {
-    "title": "Knowledge Bases",
-    "status": {
-      "creating": "CREATING",
-      "active": "ACTIVE",
-      "failed": "FAILED",
-      "deleting": "DELETING"
-    },
-    "list": {
-      "panelSub": "platform-managed RAG · chunking, embeddings and the vector index handled by the platform"
-    },
-    "cols": {
-      "name": "NAME",
-      "status": "STATUS",
-      "dataSources": "DATA SOURCES",
-      "agents": "AGENTS",
-      "updated": "UPDATED"
-    },
-    "empty": {
-      "title": "No knowledge bases yet.",
-      "body": "A Managed Knowledge Base is platform-managed RAG — the platform handles chunking, embeddings (with the registered embedding model) and the vector index. Upload documents (or point at an S3 location) and agents can retrieve grounded answers from them. Create one to get started."
-    },
-    "source": {
-      "label": "DATA SOURCE",
-      "upload": "UPLOAD FILES",
-      "existing": "EXISTING S3 LOCATION",
-      "supportedLabel": "Supported file types:",
-      "supportedHint": "Text files are indexed directly; PDF text is extracted on upload (scanned or encrypted PDFs yield no text). Other types are rejected. Up to 2 MB of text per document; longer documents are truncated after 400 chunks.",
-      "unsupportedPicked": "Unsupported file type: {{names}}. Supported: {{supported}}",
-      "largeFileHint": "{{names}}: larger than 2 MB. A text document over 2 MB is skipped during ingestion; a PDF still indexes when its extracted text stays under 2 MB.",
-      "uploadLabel": "FILES",
-      "uploadPick": "Choose files to upload",
-      "uploadHint": "Files are uploaded to the artifacts bucket and configured as a data source automatically. Ingestion starts once the data source is available.",
-      "removeFile": "Remove",
-      "bucket": "S3 BUCKET",
-      "prefix": "PREFIX (optional)",
-      "existingHint": "The KB service role is granted read access to this bucket/prefix per knowledge base. Only the listed file types are indexed; a PDF placed here directly has no extracted text and is skipped — upload PDFs through the console."
-    },
-    "create": {
-      "cta": "CREATE KNOWLEDGE BASE",
-      "pageTitle": "Create Knowledge Base",
-      "pageMeta": "Managed RAG · S3 data source",
-      "name": "NAME",
-      "description": "DESCRIPTION",
-      "descriptionPlaceholder": "e.g. Product documentation and FAQs — query this when the user asks how a feature works.",
-      "descriptionHint": "Agents use this description to decide when to query this knowledge base — write clearly what it contains and when to consult it.",
-      "creating": "Creating…",
-      "submit": "CREATE",
-      "done": "“{{name}}” created — provisioning the data source.",
-      "uploadFailed": "Knowledge base created, but file upload failed: {{msg}}",
-      "createdPendingUpload": "“{{name}}” exists, but its files are NOT uploaded — retry the upload to this knowledge base (nothing is created twice), or open it and upload from its detail page. Knowledge base id:",
-      "retryUpload": "RETRY UPLOAD",
-      "uploading": "Uploading…",
-      "openCreated": "OPEN KNOWLEDGE BASE",
-      "how": {
-        "title": "HOW IT WORKS",
-        "sub": "create → ingest → attach",
-        "s1": "CREATE — the KB and its S3 data source are provisioned (usually under a minute)",
-        "s2": "INGEST — once available, ingestion runs automatically; monitor progress on the detail page",
-        "s3": "VERIFY — use the retrieval Playground to confirm chunks come back with good scores",
-        "s4": "ATTACH — mount ACTIVE KBs onto harness agents in the Create Agent wizard",
-        "note": "Managed KBs handle the vector store, embeddings and reranking for you — no infrastructure to configure. v1 supports S3 data sources only."
-      },
-      "disabledName": "Name must be 1–100 chars: letters, digits, hyphens, underscores",
-      "disabledFiles": "Add at least one file to upload",
-      "disabledBucket": "Enter the S3 bucket name"
-    },
-    "detail": {
-      "loadFailedTitle": "COULD NOT LOAD KNOWLEDGE BASE",
-      "deleted": "“{{name}}” deleted.",
-      "deletedCleanupPending": "“{{name}}” deleted. Some of its storage is still being cleaned up in the background and will be retried.",
-      "overview": {
-        "kbId": "KB id",
-        "arn": "ARN",
-        "updated": "Updated",
-        "description": "DESCRIPTION",
-        "saving": "Saving…",
-        "noDescription": "No description — agents rely on this to decide when to query the KB."
-      },
-      "agents": {
-        "title": "ATTACHED AGENTS",
-        "sub": "agents mounting this KB",
-        "empty": "No agents are using this knowledge base."
-      },
-      "sources": {
-        "title": "DATA SOURCES",
-        "sub": "S3 sources · ingestion & sync",
-        "add": "ADD DATA SOURCE",
-        "provisioning": "The knowledge base is provisioning, usually for under a minute. First ingestion starts automatically once its data source is available.",
-        "empty": "No data sources yet.",
-        "adding": "Working…",
-        "uploadSubmit": "UPLOAD FILES",
-        "uploadTarget": "The files go into this knowledge base's upload data source (created when there is none) — no data source is added. Indexing starts once they are uploaded, and the document list and the latest ingestion update on their own.",
-        "addSubmit": "ADD SOURCE",
-        "uploadEmpty": "Choose at least one file to upload.",
-        "bucketEmpty": "Enter an S3 bucket name.",
-        "uploadedIndexing": "Uploaded {{n}} file(s), indexing started.",
-        "uploadedSyncRunning": "Uploaded {{n}} file(s), an indexing job is already running.",
-        "uploadedSyncManual": "Uploaded {{n}} file(s) — the running job may not include them; sync manually.",
-        "uploadedSyncUnavailable": "Uploaded {{n}} file(s) — the sync could not be started; sync manually.",
-        "added": "Data source added.",
-        "syncNow": "SYNC NOW",
-        "syncing": "Starting…",
-        "syncNotReady": "The data source must be AVAILABLE before you can sync.",
-        "syncRunning": "An ingestion job is already running.",
-        "syncStarted": "Ingestion job started.",
-        "syncFailed": "Sync failed: {{msg}}",
-        "fullRebuild": "FULL REBUILD",
-        "fullRebuildTitle": "Re-chunk and re-embed every document of this data source",
-        "fullRebuildConfirmTitle": "Full rebuild of {{name}}",
-        "fullRebuildConfirmBody": "A full rebuild re-chunks and re-embeds every document, which takes longer; use it only when retrieval results look wrong.",
-        "fullRebuildStarted": "Full rebuild started.",
-        "jobsStale": "Job list may be stale",
-        "jobsStaleTitle": "The ingestion-job lookup timed out or failed; this shows the last known jobs and refreshes automatically.",
-        "removeSource": "REMOVE",
-        "removeTitle": "Remove data source",
-        "removeBody": "Remove “{{name}}” from this knowledge base? Ingested content from this source will no longer be retrievable.",
-        "removeUploadNote": "The next upload to this knowledge base creates a fresh upload data source (a new prefix) automatically.",
-        "deleted": "Data source removed.",
-        "autoCreated": "Data source created automatically.",
-        "documents": "DOCUMENTS",
-        "docsRefresh": "REFRESH",
-        "docName": "NAME",
-        "docSize": "SIZE",
-        "docUploaded": "UPLOADED",
-        "docStatus": "STATUS",
-        "docIndexed": "INDEXED AT",
-        "docsEmpty": "no documents indexed yet — sync the data source first",
-        "docsLoadMore": "LOAD MORE",
-        "missingSource": "No data source yet. The backend creates it once the knowledge base turns ACTIVE (usually 1–3 min); if it never appears, repair it here — clicking twice cannot create a duplicate.",
-        "repairSource": "Repair data source",
-        "noSourceUpload": "This knowledge base has no data source yet. Use Upload files — an upload source is created automatically; to connect an existing S3 location, use Add data source."
-      },
-      "playground": {
-        "sub": "test what agents will retrieve",
-        "query": "QUERY",
-        "queryPlaceholder": "Ask something answerable from the documents…",
-        "numResults": "RESULTS",
-        "search": "SEARCH",
-        "searching": "Searching…",
-        "score": "score",
-        "showMore": "Show more",
-        "showLess": "Show less",
-        "noResults": "No results — has ingestion completed? Check the data source status and ingestion jobs above.",
-        "noResultsNoFiles": "This knowledge base holds no files yet — upload files under Data sources and wait for ingestion to finish."
-      },
-      "delete": {
-        "title": "Delete knowledge base",
-        "body": "This permanently deletes “{{name}}”, its data sources and its gateway target. This cannot be undone.",
-        "conflictTitle": "Knowledge base in use",
-        "conflictBody": "This knowledge base is attached to: {{agents}}. Deleting it will break retrieval for those agents. Delete anyway?",
-        "force": "DELETE ANYWAY"
-      }
-    }
-  },
   "governance": {
     "states": {
       "noData": "No live data is available."
@@ -878,8 +724,6 @@
     "registry.record_not_a2a": "The agent behind this record is not an A2A server, so it serves no agent card.",
     "registry.agent_not_ready": "The agent is not deployed and active — the live card needs a running runtime.",
     "registry.live_card_failed": "The runtime did not serve its agent card.",
-    "kb.attached_to_system_agent": "This knowledge base is mounted on a system-managed preset; repair or uninstall the preset before deleting.",
-    "kb.sync_in_progress": "A sync of this data source is already running — wait for it to finish before starting a full rebuild.",
     "system_agent.uninstalling": "This preset is being uninstalled (or its last uninstall failed and awaits a retry); install and repair are refused until the teardown completes.",
     "eval_plan.source_not_found": "This evaluation plan cannot be found. It may have been discarded, or it is not yours.",
     "eval_plan.source_not_ready": "The plan is still being generated.",
@@ -1081,7 +925,7 @@
     "gateway.data_identity_required": "$t(v2.chat.dataIdentity.reason.{{reason}})",
     "model.none_registered": "No model is registered yet. An administrator registers the model gateway and its models under Configuration → Model Providers, then chooses the model of each role on its Model roles tab.",
     "model.default_unset": "No model was chosen and no default model is set. Choose a model, or have an administrator set the default under Configuration → Model Providers → Model roles.",
-    "embedding.none_registered": "Long-term memory and knowledge bases need an embedding model and none is registered. An administrator adds one to the model gateway under Configuration → Model Providers and chooses it as the embedding model on the Model roles tab.",
+    "embedding.none_registered": "Long-term memory needs an embedding model and none is registered. An administrator adds one to the model gateway under Configuration → Model Providers and chooses it as the embedding model on the Model roles tab.",
     "model_role.judge_uncalibrated": "The built-in evaluators were not calibrated with this model. Confirm to use it anyway, or choose a calibrated model."
   },
   "chatPage": {
@@ -1659,6 +1503,8 @@
       "rejectBody": "Reject the application of {{username}}? It is deleted, and the login name can be applied for again.",
       "search": "Find by login name",
       "noMatch": "No application has a login name with this in it.",
+      "matched_one": "{{count}} of them has a login name with this in it.",
+      "matched_other": "{{count}} of them have a login name with this in it.",
       "selectPage": "Select the applications on this page",
       "selectOne": "Select the application of {{username}}",
       "rejectSelected": "Reject selected ({{count}})",
@@ -1767,8 +1613,7 @@
     "bodyMissing": "The {{kind}} link carried no id — pick one from the table below.",
     "dismiss": "Dismiss",
     "kind": {
-      "agent": "Agent",
-      "knowledgeBase": "Knowledge base"
+      "agent": "Agent"
     }
   },
   "evalPlan": {
@@ -2633,7 +2478,6 @@
       "systemNote": "Platform-managed preset {{label}} (version {{version}}). An administrator installs, repairs and uninstalls it on the system presets page; it cannot be edited or deleted here.",
       "systemOpen": "System presets",
       "lastDeployFailed": "REDEPLOY FAILED",
-      "kbStaleDetail": "A knowledge base this agent mounted was force-deleted and removed from its spec; the deployed version still carries its retrieval tool. Re-publish the agent to drop it. Removed:",
       "lastDeployFailedDetail": "The last re-publish failed; the previous version keeps serving (Chat still works). Reason:",
       "deleted": "Deleted {{name}}",
       "deleteTitle": "Delete agent",
@@ -2696,7 +2540,6 @@
       },
       "convertedTitle": "Converted from a harness",
       "convertedFrom": "source: {{name}}",
-      "kbTitle": "Knowledge bases",
       "wizard": {
         "stepMethod": "Creation method",
         "stepConfig": "Configure",
@@ -2705,7 +2548,7 @@
         "methodSub": "The self-built Harness is configured right here; the other methods open their full form.",
         "method": {
           "harness": "Harness (self-built on Runtime)",
-          "harnessDesc": "Declarative agent: model, prompt, tools, Skills, knowledge and memory. Rendered from the Launchpad Harness template and deployed as an AgentCore Runtime (zip build, ≈ 2–5 min).",
+          "harnessDesc": "Declarative agent: model, prompt, tools, Skills and memory. Rendered from the Launchpad Harness template and deployed as an AgentCore Runtime (zip build, ≈ 2–5 min).",
           "zip_runtime": "Strands",
           "zip_runtimeDesc": "The platform generates a Strands agent (single agent or A2A server), packages it as a zip and deploys it to AgentCore Runtime.",
           "container": "Other Agent SDK",
@@ -2713,7 +2556,7 @@
           "byoc": "Bring your own code",
           "byocDesc": "Upload your own agent code (zip or Dockerfile context) or point at an existing ECR image; the platform packages, deploys and operates it.",
           "harness_deepseek": "DeepSeek Harness (on Runtime)",
-          "harness_deepseekDesc": "The same declarative agent — model, prompt, tools, Skills, knowledge bases and memory — with its turn driven by the open-source DeepSeek Harness (dsh) runtime. Needs a model served by an OpenAI-compatible provider such as LiteLLM. Deployed to AgentCore Runtime (zip build, about 3–6 minutes)."
+          "harness_deepseekDesc": "The same declarative agent — model, prompt, tools, Skills and memory — with its turn driven by the open-source DeepSeek Harness (dsh) runtime. Needs a model served by an OpenAI-compatible provider such as LiteLLM. Deployed to AgentCore Runtime (zip build, about 3–6 minutes)."
         },
         "recommended": "Recommended",
         "otherWays": "Other ways to start",
@@ -2747,11 +2590,9 @@
           "shell": "Shell",
           "file_operations": "File operations"
         },
-        "skillsKb": "Skills and knowledge",
         "skills": "Skills",
         "skillsHint": "Approved Skill records from the registry.",
         "noSkills": "No approved Skills",
-        "noKbs": "No active managed knowledge bases",
         "memory": "Memory and loop",
         "longTerm": "Long-term memory",
         "longTermHint": "Short-term session memory is always on.",
@@ -2765,7 +2606,7 @@
         "errNameReserved": "This name is kept for a platform preset. Choose another name.",
         "errPrompt": "Enter a system prompt",
         "errModel": "Choose or enter a model",
-        "deepseekNote": "DeepSeek Harness template: the agent's tools, Skills, knowledge bases, memory and Gateway policy work as in the self-built Harness. Differences: turns are text only (no file attachments), replies arrive step by step instead of token by token, and the loop is bounded by the timeout, not by the iteration limit. The template cannot be changed after the agent is created.",
+        "deepseekNote": "DeepSeek Harness template: the agent's tools, Skills, memory and Gateway policy work as in the self-built Harness. Differences: turns are text only (no file attachments), replies arrive step by step instead of token by token, and the loop is bounded by the timeout, not by the iteration limit. The template cannot be changed after the agent is created.",
         "reviewTitle": "Review",
         "reviewSub": "Deploying creates the AgentCore Harness and its execution role.",
         "memoryLong": "Short-term + long-term",
@@ -4380,7 +4221,8 @@
         "rawToggle": "Raw result",
         "reason": {
           "builtin_admin": "The built-in administrator is not a personal account at the identity provider, and data is read only as the person asking. Asking again will not help: sign in with a personal account and ask there.",
-          "unsupported_runtime": "The way this agent is published cannot carry the identity of the person asking, so it reads no data for anyone. Asking again or opening another conversation will not help: ask the agent's creator to publish it from a platform template: as a Harness agent or, where the gateway has its interceptor attached, as a Strands agent.",
+          "unsupported_runtime": "The way this agent is published cannot carry the identity of the person asking, so it reads no data for anyone. Asking again or opening another conversation will not help: ask the agent's creator to publish it from a platform template, as a Harness agent or as a Strands agent.",
+          "interceptor_missing": "This environment's gateway does not have its interceptor attached, and a person's identity reaches the data service only through it, so agents here read no data for anyone. Asking again will not help: ask an administrator to attach the interceptor with the deployment tool.",
           "token_unavailable": "The identity provider could not be reached for your token just now. Ask again in a few minutes.",
           "provider_unsupported": "This environment's identity provider cannot issue the token the data service needs, so agents here read no data. Asking again will not help: tell an administrator.",
           "token_too_large": "Your token is too large to be carried to the data service. Asking again will not help: tell an administrator.",
@@ -4395,47 +4237,6 @@
       "toolResultDenied": "Raw tool result (English) — see the policy card below",
       "apiCredentialHint": "The command-line helper gets a credential by itself (you confirm in the console and enter your password again). Other programs send one you made on the API access page.",
       "apiCredentialLink": "API access: your credentials"
-    },
-    "knowledge": {
-      "basic": "Basic info",
-      "search": "Search name / ID / description",
-      "noMatch": "No knowledge base matches the filters",
-      "kpiTotal": "Knowledge bases",
-      "kpiActive": "Active",
-      "kpiTransient": "Creating / deleting",
-      "kpiAgents": "Agents attached",
-      "kpiFailed": "{{count}} failed",
-      "retrieveTest": "Retrieve test",
-      "retrieveNotActive": "This knowledge base is not ACTIVE yet — retrieval may fail or return nothing until provisioning and ingestion finish.",
-      "hits": "{{count}} chunks returned",
-      "nameHint": "Starts with a letter or digit; letters, digits, - and _ only; up to 100 characters.",
-      "sourceUploadDesc": "Upload files to the artifacts bucket; the data source is configured automatically.",
-      "sourceExistingDesc": "Point at an S3 bucket / prefix you already have.",
-      "editDesc": "Edit description",
-      "descSaved": "Description saved.",
-      "colSource": "Data source",
-      "colLastSync": "Last ingestion",
-      "jobsTab": "Ingestion jobs",
-      "jobsEmpty": "No ingestion job yet — sync the data source to start one.",
-      "jobStarted": "Started",
-      "jobUpdated": "Updated",
-      "jobStats": "Statistics",
-      "jobPrefixEmpty": "empty prefix",
-      "lastSyncPrefixEmpty": "{{tag}} · no files",
-      "jobPrefixEmptyTitle": "The job found nothing to ingest under the data source's prefix when it ran — upload files (the upload starts a sync) or sync again later.",
-      "docIndexing": "Indexing",
-      "statScanned": "Scanned",
-      "statIndexed": "Newly indexed",
-      "statUnchanged": "Unchanged",
-      "statFailed": "Failed",
-      "statRemoved": "Removed",
-      "statUnchangedTitle": "Same file as at the last successful indexing (same S3 ETag and size) — not re-embedded.",
-      "statRemovedTitle": "No longer under the data source's prefix — its chunks left the index with this sync.",
-      "jobFailures": "Failure reasons",
-      "docsLoaded": "{{count}}{{more}} documents loaded",
-      "attachCta": "Create an agent",
-      "attachHint": "Mounting happens in the Create-Agent wizard: an ACTIVE knowledge base can be attached to Harness agents.",
-      "attachedHidden": "+{{n}} agent(s) not visible to you"
     },
     "memory": {
       "desc": "Short-term events, long-term records and memory resources",
@@ -5537,7 +5338,7 @@
         "isolated": "Isolated",
         "discard": "Discard changes",
         "sharedHint": "Shared: every member sees every resource in this workspace (the default). Members still list only their own access credentials and the chat sessions they opened.",
-        "isolatedHint": "Isolated: a member sees only what they created, plus resources created by an admin or with an unknown creator. Admins always see everything. Applies to knowledge bases, memories, eval datasets, pipelines, tasks, online evals and custom evaluators, canaries and agents: a member cannot chat with, invoke (also via their /v1 access credential) or observe another member's agent. Policies stay shared.",
+        "isolatedHint": "Isolated: a member sees only what they created, plus resources created by an admin or with an unknown creator. Admins always see everything. Applies to memories, eval datasets, pipelines, tasks, online evals and custom evaluators, canaries and agents: a member cannot chat with, invoke (also via their /v1 access credential) or observe another member's agent. Policies stay shared.",
         "saved": "Member visibility saved. It applies from the next request."
       }
     },
@@ -6040,9 +5841,16 @@
         "foreignNote": "This gateway's policy attachment is governed by another environment's hub, so it cannot be attached, changed or detached from this console. Interceptor:",
         "dataIdentity": "Identity on data calls",
         "dataIdentitySealed": "sealed for the interceptor",
-        "dataIdentityCarried": "handed to the runtime",
+        "dataIdentityNone": "no interceptor: no data is read",
         "dataIdentityTargetProblem": "A target named {{target}} is on this gateway but is not this environment's data service ({{reason}}), so it is not treated as the data target. An administrator should find out where it came from.",
-        "dataIdentityMissing": "This gateway has the data target ({{target}}) but its interceptor is not attached. A person's data token is still handed to the agent's runtime: only Harness agents read data through COA, and a replay of a data agent is refused. An administrator attaches the interceptor with the deployment command (lpcoa-deploy upgrade), or on the console host with scripts/attach_policy_interceptor.py."
+        "dataIdentityMissing": "This gateway has the data target ({{target}}) but its interceptor is not attached. Only the interceptor puts a person's data token on a data call, so nobody reads data through this gateway now: an agent's data calls are refused by the data service, and a replay of a data agent is refused. An administrator attaches the interceptor with the deployment command (lpcoa-deploy upgrade), or on the console host with scripts/attach_policy_interceptor.py.",
+        "dataIdentityLogged": "AgentCore delivers the application logs of {{what}} ({{where}}). Every data call through this gateway is recorded there as it was sent on, with the asking person's data token in it (valid for 15 minutes). An administrator should delete that log delivery in AWS; what to do about the lines already recorded is in the deployment guide's FAQ.",
+        "dataIdentityLoggedResource": {
+          "gateway": "this gateway",
+          "data_runtime": "the data service's runtime"
+        },
+        "dataIdentityLoggedJoin": " and ",
+        "dataIdentityLogUnknown": "Whether AgentCore delivers application logs for this gateway or the data service's runtime could not be confirmed: the delivery configuration could not be read. That does not mean there is none. With a delivery, every data call's request is recorded with the asking person's data token in it. An administrator should check in AWS."
       },
       "sim": {
         "sub": "dry-run one tool call against {{name}} for a gateway — nothing is called",
@@ -6092,7 +5900,7 @@
       },
       "perm": {
         "pages": "Pages it adds to the menus: {{pages}}",
-        "agents_deploy": "Create Agents and publish them again. Writing to a knowledge base, registering tools and skills in the Registry and running a canary need it too.",
+        "agents_deploy": "Create Agents and publish them again. Registering tools and skills in the Registry and running a canary need it too.",
         "agents_delete": "Delete Agents. A member deletes the ones they created; an administrator deletes anybody's.",
         "eval_run": "Run evaluations and manage evaluation data, evaluators and online evaluation.",
         "identity_manage": "Manage outbound credentials and gateway targets, and register model providers and their keys.",
@@ -6293,7 +6101,7 @@
       "noneOption": "— none —",
       "needsTools": "Runs tools",
       "presetHint": "System presets pick their model at install or repair time; after changing a default, repair the presets under New agent → System presets.",
-      "embeddingReindex": "Knowledge-base or memory indices already hold documents — rebuild the indices before changing the embedding model.",
+      "embeddingReindex": "Memory indices already hold records — rebuild the indices before changing the embedding model.",
       "readOnly": "Only administrators can change model roles.",
       "notInRegistry": "{{model}} is not a row of this registry — probe is unavailable",
       "action": {
@@ -6336,7 +6144,7 @@
         },
         "embedding": {
           "label": "Embedding",
-          "hint": "The registry's active embedding model (knowledge bases and long-term memory). Changing it while any vector index holds documents is refused until the indices are rebuilt."
+          "hint": "The registry's active embedding model (long-term memory). Changing it while any vector index holds documents is refused until the indices are rebuilt."
         }
       },
       "unsetOption": "— not set, choose a model —",

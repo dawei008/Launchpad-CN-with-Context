@@ -361,8 +361,8 @@ def _openai_compatible_model(model_id: str, inference: dict[str, Any], *,
 
 
 # --- CN memory/KB ---
-# OpenSearch Service has no boto3 data-plane client; the self-hosted Memory/KB backends
-# sign REST calls themselves (SigV4, service "es"). Built here so the credentials come
+# OpenSearch Service has no boto3 data-plane client; the self-hosted Memory backend
+# signs REST calls themselves (SigV4, service "es"). Built here so the credentials come
 # from the workspace's session — the FGAC master role when `memory_admin_role_arn` is set
 # on the context — and so tests can swap the whole client for a fake.
 _OPENSEARCH_HTTP: dict[tuple[SessionKey, str, int, float], Any] = {}
@@ -377,12 +377,11 @@ OPENSEARCH_READ_TIMEOUT_SECONDS = 30.0
 # (urllib3's default, written out) a request that finds no idle connection opens its own —
 # nothing ever queues in front of the read timeout — but when more connections return than
 # the pool keeps, the surplus is closed and urllib3 logs "Connection pool is full,
-# discarding connection" (the console polls a KB
-# concurrently: documents list, `/query`, `/sync`, the detail's job lookup); the next
+# discarding connection" (the memory console polls concurrently); the next
 # request then pays a fresh TLS handshake against a busy domain, which can end in a read
-# timeout and a 502. The interactive tier is one pool shared by the
-# KB and the memory consoles (same session, endpoint, budget and timeout), so eight keeps
-# both consoles' concurrent polls on warm connections; past eight the warning is back
+# timeout and a 502. The interactive tier is one pool for the memory
+# console (same session, endpoint, budget and timeout), so eight keeps
+# its concurrent polls on warm connections; past eight the warning is back
 # (harmless, a handshake — never a queue). Hub only: the Lambda's mirrored `OpenSearchHttp`
 # pool (`backend/lambdas/**`) keeps urllib3's default.
 OPENSEARCH_POOL_MAXSIZE = 8
@@ -416,7 +415,7 @@ def opensearch_http(
     read timeout of the pool behind it; both are part of the cache key. The bootstrap
     stages (`services/bootstrap.py`, `workspace_bootstrap.py`) keep the defaults (3 attempts,
     30 s — what the FGAC security API on a t3.small domain can take); the console's
-    request-thread callers (`memory_selfhosted`, `knowledge_selfhosted`) pass
+    request-thread caller (`memory_selfhosted`) passes
     `opensearch_retry.INTERACTIVE_ATTEMPTS` (2) and
     `opensearch_retry.INTERACTIVE_READ_TIMEOUT_SECONDS` (10 s) so a dead or busy domain
     holds a request thread for at most ~21 s (2 × 10 s + 1 s backoff) instead of ~93 s

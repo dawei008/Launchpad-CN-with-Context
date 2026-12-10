@@ -432,7 +432,7 @@ def platform(ctx: Context) -> None:
                 _what_another_member_reads(it, admin, admin, other, tool_session, words, about="tool_conversation")
         finally:
             _remove(ctx, it, admin, agent_id, "platform")
-        it.highlight("not covered here", "knowledge bases and long-term memory (launchpad/tests/e2e/cn, cases 06 and 07); a tool called for a signed-in person (item 27)")
+        it.highlight("not covered here", "long-term memory (launchpad/tests/e2e/cn, case 06); a tool called for a signed-in person (item 27)")
 
 
 def _reads(console: Any, session_id: str, trace_id: str | None, texts: tuple[str, ...]) -> dict[str, dict[str, Any]]:

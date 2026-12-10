@@ -224,7 +224,6 @@ NAV_API_PREFIXES: dict[str, tuple[str, ...]] = {
     "/v2": ("/api/overview", "/api/announcements"),
     "/v2/agents": ("/api/agents",),
     "/v2/registry": ("/api/registry",),
-    "/v2/knowledge-bases": ("/api/knowledge-bases",),
     "/v2/chat": ("/api/chat",),
     "/v2/memory": ("/api/memory",),
     "/v2/connections": ("/api/identity",),
@@ -533,7 +532,7 @@ def test_a_disabled_feature_is_absent_from_capabilities(monkeypatch, feature):
 
 # features.md "Backend boundaries": the router is mounted only with the feature
 # (evaluation / optimization / policy → a hidden module answers 404), or its backend is
-# registered only with the feature (memory / registry / knowledge_bases → 503
+# registered only with the feature (memory / registry → 503
 # `feature.unavailable`). The probe is the first GET under the module's prefix.
 BACKEND_GATES: dict[str, tuple[str, int, str]] = {
     "evaluation": ("/api/eval", 404, "http.404"),
@@ -541,7 +540,6 @@ BACKEND_GATES: dict[str, tuple[str, int, str]] = {
     "policy": ("/api/policy-engines", 404, "http.404"),
     "memory": ("/api/memory", 503, "feature.unavailable"),
     "registry": ("/api/registry", 503, "feature.unavailable"),
-    "knowledge_bases": ("/api/knowledge-bases", 503, "feature.unavailable"),
 }
 
 
@@ -606,41 +604,7 @@ def _server_sets() -> dict[str, Any]:
             memory_resources.CreateMemoryResourceRequest.model_fields["strategies"]
             .default_factory()  # type: ignore[misc]
         ),
-        "KB_SUPPORTED_EXT": set(_lambda_literal("NATIVE_TEXT_EXT")) | {".pdf"},
     }
-
-
-LAMBDA_HANDLER = ROOT / "backend" / "lambdas" / "memory_extractor" / "handler.py"
-
-
-def _lambda_literal(name: str) -> Any:
-    """A module-level literal of the ingestion Lambda, read as text (the handler is not an
-    `app` module and its import pulls the Lambda-side dependencies)."""
-    import ast
-
-    text = LAMBDA_HANDLER.read_text(encoding="utf-8")
-    match = re.search(rf"^{name}\s*=\s*(.+)$", text, re.M)
-    assert match is not None, f"{LAMBDA_HANDLER}: no `{name} = …`"
-    return ast.literal_eval(match.group(1))
-
-
-def ts_number(rel: str, name: str) -> int:
-    """`export const NAME = 2_000_000;` → 2000000."""
-    text = _strip_comments(_read(rel))
-    match = re.search(rf"export const {name}\b[^=]*=\s*([\d_]+)\s*;", text)
-    assert match is not None, f"{rel}: no `export const {name} = <number>`"
-    return int(match.group(1).replace("_", ""))
-
-
-@pytest.mark.parametrize(
-    ("ui_name", "lambda_name"),
-    [("KB_MAX_DOC_BYTES", "MAX_DOC_BYTES"), ("KB_MAX_CHUNKS", "MAX_CHUNKS")],
-)
-def test_the_kb_form_states_the_lambda_limits(ui_name, lambda_name):
-    """The data-source form tells the user the ingestion limits — the
-    numbers it shows must be the Lambda's own (`docs/cn/interfaces/knowledge-backend.md`
-    "Supported document types and limits")."""
-    assert ts_number("lib/knowledgeBases.ts", ui_name) == _lambda_literal(lambda_name)
 
 
 @pytest.fixture(scope="module")
@@ -678,16 +642,9 @@ INVENTORY: dict[tuple[str, str], tuple[str, str] | None] = {
     ("lib/capabilities.ts", "ALL_FEATURES"): None,  # covered by the enum test above
     ("lib/workspaces.ts", "WORKSPACE_REGIONS"): None,  # covered by the partition test
     ("lib/evaluation-url.ts", "CANARY_PARAMS"): None,  # URL parameter names
-    # the picker's type list = the ingestion Lambda's native text set + `.pdf` (console upload
-    # extracts the text into a `_text/` sidecar)
-    ("lib/knowledgeBases.ts", "KB_SUPPORTED_EXT"): ("==", "KB_SUPPORTED_EXT"),
     ("lib/agent-spec.ts", "A2A_SKILL_SEEDS"): None,  # form seed rows (name / description)
     ("lib/agent-spec.ts", "FILESYSTEM_METHODS"): None,  # which methods show the card; no tuple
     ("lib/governance.ts", "POLICY_PREFILLS"): None,  # editor prefill templates
-    # the DISPLAY order of the ingestion statistic keys the extractor Lambda writes
-    # (`handler.planner_counts` + the fan-out tallies) — no exported server tuple; an unknown
-    # key still renders (humanized), so drift costs a label, never a value
-    ("lib/knowledgeBases.ts", "STAT_ORDER"): None,
     # the console's interface languages, in the order the top-bar switch lists them. The
     # choice lives in the browser (`localStorage`); the server stores and negotiates none
     ("lib/language.ts", "LANGUAGES"): None,

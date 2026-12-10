@@ -81,6 +81,7 @@ from ..strategy import (
     StrategyOption,
     StrategyResult,
     capped_max_rows,
+    is_write_request_sql,
     judgment_of_refusal,
     not_a_data_query_step_detail,
 )
@@ -663,8 +664,10 @@ class NLtoSQLStrategy:
             tool_used="bedrock",
         )
 
-        if is_data_changing_statement(nl_to_sql_result.sql):
-            # The first statement written for the question would change data: the
+        if is_data_changing_statement(nl_to_sql_result.sql) or is_write_request_sql(nl_to_sql_result.sql):
+            # The first statement written for the question would change data, or is
+            # the writer's NOT_ANSWERABLE_WRITE row (what it is told to write for such a
+            # request, also when it cannot spell the change): the
             # question is a request to change data. Nothing is run, and no other way
             # of answering is tried - one that can only read answers another question
             # (it would list the rows the asker wanted changed, without a word about the

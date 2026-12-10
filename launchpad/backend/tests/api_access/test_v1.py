@@ -27,14 +27,27 @@ from tests.api_access.conftest import (
     paired,
     signed_in,
 )
-from tests.coa_delegation.conftest import GATEWAY_URL, SESSION, make_agent, oidc_rows
+from tests.coa_delegation.conftest import (
+    BUCKET,
+    GATEWAY_URL,
+    GW,
+    SESSION,
+    at_gateway,
+    make_agent,
+    oidc_rows,
+    why_of,
+)
 from tests.coa_delegation.test_turn import claims_of
 from tests.conftest import set_default_resources
 
 
 @pytest.fixture
-def bootstrapped(app):
-    set_default_resources({"gateway_url": GATEWAY_URL, "gateway_id": "gw-t1"})
+def bootstrapped(app, attached):
+    """The environment's gateway, with its interceptor attached: where a person's token is
+    sealed for (``attached`` is the fake bucket that holds its seal key)."""
+    set_default_resources({"gateway_url": GATEWAY_URL, "gateway_id": GW,
+                           "artifacts_bucket": BUCKET})
+    return attached
 
 
 def invoke(program, token: str, agent, **body):
@@ -66,11 +79,14 @@ def test_a_turn_is_the_persons_own(browser, provider, admin, program, data, carr
     agent = make_agent()
     answer = invoke(program, got["access_token"], agent)
     assert answer.status_code == 200, answer.text
-    coa = data.coa()
-    # COA gets Ada's own token — and is told which entrance the turn came through
-    assert claims_of(provider, coa["token"])["sub"] == ADA["sub"]
-    assert coa["caller"]["userSub"] == ADA["sub"] and coa["caller"]["entry"] == "api"
-    assert "noUserReason" not in coa["caller"]
+    # COA gets Ada's own token — sealed for the gateway, never in the Runtime request — and
+    # is told which entrance the turn came through
+    assert data.coa() is None
+    meta = at_gateway(data, agent, bootstrapped, carrier_on)
+    assert claims_of(provider, meta["coa/user-token"])["sub"] == ADA["sub"]
+    caller = meta["coa/caller-ref"]
+    assert caller["userSub"] == ADA["sub"] and caller["entry"] == "api"
+    assert "noUserReason" not in caller
     # the hub's own principal token: the user, through the public API
     _header, claims = codec.decode_unverified(data.payloads()[-1]["launchpad"]["principal"])
     assert claims["ch"] == "v1" and claims["p"]["kind"] == "user" and claims["p"]["id"] == "ada"
@@ -121,8 +137,10 @@ def test_a_credential_works_without_any_console_session(app, provider, admin, pr
     finally:
         db.close()
     assert oidc_rows(ada.id) == []
-    assert invoke(program, token, make_agent()).status_code == 200
-    assert claims_of(provider, data.coa()["token"])["sub"] == ADA["sub"]
+    agent = make_agent()
+    assert invoke(program, token, agent).status_code == 200
+    sealed = at_gateway(data, agent, bootstrapped, carrier_on)["coa/user-token"]
+    assert claims_of(provider, sealed)["sub"] == ADA["sub"]
 
 
 def test_the_provider_turning_the_credential_away_is_401_and_ends_only_it(
@@ -150,19 +168,21 @@ def test_a_long_turn_is_renewed_from_the_same_credential(browser, provider, admi
     ada = signed_in(browser, provider, admin)
     console_credential(browser, provider)
     (row,) = credentials(ada.id)
+    # the turn's delegation as `for_turn` leaves it: the token, to be sealed for a gateway
     delegation = coa_delegation.Delegation(
         caller={}, tools="coa___", gateway=GATEWAY_URL, token="t", user_id=ada.id,
-        credential=row.id, expires_in=900)
+        credential=row.id, expires_in=900, seal=object())
     provider.refreshes.clear()
-    renewed = coa_delegation.renewable(delegation).renew()
-    assert renewed is not None and renewed[1] == 900.0
+    renewed = delegation.refreshed()  # what each renewal of the principal token seals
+    assert renewed.token not in (None, "t") and renewed.expires_in == 900
     assert [form["refresh_token"] for form in provider.refreshes] == [kept_token(row)]
     # the credential ended meanwhile (deleted): the running turn gets nothing new
     assert browser.delete(f"/api/auth/api-credentials/{row.id}").status_code == 200
-    from app.services import turn_credentials
+    from app.core.errors import AppError
 
-    with pytest.raises(turn_credentials.Refused):
-        coa_delegation.renewable(delegation).renew()
+    with pytest.raises(AppError) as refused:
+        delegation.refreshed()
+    assert refused.value.code == "auth.sign_in_again"
 
 
 def test_an_outage_of_the_provider_is_not_a_refusal(browser, provider, admin, program, data,
@@ -173,8 +193,8 @@ def test_an_outage_of_the_provider_is_not_a_refusal(browser, provider, admin, pr
     answer = invoke(program, token, make_agent())
     provider.down = False
     assert answer.status_code == 200
-    assert data.coa()["caller"]["noUserReason"] == "token_unavailable"
-    assert "token" not in data.coa() and len(credentials(ada.id)) == 1
+    assert data.coa() is None and why_of(data) == "token_unavailable"
+    assert len(credentials(ada.id)) == 1
 
 
 def test_the_same_person_is_the_same_principal_on_either_entrance(browser, provider, admin,

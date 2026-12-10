@@ -2211,6 +2211,22 @@ def check_login_theme(discovery: dict[str, Any]) -> None:
     )
     dark = re.search(r"<html[^>]*class=\"[^\"]*dark", page.text)
     check("theme", "the page is the light one whatever the browser prefers (no dark class on the document)", not dark)
+    words = registration.SIGN_IN_PAGE[registration.DEFAULT_LOCALE]
+    hero = re.search(r'<section id="lp-hero".*?</section>', page.text, re.S)
+    shown = html.unescape(re.sub(r"<[^>]+>", " ", hero.group(0))) if hero else ""
+    # the title as the page shows it: Keycloak's template prints a comment into every section
+    heading = re.search(r'id="kc-page-title">(.*?)</h1>', page.text, re.S)
+    title = re.fullmatch(r"\s*(.*?)\s*", re.sub(r"<!--.*?-->", "", heading.group(1), flags=re.S)) if heading else None
+    check(
+        "theme",
+        "the sign-in page shows the product's introduction beside the card in the realm's words, "
+        "under the card's own title",
+        hero is not None
+        and all(text in shown for key, text in words.items() if key.startswith("lp"))
+        and title is not None
+        and title.group(1) == words["loginAccountTitle"],
+        f"introduction: {hero is not None}, title: {title.group(1) if title else None!r}",
+    )
 
 
 def check_account_theme() -> None:

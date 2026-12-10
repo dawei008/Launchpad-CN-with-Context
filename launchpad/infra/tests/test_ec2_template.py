@@ -624,9 +624,8 @@ def test_ops_role_may_assume_cdk_bootstrap_roles():
 def test_ops_role_may_send_to_the_memory_extraction_queue():
     # This host (running as this
     # role) is the SQS producer for `launchpad-memory-extract-<region>` —
-    # it sends `knowledge_selfhosted.start_sync` (KB ingest) and
-    # `memory_selfhosted.create_turn_event` messages itself. Without an
-    # `sqs:*` action on the ops role both flows are denied
+    # it sends `memory_selfhosted.create_turn_event` messages itself. Without an
+    # `sqs:*` action on the ops role that flow is denied
     # at runtime. Least privilege: sqs:SendMessage only, scoped
     # to the queue-name prefix (not the DLQ, not `*`).
     template = _load()

@@ -25,7 +25,9 @@ from . import tls
 from .config import IDP_REALM  # the one realm, fixed (the identity provider's own constant; not a setting)
 
 # What the console's pages are found by (launchpad/frontend/src: auth/AuthGate.tsx, v2/V2Shell.tsx).
-SSO_BUTTON = '[data-testid="auth-sso-button"]'
+SSO_BUTTON = '[data-testid="auth-sso-button"]'  # only on the console's own page, when it has something to say
+# The realm's sign-in form, where a console opened without a session goes by itself.
+REALM_SIGN_IN_FORM = "#username"
 SSO_PENDING = '[data-testid="auth-sso-pending"]'
 SSO_ERROR = '[data-testid="auth-sso-error"]'
 SHELL = '[data-testid="v2-shell"]'
@@ -82,13 +84,27 @@ def idp_refusal(page: Page) -> str:
     return ""
 
 
+def to_realm(page: Page) -> None:
+    """Opens the console without a session. It goes straight on to the realm's sign-in, unless
+    it has something to say first (a session that ended, a refused sign-in): then its own page,
+    whose button leads to the same place. Either way the browser ends up at the realm, or,
+    the realm's session being alive, back on the console."""
+    page.goto("/")
+    page.wait_for_function(
+        "() => location.pathname.startsWith('/idp/')"
+        f" || !!document.querySelector('{SHELL}') || !!document.querySelector('{SSO_BUTTON}')",
+        timeout=30_000,
+    )
+    if "/idp/" not in page.url and not page.locator(SHELL).count():
+        page.locator(SSO_BUTTON).click()
+
+
 def sign_in(page: Page, cfg, user: str, password: str, new_password: str | None = None, on_idp_page=None) -> bool:
     """Console sign-in page -> the realm's form -> the console's shell.
 
     Returns whether the identity provider asked for, and got, a new password. Raises
     ``PendingApproval`` when the console holds the account for its administrator."""
-    page.goto("/")
-    page.locator(SSO_BUTTON).click()
+    to_realm(page)
     page.wait_for_url(re.compile(r"/idp/realms/"), timeout=30_000)
     if on_idp_page:
         on_idp_page(page)
@@ -136,11 +152,7 @@ def sign_in_approved(page: Page, cfg, user: str, password: str, new_password, em
 
 def sign_in_with_session(page: Page, cfg, user: str, password: str) -> None:
     """The console's sign-in for a browser the realm may already know: the form is filled only if shown."""
-    page.goto("/")
-    page.locator(f"{SHELL}, {SSO_BUTTON}").first.wait_for(state="visible", timeout=30_000)
-    if page.locator(SHELL).count():
-        return
-    page.locator(SSO_BUTTON).click()
+    to_realm(page)
     page.wait_for_function(
         "() => !!document.querySelector('#username') || !location.pathname.startsWith('/idp/')", timeout=30_000
     )

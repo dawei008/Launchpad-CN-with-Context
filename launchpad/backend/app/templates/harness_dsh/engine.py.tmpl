@@ -1,7 +1,7 @@
 """DeepSeek Harness engine of the Harness method (`harness_template: deepseek`).
 
 The self-built Harness bundle keeps every platform module it renders (model credential,
-Gateway MCP clients with SigV4 and the policy principal carrier, knowledge-base tools,
+Gateway MCP clients with SigV4 and the policy principal carrier,
 builtins, A2A peers, the memory library, the skills fetcher, the config-bundle reader). This
 module replaces only the agent loop: instead of a Strands `Agent`, a turn is driven through
 the DeepSeek Harness runtime (`deepseek-harness-sdk`: one `dsh` subprocess per session,

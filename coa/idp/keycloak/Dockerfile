@@ -29,9 +29,9 @@ ENV KC_DB=postgres \
     KC_CACHE=local \
     KC_HEALTH_ENABLED=true \
     KC_HTTP_RELATIVE_PATH=/idp
-# The sign-in pages in the console's look: a login theme of style sheets only, on top of Keycloak's own
-# (themes/platform/login/theme.properties). The realm names it (idp/init/idp_init.py, LOGIN_THEME); themes are
-# read when the server runs, so this is no part of the build above.
+# The sign-in pages in the console's look: a login theme of style sheets and the sign-in page's introduction, on top
+# of Keycloak's own (themes/platform/login/theme.properties). The realm names it (idp/init/idp_init.py, LOGIN_THEME);
+# themes are read when the server runs, so this is no part of the build above.
 COPY themes/platform /opt/keycloak/themes/platform
 # Starts kc.sh after writing the deployment's trusted CA, if one is handed in, to a file (see the script).
 COPY --chmod=0755 entrypoint.sh /opt/keycloak/bin/coa-entrypoint.sh

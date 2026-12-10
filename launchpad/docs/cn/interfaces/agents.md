@@ -31,12 +31,6 @@ has a deploy job that is not terminal:
 * Lookup: `pipeline.in_flight_deploy_job(db, agent_id)` — the newest `Job` joined through
   `Deployment.job_id` with `status ∈ LIVE_JOB_STATUSES`.
 
-* **The knowledge-base force delete asks the same guard for every mounting agent.**
-  `DELETE /api/knowledge-bases/{kb}?force=true` strips the pin from every mounting agent's spec;
-  while any of them has a `queued` / `running` deploy job (or is `deploying`) the whole force is
-  `409 agent.deploy_in_progress {kb_id, agents: [{id, name, job_id, stage, job_status}]}` and
-  nothing is written — a strip racing a `package` stage would ship a spec the ledger no longer
-  has. Rule: `knowledge_backend.strip_kb_from_agents` (knowledge-backend.md contract notes).
 
 ### 1.1 A Runtime canary owns its agents until it is settled
 

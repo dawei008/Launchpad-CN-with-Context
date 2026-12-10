@@ -148,6 +148,20 @@ def require_provider_visible(row: ModelProvider, identity: Identity | None) -> M
     return row
 
 
+def _hides_who(row: ModelProvider, identity: Identity | None) -> bool:
+    """A shared (workspace-scope) provider is the administrators': a member is not told which
+    one created or last changed it (the built-in administrator's login name included)."""
+    return (identity is not None and not identity.is_admin
+            and (row.scope or SCOPE_WORKSPACE) == SCOPE_WORKSPACE)
+
+
+def _creator_fields(row: ModelProvider, identity: Identity | None) -> dict[str, str | None]:
+    fields = creators.fields(row)
+    if _hides_who(row, identity):
+        fields[creators.FIELD_NAME] = None
+    return fields
+
+
 def require_provider_mutable(row: ModelProvider, identity: Identity | None, action: str
                              ) -> ModelProvider:
     """Creator-or-admin (`services/ownership.require_creator_or_admin`) for every write on a
@@ -160,7 +174,8 @@ def require_provider_mutable(row: ModelProvider, identity: Identity | None, acti
     ownership.require_creator_or_admin(
         row, identity, E_PROVIDER_FORBIDDEN,
         message="only the provider's creator or an administrator may change or delete it",
-        detail={"provider_id": row.id, "action": action})
+        detail={"provider_id": row.id, "action": action,
+                **_creator_fields(row, identity)})
     return row
 
 
@@ -220,7 +235,7 @@ def require_admin_for_credential_fields(row: ModelProvider, identity: Identity |
                    "endpoint, the SSM parameter or the key — the creator keeps the label, the "
                    "enabled flag and the models",
                    {"provider_id": row.id, "action": what, "scope": SCOPE_WORKSPACE,
-                    **creators.fields(row)}, status_code=403)
+                    **_creator_fields(row, identity)}, status_code=403)
 
 
 # ── plug-in slots for the sibling modules ──────────────────────────────────────────────
@@ -726,9 +741,10 @@ def provider_dict(row: ModelProvider, model_count: int | None = None, *,
         "key_last4": row.key_last4,
         "model_count": model_count if model_count is not None else 0,
         "created_by": row.created_by, "created_at": _iso(row.created_at),
-        "updated_by": row.updated_by, "updated_at": _iso(row.updated_at),
+        "updated_by": None if _hides_who(row, identity) else row.updated_by,
+        "updated_at": _iso(row.updated_at),
         # owner-bound resource — creator display name, scope, "mine" flag
-        "created_by_name": row.created_by_name,
+        "created_by_name": None if _hides_who(row, identity) else row.created_by_name,
         "scope": row.scope or SCOPE_WORKSPACE,
         "owned": provider_owned(row, identity),
     }

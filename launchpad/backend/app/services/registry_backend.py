@@ -285,8 +285,7 @@ def derive_card_skills(spec: dict[str, Any]) -> list[dict[str, Any]]:
     agents match on.
 
     Explicit ``a2a_skills`` win; otherwise a best-effort derivation from what
-    the spec declares: tools, knowledge bases (name+description carry real
-    routing signal), attached agent skills, plus the zip template's baked-in
+    the spec declares: tools, attached agent skills, plus the zip template's baked-in
     tools for template-generated agents.
     """
     explicit = spec.get("a2a_skills") or []
@@ -309,9 +308,6 @@ def derive_card_skills(spec: dict[str, Any]) -> list[dict[str, Any]]:
     for tool in spec.get("tools") or []:
         ttype = str(tool.get("type") or "tool")
         add(str(tool.get("name") or ""), f"{ttype} tool", ttype)
-    for kb in spec.get("knowledge_bases") or []:
-        add(str(kb.get("name") or kb.get("kb_id") or ""),
-            str(kb.get("description") or "knowledge base retrieval"), "knowledge")
     for path in spec.get("skills") or []:
         add(str(path).rstrip("/").rsplit("/", 1)[-1], "agent skill", "skill")
     if spec.get("method") == "zip_runtime" and not spec.get("code_bundle"):

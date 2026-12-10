@@ -31,6 +31,7 @@
   --lp-action: #262420;
   --lp-action-hover: #3d3b36;
   --lp-link: #375df6;
+  --lp-bg-selected: #eef1fe;
   --lp-err: #db0000;
   --lp-err-bg: #fff5f5;
   --lp-radius-container: 2px;
@@ -124,7 +125,7 @@ html, body#keycloak-bg {
 
 /* ── the box ──────────────────────────────────────────────────────────────── */
 .pf-v5-c-login__main {
-  width: 400px;
+  width: 420px;
   max-width: calc(100vw - 32px);
   margin: 0;
   align-self: center;             /* PatternFly pins it to the start of the container */
@@ -135,14 +136,14 @@ html, body#keycloak-bg {
   box-shadow: none;
 }
 .pf-v5-c-login__main-header {
-  padding: 20px 20px 0;
+  padding: 28px 32px 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   border: 0;
 }
-.pf-v5-c-login__main-body { padding: 16px 20px 20px; }
+.pf-v5-c-login__main-body { padding: 20px 32px 32px; }
 /* Two footers: the one the "no account yet? apply" line is in sits INSIDE the body, under the
    form; the one after the body is there on every page and holds nothing but white space. */
 .pf-v5-c-login__main-body .pf-v5-c-login__main-footer { padding: 0; margin: 16px 0 0; }
@@ -380,6 +381,61 @@ a:hover,
   font-size: 12px;
   line-height: 16px;
   color: var(--lp-ink-2);
+}
+
+/* ── the sign-in page: the product's introduction on the left, the card on the right ── */
+/* The console's own sign-in page (launchpad/frontend/src/v2/auth.css, .v2-auth-split): a row
+   1040 px wide, the introduction, 56 px, the 420 px card; the two centred on each other. The
+   introduction (platform-hero.ftl) is inside the card's body in the page, so it is placed
+   beside the card: the card moves right by the introduction's width and the gap, and the
+   introduction hangs off its left edge. Other pages keep the card alone in the middle. */
+body[data-page-id="login-login"] #kc-header.pf-v5-c-login__header { margin-bottom: max(72px, calc(50vh - 220px)); }
+body[data-page-id="login-login"] .pf-v5-c-login__main:has(#lp-hero) {
+  position: relative;
+  margin-left: 620px;             /* 564 px of introduction + 56 px between */
+}
+.lp-hero {
+  position: absolute;
+  right: calc(100% + 56px);
+  top: 50%;
+  transform: translateY(-50%);
+  width: 564px;
+  text-align: left;
+}
+.lp-hero h2 {
+  margin: 0;
+  font: 700 30px/1.3 var(--lp-font);
+  color: var(--lp-ink-heading);
+}
+.lp-hero > p {
+  margin: 12px 0 0;
+  max-width: 520px;
+  font: 400 16px/1.7 var(--lp-font);
+  color: var(--lp-ink-2);
+}
+.lp-hero-steps { list-style: none; margin: 28px 0 0; padding: 0; display: grid; gap: 14px; }
+.lp-hero-steps li { display: flex; gap: 14px; align-items: flex-start; }
+.lp-hero-ico {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--lp-radius-control);
+  display: grid;
+  place-items: center;
+  background: var(--lp-bg-selected);
+  color: var(--lp-link);
+}
+.lp-hero-steps b { display: block; font: 700 14px/20px var(--lp-font); color: var(--lp-ink-heading); }
+.lp-hero-steps span:not(.lp-hero-ico) { display: block; margin-top: 2px; font: 400 14px/1.6 var(--lp-font); color: var(--lp-ink-3); }
+/* "no account yet? apply" under the button: the size of the console's lines under its buttons */
+body[data-page-id="login-login"] #kc-registration,
+body[data-page-id="login-login"] #kc-registration span,
+body[data-page-id="login-login"] #kc-registration a { font-size: 14px; line-height: 20px; }
+
+/* a window too narrow for the row: the card alone, as on the other pages */
+@media (max-width: 1100px) {
+  .lp-hero { display: none; }
+  body[data-page-id="login-login"] .pf-v5-c-login__main:has(#lp-hero) { margin-left: 0; }
 }
 
 @media (max-width: 480px) {

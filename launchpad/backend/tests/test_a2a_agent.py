@@ -805,18 +805,15 @@ def test_derive_card_skills_from_spec_surfaces():
         "method": "harness",
         "tools": [{"type": "builtin", "name": "code-interpreter"},
                   {"type": "gateway", "name": "aws-knowledge"}],
+        # a spec stored before 1.0.10 may still carry this key: the card does not list it
         "knowledge_bases": [{"kb_id": "BL6", "name": "aurora-deck-docs",
                              "description": "Aurora Deck product documentation"}],
         "skills": ["s3://bkt/skills/meeting-summarizer/"],
     }
     skills = reg.derive_card_skills(spec)
     assert [s["id"] for s in skills] == [
-        "code-interpreter", "aws-knowledge", "aurora-deck-docs",
-        "meeting-summarizer",
+        "code-interpreter", "aws-knowledge", "meeting-summarizer",
     ]
-    kb = skills[2]
-    assert kb["description"] == "Aurora Deck product documentation"  # routing signal
-    assert kb["tags"] == ["knowledge"]
 
 
 def test_derive_card_skills_zip_template_and_dedup():

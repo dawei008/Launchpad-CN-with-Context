@@ -78,7 +78,6 @@ def test_the_deepseek_template_is_refused_where_its_runtime_cannot_run(extra, ne
 
 def test_the_bundle_adds_three_files_one_block_and_the_sdk_pin():
     spec = _spec(memory={"short_term": True, "long_term": True},
-                 knowledge_bases=[{"kb_id": "KB1", "name": "kb"}],
                  tools=[{"type": "gateway", "name": "launchpad-gw"}],
                  skills=["s3://bucket/skills/demo-1/"], timeout_seconds=300)
     bundle = harness_local.render_harness_bundle(spec, WS, principal_carrier=True)

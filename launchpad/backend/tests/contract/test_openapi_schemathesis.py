@@ -42,8 +42,7 @@ from schemathesis.checks import CheckContext, not_a_server_error, response_schem
 from schemathesis.core.failures import Failure
 
 from app.main import create_app
-from app.services import knowledge_backend, memory_backend, policy_backend, registry_backend
-from app.services.knowledge_selfhosted import SelfHostedKnowledgeBackend
+from app.services import memory_backend, policy_backend, registry_backend
 from app.services.memory_selfhosted import SelfHostedMemoryBackend
 from app.services.policy_cedar import CedarEngine
 from app.services.registry_local import LocalRegistryBackend
@@ -138,7 +137,6 @@ def _backends_as_create_app_registers_them():
     under contract has them registered (``app/main.py``), so put back the same
     ledger-backed implementations — without a substrate they answer like production
     answers on a workspace that is not provisioned yet."""
-    knowledge_backend.set_backend(SelfHostedKnowledgeBackend())
     memory_backend.set_backend(SelfHostedMemoryBackend())
     registry_backend.set_backend(LocalRegistryBackend())
     policy_backend.set_backend(CedarEngine())

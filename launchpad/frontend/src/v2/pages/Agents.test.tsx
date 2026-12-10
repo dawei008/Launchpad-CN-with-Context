@@ -176,17 +176,6 @@ describe("AgentDetail user-token carrier (Global parity, amendment 9)", () => {
   });
 });
 
-describe("AgentDetail kb-stale notice", () => {
-  it("is locatable by its testid and names the stripped knowledge base", async () => {
-    agent = { ...base, kb_stale: true, last_strip: { kb_ids: ["KBGONE"], at: "2026-10-20T00:00:00Z", by: "root" } };
-    mount(auth({ username: "root", userId: null, role: "admin", isAdmin: true }));
-    // Alert must keep `data-testid`, or this lookup fails
-    await waitFor(() => expect(screen.getByTestId("v2-agent-kb-stale")).toBeTruthy());
-    expect(screen.getByTestId("v2-agent-kb-stale").textContent).toContain("KBGONE");
-    expect(screen.getByTestId("v2-agent-kb-stale").textContent).toContain("Re-publish");
-  });
-});
-
 describe("AgentDetail Refresh after a delete", () => {
   it("replaces the stale ACTIVE view with the not-found notice when the refresh answers 404", async () => {
     agent = { ...base, created_by: null, created_by_name: null };

@@ -7,10 +7,10 @@ so a name the agent does not have can never match (a dataset that says
 renderers use, per method:
 
 - ``harness``: the selected native tools, ``BUILTIN_RUNTIME_TOOLS`` of each builtin ref,
-  ``skills`` when Skills are mounted, the KB retrieval tools, ``ask_<peer>`` per A2A peer, a
+  ``skills`` when Skills are mounted, ``ask_<peer>`` per A2A peer, a
   Gateway ref's declared ``config.tools`` behind the ``launchpad_gw_`` alias (an undeclared
   ref: its ``launchpad_gw_<record>___*`` target), and a remote MCP server's ``<server>_*``;
-- ``zip_runtime``: the toolkits' functions, the KB retrieval tools, ``ask_<peer>``, a rest
+- ``zip_runtime``: the toolkits' functions, ``ask_<peer>``, a rest
   tool's function name and the Gateway names WITHOUT the alias (the rendered client loads
   ``<record>___<tool>`` as is).
 
@@ -33,7 +33,6 @@ from app.harness_tool_access import (
     selected_native_tools,
 )
 from app.templates.a2a_support import a2a_tool_name
-from app.templates.kb_support import KB_DEEP_TOOL_NAME, KB_TOOL_NAME
 from app.templates.toolkits import toolkit_tool_names
 
 # a Harness mounts the shared Gateway under this alias (`deployer.harness_local.
@@ -91,10 +90,7 @@ def _gateway(spec: Mapping[str, Any], prefix: str) -> tuple[set[str], list[str]]
 
 
 def _common(spec: Mapping[str, Any]) -> set[str]:
-    names = {a2a_tool_name(str(ref.get("name"))) for ref in _refs(spec, "a2a") if ref.get("name")}
-    if spec.get("knowledge_bases"):
-        names.update((KB_TOOL_NAME, KB_DEEP_TOOL_NAME))
-    return names
+    return {a2a_tool_name(str(ref.get("name"))) for ref in _refs(spec, "a2a") if ref.get("name")}
 
 
 def agent_tools(spec: Mapping[str, Any] | None) -> AgentTools:

@@ -52,11 +52,11 @@ describe("the centres and what is in them", () => {
 
   it("Agent centre: an agent and what it is built from, guarded by and watched with", () => {
     expect(tos("agents")).toEqual([
-      "/v2/agents", "/v2/knowledge-bases", "/v2/memory", "/v2/governance", "/v2/policy", "/v2/connections", "/v2/registry",
+      "/v2/agents", "/v2/memory", "/v2/governance", "/v2/policy", "/v2/connections", "/v2/registry",
       "/v2/observability",
     ]);
     expect(group("agents").items.map((item) => label(zh, item.labelKey))).toEqual([
-      "Agent", "知识库", "记忆", "工具与网关", "工具策略", "外部凭证", "资产目录", "运行监控",
+      "Agent", "记忆", "工具与网关", "工具策略", "外部凭证", "资产目录", "运行监控",
     ]);
     // the tool policy sits right after the gateways it guards, in the Agent centre;
     // its address, feature and permission are its own, not the centre's
@@ -207,7 +207,7 @@ describe("the navigation by permission", () => {
     expect(listed(viewer("identity.grant", "agents.deploy"))).toEqual(
       inOrder([
         ...EVERYONE, "/v2/connections",
-        "/v2/agents", "/v2/registry", "/v2/knowledge-bases", "/v2/memory", "/v2/governance", "/v2/observability",
+        "/v2/agents", "/v2/registry", "/v2/memory", "/v2/governance", "/v2/observability",
         ...EVALUATION, "/v2/eval/experiments",
       ]),
     );

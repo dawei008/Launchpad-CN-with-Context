@@ -15,7 +15,6 @@ Feature = Literal[
     "chat",
     "registry",
     "memory",
-    "knowledge_bases",
     "identity",
     "gateway",
     "observability",
@@ -31,7 +30,6 @@ FEATURES: tuple[str, ...] = (
     "chat",
     "registry",
     "memory",
-    "knowledge_bases",
     "identity",
     "gateway",
     "observability",
@@ -44,6 +42,10 @@ FEATURES: tuple[str, ...] = (
     # self-hosted Cedar Policy (engine + store + API; enforcement follows)
     "policy",
 )
+# Modules an earlier release had and this one does not. A deployment's own feature list
+# (`LAUNCHPAD_FEATURES`, `features:` in the yaml) may still name one: it is dropped with a
+# warning, never a reason for the backend not to start.
+RETIRED_FEATURES: frozenset[str] = frozenset({"knowledge_bases"})  # 1.0.10
 
 
 def feature_unavailable(feature: str) -> AppError:

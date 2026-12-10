@@ -15,7 +15,7 @@ from app.models.ledger import Agent
 from app.schemas import skill_path
 from app.services import aws_clients, registry_console
 from tests.conftest import set_default_resources, ws_ctx
-from tests.test_registry_manage import FakeS3 as RegistryFakeS3
+from tests.skill_records import SkillBucketS3
 
 
 def _skill(client, name: str) -> str:
@@ -26,7 +26,7 @@ def _skill(client, name: str) -> str:
     return res.json()["record_id"]
 
 
-def _prefix(fake: RegistryFakeS3, name: str) -> str:
+def _prefix(fake: SkillBucketS3, name: str) -> str:
     """The version prefix the registration of `name` uploaded to."""
     (key,) = fake.uploaded
     skill = skill_path.parse(f"s3://bkt/{key[:-len('SKILL.md')]}")
@@ -34,9 +34,9 @@ def _prefix(fake: RegistryFakeS3, name: str) -> str:
     return skill.key
 
 
-def _fake(monkeypatch) -> RegistryFakeS3:
+def _fake(monkeypatch) -> SkillBucketS3:
     set_default_resources({"artifacts_bucket": "bkt", "registry_id": "local-default"})
-    fake = RegistryFakeS3()
+    fake = SkillBucketS3()
     monkeypatch.setattr(aws_clients, "client", lambda *a, **k: fake)
     return fake
 

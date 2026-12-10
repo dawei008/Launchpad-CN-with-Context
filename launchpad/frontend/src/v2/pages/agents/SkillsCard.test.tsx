@@ -8,7 +8,7 @@ import { type AgentForm, emptyAgentForm, registrySkillName, sameSkill } from "..
 import en from "../../../locales/en/common.json";
 import zhCN from "../../../locales/zh-CN/common.json";
 import { V2ToastProvider } from "../../ui";
-import { SkillsKbCard, type WizardCatalogs } from "./wizardKit";
+import { SkillsCard, type WizardCatalogs } from "./wizardKit";
 
 /** A Registry skill's path names one VERSION of its files, and the server pins an
  *  Agent to the approved one at every publish. An Agent published before the skill was
@@ -30,7 +30,7 @@ const UPLOADED = `${BUCKET}/agent-skills/0123abcd/notes-writer/`;
 
 function cat(): WizardCatalogs {
   return {
-    loading: false, gatewayTargets: [], remoteMcp: [], agents: [], kbCatalog: [], memories: [], methodCaps: null,
+    loading: false, gatewayTargets: [], remoteMcp: [], agents: [], memories: [], methodCaps: null,
     skills: [{ name: "notes-writer", description: "writes notes", path: CURRENT }],
   };
 }
@@ -42,7 +42,7 @@ function renderCard(skills: string[]) {
   };
   render(
     <V2ToastProvider>
-      <SkillsKbCard form={form} set={set} cat={cat()} err={() => undefined} customSkills={[]} setCustomSkills={() => undefined} kbNote="" />
+      <SkillsCard form={form} set={set} cat={cat()} err={() => undefined} customSkills={[]} setCustomSkills={() => undefined} />
     </V2ToastProvider>,
   );
   const boxes = () => screen.getByTestId("v2-agent-skills").querySelectorAll<HTMLInputElement>("input[type=checkbox]");

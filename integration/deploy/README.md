@@ -74,11 +74,12 @@ set -a; . <(grep -v "='<" "$ENVF"); set +a      # 只载入已填的项；还是
  "tool": "lpcoa-preflight", "command": "post", "step": "3", "mode": "execute", "ok": false,
  "calls": ["cloudformation:DescribeStacks {}", "…"],
  "checks": [{"id": "coa.issuer_on_entry_address", "ok": false, "expected": "签发者地址在入口的来源之下", "actual": false}],
- "skipped": [], "manual": ["用入口的 CA 校验入口的健康检查", "…"], "delegated": "", "data": {}
+ "skipped": [], "unconfirmed": [], "manual": ["用入口的 CA 校验入口的健康检查", "…"], "delegated": "", "data": {}
 }
 ```
 
 - `checks` 的 `id` 是稳定的。`manual` 是脚本判断不了、要人确认的事项；`delegated` 说明这一步的检查在别的工具里（多数是 `coa-wiring`）。
+- `unconfirmed` 是该查而没能读到的（每项有 `id` 和 `reason`）：不算过，也不算不过，不改退出码；摘要里每项另有一行“没能确认的：…”。
 - 演练模式下 `ok` 是 `null`，`checks` 为空，`calls` 是计划。
 
 | 退出码 | 含义 |
@@ -113,7 +114,7 @@ Launchpad 自己的评估 worker 也不带连字符：它的 runtime 叫 `launch
 
 `sts:GetCallerIdentity`；`cloudformation:DescribeStacks`、`ListStackResources`；`ec2:DescribeAddresses`、`DescribeInstances`、`DescribeVpcs`、
 `DescribeVolumes`、`DescribeInstanceAttribute`（只问终止保护这一项）；
-`ecs:DescribeServices`；`servicequotas:GetServiceQuota`；`logs:DescribeResourcePolicies`、`DescribeLogGroups`；
+`ecs:DescribeServices`；`servicequotas:GetServiceQuota`；`logs:DescribeResourcePolicies`、`DescribeLogGroups`、`DescribeDeliverySources`、`DescribeDeliveries`（日志投递的配置，不是日志）；
 `ssm:DescribeParameters`、`DescribeInstanceInformation`；`secretsmanager:DescribeSecret`；`s3:GetBucketLocation`；`iam:GetRole`；
 `dynamodb:DescribeTable`；`rds:DescribeDBInstances`、`rds:DescribeDBClusters`（图数据库集群经 Neptune 的接口读，权限名在 `rds:` 之下）；`cloudwatch:DescribeAlarms`；`apigateway:GET`（`/account`）；`lakeformation:GetDataLakeSettings`；
 `bedrock-agentcore:ListAgentRuntimes`、`ListGateways`、`GetGateway`、`ListGatewayTargets`、`ListApiKeyCredentialProviders`、
@@ -155,6 +156,17 @@ COA 八个带数据的栈（`identity`、`storage`、`authnz`、`namespace`、`s
 `SCL_DATA_RETENTION=ephemeral` 时栈定义里写的是关，不查，记在 `skipped` 里。
 `pre 3`、`pre 4a`、`pre 5c` 另有一项 `coa.failed_stacks_deletable`：这套环境的栈停在 `ROLLBACK_COMPLETE`（首次创建失败）而终止保护开着时不通过。
 带数据的栈从创建那一刻起就带着保护，CDK 重跑时要先删掉失败的栈，开着保护删不掉；要人先把这个失败的栈的保护关掉，工具不代劳。
+
+## 网关应用日志投递的核对（`post 4b`，之后随时可以重跑）
+
+提问人的数据令牌由网关上的拦截器写在发给数据服务的请求上。AgentCore 在投递这套环境的网关的应用日志（`APPLICATION_LOGS`）时，
+那份日志逐条记下网关发出去的请求，令牌就在请求体里；AgentCore 的文档写明 runtime 的应用日志也带请求体，专用 runtime 按同样对待。
+这种投递默认没有，部署不建。检查项是 `gateway.application_logs_not_delivered`：先列出账号里的投递源，有投递源点着这个网关或专用 runtime
+的应用日志时再列出投递；有这样的投递就不过，`actual` 里是每一项投递的名字和目标的类型。只有投递源、没有投递的不算，`TRACES` 的投递不算。
+两次列举读的都是配置，不读任何一行日志。
+
+读不到时（凭证没有这两个动作、接口报错）这一项不记成过，也不记成不过：结果的 `unconfirmed` 里有一条，摘要里另有一行，退出码不变。
+不能因为读不到就把没有开投递的环境挡住，也不能把读不到说成没有开。怎么删投递、已经记下的日志怎么处理，见部署手册常见问题的“网关的应用日志”。
 
 ## Launchpad 主机状态的核对（`post 4b`，之后随时可以重跑）
 

@@ -62,10 +62,11 @@ What is walked, each once:
 * a user without a grant, the built-in administrator, the identity provider down, a user
   disabled at the provider, a turn that outlives its token (the client's access tokens are
   set to 60 seconds for it);
-* LEGACY — the carried path of a gateway WITHOUT the interceptor (the token handed to a
-  Harness runtime in the clear): the interceptor is detached with the product's command,
-  one Harness turn and one `zip_runtime` turn are walked, and it is attached again. That
-  path is due to be removed; this part goes with it.
+* a gateway WITHOUT its interceptor reads no data for anybody and says why: the interceptor
+  is detached with the product's command, one Harness turn and one `zip_runtime` turn are
+  walked — the hub hands neither a token, the call reaches COA with the reason
+  `interceptor_missing` and is refused although the service identity holds a grant — and it
+  is attached again.
 
 NOT covered: the real AgentCore Runtime and Gateway — in particular whether
 an invocation of a runtime session reaches the process that is in the middle of a turn, and
@@ -1105,6 +1106,12 @@ def walk(v: dict[str, str], state: Path, out_dir: Path, ca_file: str,  # noqa: P
           and isinstance(handed.get("principal"), str) and "coa" not in handed
           and token not in turn_record["raw"]
           and token not in turn_record["payload_seen_by_the_turn"]
+          # … and the carrier took the principal token out of the payload before the
+          # turn's own code ran: that code is handed no credential at all
+          and handed["principal"] in turn_record["raw"]
+          and handed["principal"] not in turn_record["payload_seen_by_the_turn"]
+          and "principal" not in json.loads(
+              turn_record["payload_seen_by_the_turn"]).get("launchpad", {})
           and TOKEN_KEY not in as_sent and CALLER_KEY not in as_sent and token not in as_sent
           and all(m["signed"] and m["caller"].endswith(f"-{agents['launchpad'][:8]}-{ENV}")
                   for m in all_sent)
@@ -1572,54 +1579,54 @@ def walk(v: dict[str, str], state: Path, out_dir: Path, ca_file: str,  # noqa: P
                "sst": final_.get("sst"),
                "first_at_late_call": gateway.verified(first.get("token", ""), late["at"])})
 
-    # 10 ── LEGACY: the carried path, on a gateway WITHOUT the interceptor ─────────────
-    # Kept for gateways nobody attached the interceptor
-    # to: the hub hands a Harness runtime the token in the clear and no other runtime reads
-    # data. That path is due to be removed — and this section with it.
+    # 10 ── a gateway WITHOUT its interceptor: nobody reads data, and the person reads why ─
+    # The interceptor is what puts a person's token on a data call. Without it the hub
+    # trades no token and hands the runtime a caller reference with the reason; COA refuses
+    # the call and its refusal names that reason — whatever the agent's template.
     detached = interceptor_command(state, settings, "--detach", "--apply")
-    mark = Mark()
-    response = invoke(alice, "launchpad", "the old way")
-    audit, call = last(mark.new()["audit"]), last(mark.calls())
-    handed = json.loads(runtime.turns[-1]["raw"])["launchpad"]
-    legacy_token = str(meta_of(call.get("body")).get(TOKEN_KEY))
-    check("LEGACY (the carried path, due to be removed) — the interceptor detached "
-          "with the product's command: the hub hands the Harness runtime the user's token in "
-          "the clear and seals nothing, the runtime writes the two keys, the gateway sends the "
-          "call on as it came, and COA answers for the user",
+    coa.grants({**grants, f"sub:{coa.principal}": reader})  # the service identity may read
+    without: dict[str, dict[str, Any]] = {}
+    for template in ("launchpad", "zip"):
+        mark = Mark()
+        response = invoke(alice, template, "without the interceptor")
+        audit, call = last(mark.new()["audit"]), last(mark.calls())
+        turn_record = runtime.turns[-1]
+        handed = json.loads(turn_record["raw"])["launchpad"]
+        sent_coa = handed.get("coa") or {}
+        without[template] = {
+            "status": response.status, "handed": sorted(handed), "sent": sorted(sent_coa),
+            "caller": sent_coa.get("caller"), "meta": sorted(meta_of(call.get("body"))),
+            "audit": {k: audit.get(k) for k in (
+                "identity", "outcome", "reason", "no_user_reason")},
+            "text": text_of(response)[:200],
+            "ok": response.status == 200 and set(sent_coa) == {"tools", "gateway", "caller"}
+            and (sent_coa.get("caller") or {}).get("noUserReason") == "interceptor_missing"
+            and "userSub" not in (sent_coa.get("caller") or {})
+            # no token anywhere in what the runtime was handed or what its code saw …
+            and "coa" not in json.loads(turn_record["payload_seen_by_the_turn"]).get(
+                "launchpad", {})
+            and ((call.get("principal") or {}).get("coa") or {}) == {
+                "why": "interceptor_missing"}
+            # … and none on the call: the gateway sends it on as it came, COA refuses it
+            and TOKEN_KEY not in meta_of(call.get("body"))
+            and meta_of(call.get("body")).get(CALLER_KEY, {}).get("noUserReason")
+            == "interceptor_missing"
+            and call.get("forwarded") == call.get("body") and call.get("denied") is None
+            and (audit.get("identity"), audit.get("outcome"), audit.get("reason"),
+                 audit.get("no_user_reason"))
+            == (None, "refused", "user_token_missing", "interceptor_missing")
+            and "coa.identity.no_user: no data was read (reason: interceptor_missing). "
+            in text_of(response)}
+    check("the interceptor detached with the product's command: no agent reads data — the "
+          "hub hands the Harness runtime and the zip_runtime alike a caller reference with "
+          "the reason interceptor_missing and NO token, the call reaches COA without one and "
+          "is refused although the service identity holds a grant (no fallback); COA's "
+          "refusal names the reason and its audit line records it",
           detached.get("action") == "updated" and aws.interceptor() is None
           and not ledger_says_attached(state)
-          and response.status == 200 and "alice@example.com" in text_of(response)
-          and (handed.get("coa") or {}).get("token") == legacy_token
-          and legacy_token.count(".") == 2 and call.get("forwarded") == call.get("body")
-          and "coa" not in (call.get("principal") or {}) and call.get("denied") is None
-          and (audit.get("identity"), audit.get("end_user"), audit.get("caller_agent_id"),
-               audit.get("outcome"))
-          == ("user", sub["alice@example.com"], agents["launchpad"], "ok"),
-          {"detached": detached.get("action"), "status": response.status,
-           "handed": sorted(handed), "audit": {k: audit.get(k) for k in (
-               "identity", "outcome", "reason")}})
-    coa.grants({**grants, f"sub:{coa.principal}": reader})  # the service identity may read
-    mark = Mark()
-    zipped = invoke(alice, "zip", "the old way")
-    sent_coa = json.loads(runtime.turns[-1]["raw"])["launchpad"].get("coa") or {}
-    zip_audit = last(mark.new()["audit"])
-    # The hub hands a zip runtime no token on this path and tells it why; the template's
-    # carrier puts that reason on the call, and COA records what the caller stated
-    # (`noUserReason`).
-    check("LEGACY — a zip_runtime agent on that gateway reads no data: the hub hands it no "
-          "token and says unsupported_runtime, the call reaches COA without one and is "
-          "refused although the service identity holds a grant (no fallback); the audit line "
-          "records the reason the caller stated",
-          zipped.status == 200 and "token" not in sent_coa
-          and (sent_coa.get("caller") or {}).get("noUserReason") == "unsupported_runtime"
-          and (zip_audit.get("identity"), zip_audit.get("outcome"), zip_audit.get("reason"),
-               zip_audit.get("no_user_reason"))
-          == (None, "refused", "user_token_missing", "unsupported_runtime")
-          and "coa.identity.no_user: " in text_of(zipped),
-          {"status": zipped.status, "sent": sorted(sent_coa), "caller": sent_coa.get("caller"),
-           "audit": {k: zip_audit.get(k) for k in (
-               "identity", "outcome", "reason", "no_user_reason")},
-           "text": zipped.text[:200]})
+          and all(found["ok"] for found in without.values()),
+          {"detached": detached.get("action"),
+           **{t: {k: v for k, v in found.items() if k != "ok"} for t, found in without.items()}})
     coa.grants(grants)
     again = interceptor_command(state, settings, "--apply")
     mark = Mark()
@@ -1639,7 +1646,7 @@ def walk(v: dict[str, str], state: Path, out_dir: Path, ca_file: str,  # noqa: P
 
     # 11 ── nothing of a token, a sealed value or a seal key is written anywhere ────────
     user_tokens = {meta[TOKEN_KEY] for meta in gateway.shown_to_coa() if TOKEN_KEY in meta}
-    tokens = user_tokens | {expired_token, id_token, legacy_token, carols_token}
+    tokens = user_tokens | {expired_token, id_token, carols_token}
     tokens |= {m["principal"]["token"] for m in gateway.received if m["principal"]}
     parts = {part for token in tokens for part in token.split(".")[1:] if len(part) > 20}
     sealed_values = {m["principal"]["coa"]["v"] for m in gateway.received
@@ -1683,7 +1690,8 @@ def walk(v: dict[str, str], state: Path, out_dir: Path, ca_file: str,  # noqa: P
     check("the backend logs the delegation and the renewal by identifiers and reasons only, "
           "and says which way each turn's token travelled",
           "coa delegation: agent" in log and "token_unavailable" in log
-          and "(sealed for the gateway)" in log and "(carried by the runtime)" in log
+          and "(sealed for the gateway)" in log
+          and "(the gateway has no interceptor: nobody reads data through it)" in log
           and "carries a renewed principal token" in log, None)
     check("every call that reached COA was counted by its gate before anything else",
           final["gate_calls"] >= len(final["audit"]) - 1, [final["gate_calls"], len(final["audit"])])

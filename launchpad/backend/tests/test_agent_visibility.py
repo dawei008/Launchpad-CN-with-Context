@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient
 
 import app.routers.agents as agents_router
 from app.core.db import DEFAULT_WORKSPACE_ID, SessionLocal
-from app.models.ledger import Agent, ChatSession, Job, KnowledgeBase, ManagedMemory
+from app.models.ledger import Agent, ChatSession, Job, ManagedMemory
 from app.services import agent_access, visibility
 from app.services.visibility import Viewer
 from tests import accounts
@@ -209,15 +209,9 @@ def test_a_v1_credential_follows_its_accounts_current_visibility(app, world):
 
 @pytest.fixture
 def hidden_pins(world):
-    """ada's KB + managed memory, and bob's own KB — all ledger rows."""
+    """ada's managed memory — a ledger row."""
     db = SessionLocal()
     try:
-        db.add(KnowledgeBase(kb_id="KBADA0001", workspace_id=DEFAULT_WORKSPACE_ID,
-                             name="ada-kb", status="ACTIVE", created_by=world.ada_id,
-                             created_by_name="ada"))
-        db.add(KnowledgeBase(kb_id="KBBOB0001", workspace_id=DEFAULT_WORKSPACE_ID,
-                             name="bob-kb", status="ACTIVE", created_by=world.bob_id,
-                             created_by_name="bob"))
         db.add(ManagedMemory(workspace_id=DEFAULT_WORKSPACE_ID, memory_id="adamem-abc1234567",
                              origin="created", created_by=world.ada_id, created_by_name="ada"))
         db.commit()
@@ -234,14 +228,8 @@ def test_create_refuses_a_hidden_pin(hidden_pins):
     w = hidden_pins
     _isolate()
     res = w.bob.post("/api/agents", json=_spec(
-        "bob-kb", knowledge_bases=[{"kb_id": "KBADA0001"}]))
-    assert res.status_code == 404 and res.json()["code"] == "kb.not_found", res.text
-    res = w.bob.post("/api/agents", json=_spec(
         "bob-mem", memory={"memory_id": "adamem-abc1234567"}))
     assert res.status_code == 422 and res.json()["code"] == "agent.memory_not_managed"
-    res = w.bob.post("/api/agents", json=_spec(
-        "bob-kb", knowledge_bases=[{"kb_id": "KBBOB0001"}]))
-    assert res.status_code == 202, res.text
     db = SessionLocal()
     try:
         assert {a.name for a in db.query(Agent)}.isdisjoint({"bob-mem"})
@@ -252,7 +240,7 @@ def test_create_refuses_a_hidden_pin(hidden_pins):
 def test_redeploy_keeps_an_existing_hidden_pin_but_refuses_adding_one(hidden_pins):
     w = hidden_pins
     pinned = {"name": "bob-pinned", "method": "zip_runtime", "system_prompt": "x",
-              "knowledge_bases": [{"kb_id": "KBADA0001"}]}
+              "memory": {"memory_id": "adamem-abc1234567"}}
     agent_id = _agent("bob-pinned", w.bob_id, spec=pinned)
     plain_id = _agent("bob-plain", w.bob_id,
                       spec={"name": "bob-plain", "method": "zip_runtime", "system_prompt": "x"})
@@ -261,28 +249,24 @@ def test_redeploy_keeps_an_existing_hidden_pin_but_refuses_adding_one(hidden_pin
     res = w.bob.post(f"/api/agents/{agent_id}/redeploy", json={**pinned, "system_prompt": "y"})
     assert res.status_code == 202, res.text
     res = w.bob.post(f"/api/agents/{plain_id}/redeploy", json=_spec(
-        "bob-plain", knowledge_bases=[{"kb_id": "KBADA0001"}]))
-    assert res.status_code == 404 and res.json()["code"] == "kb.not_found", res.text
+        "bob-plain", memory={"memory_id": "adamem-abc1234567"}))
+    assert res.status_code == 422 and res.json()["code"] == "agent.memory_not_managed", res.text
 
 
 def test_check_pins_unit(hidden_pins):
     w = hidden_pins
     ctx = SimpleNamespace(id=DEFAULT_WORKSPACE_ID, resources={})
-    kb = {"knowledge_bases": [{"kb_id": "KBADA0001"}]}
     mem = {"memory": {"memory_id": "adamem-abc1234567"}}
     db = SessionLocal()
     try:
         bob = Viewer(w.bob_id, True)
-        agent_access.check_pins(db, Viewer.ALL, ctx, {**kb, **mem})  # unfiltered: no check
-        agent_access.check_pins(db, Viewer(w.bob_id, False), ctx, {**kb, **mem})
-        agent_access.check_pins(db, bob, ctx, {**kb, **mem}, previous_spec={**kb, **mem})
-        with pytest.raises(Exception) as kb_err:
-            agent_access.check_pins(db, bob, ctx, kb)
-        assert kb_err.value.code == "kb.not_found"
+        agent_access.check_pins(db, Viewer.ALL, ctx, mem)  # unfiltered: no check
+        agent_access.check_pins(db, Viewer(w.bob_id, False), ctx, mem)
+        agent_access.check_pins(db, bob, ctx, mem, previous_spec=mem)
         with pytest.raises(Exception) as mem_err:
             agent_access.check_pins(db, bob, ctx, mem, previous_spec={})
         assert mem_err.value.code == "agent.memory_not_managed"
-        agent_access.check_pins(db, Viewer(w.ada_id, True), ctx, {**kb, **mem})
+        agent_access.check_pins(db, Viewer(w.ada_id, True), ctx, mem)
     finally:
         db.close()
 
@@ -606,43 +590,6 @@ def test_name_exists_names_the_holder_only_when_visible(world):
     assert visible.json()["detail"] == {"agent_id": world.legacy_agent}
     assert world.admin.post("/api/agents", json=_spec("ada-agent")).json()[
         "detail"] == {"agent_id": world.ada_agent}
-
-
-def test_kb_used_by_omits_hidden_agent_names(world):
-    from app.services import knowledge_backend
-
-    # bob's own KB (a member's delete reaches the attached check only on a KB
-    # they created — another creator's answers 403 first)
-    _add(KnowledgeBase(kb_id="KB1", workspace_id=DEFAULT_WORKSPACE_ID, name="kb1",
-                       status="ACTIVE", created_by=world.bob_id, created_by_name="bob"))
-    db = SessionLocal()
-    try:
-        for agent_id in (world.ada_agent, world.bob_agent):
-            row = db.get(Agent, agent_id)
-            row.spec = {**row.spec, "knowledge_bases": [{"kb_id": "KB1"}]}
-        db.commit()
-    finally:
-        db.close()
-    backend = SimpleNamespace(
-        list_kbs=lambda _ws: [{"kb_id": "KB1", "attached_agents": ["ada-agent", "bob-agent"]}],
-        get_kb_detail=lambda _ws, kb_id: {
-            "kb_id": kb_id, "attached_agents": ["ada-agent", "bob-agent"]},
-    )
-    knowledge_backend.set_backend(backend)
-    try:
-        _isolate()
-        item = world.bob.get("/api/knowledge-bases").json()["items"][0]
-        assert (item["attached_agents"], item["attached_agent_count"]) == (["bob-agent"], 2)
-        detail = world.bob.get("/api/knowledge-bases/KB1").json()
-        assert (detail["attached_agents"], detail["attached_agent_count"]) == (["bob-agent"], 2)
-        refused = world.bob.delete("/api/knowledge-bases/KB1")
-        assert refused.status_code == 409
-        assert refused.json()["detail"] == {"agents": ["bob-agent"]}
-        assert "2 agent(s)" in refused.json()["message"]  # the count stays truthful
-        listed = world.admin.get("/api/knowledge-bases").json()["items"][0]
-        assert listed["attached_agents"] == ["ada-agent", "bob-agent"]
-    finally:
-        knowledge_backend.set_backend(None)
 
 
 def test_memory_used_by_omits_hidden_agents(monkeypatch, world):

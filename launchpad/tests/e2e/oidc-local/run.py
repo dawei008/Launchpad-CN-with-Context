@@ -31,6 +31,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -226,10 +227,29 @@ def at_keycloak(page: Page) -> bool:
     return page.url.startswith(f"{ISSUER}/")
 
 
+def reach_provider(page: Page, at_provider: Callable[[Page], bool] | None = None) -> None:
+    """After opening the console without a session: it goes straight on to Keycloak's sign-in
+    unless it shows its own page first (a reason to give, a refused sign-in, a sign-out);
+    then that page's button. Ends at Keycloak, or — its session being alive — back on the
+    console."""
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        try:
+            if (at_provider or at_keycloak)(page) or page.locator('[data-testid="v2-shell"]').count():
+                break
+            button = page.get_by_test_id("auth-sso-button")
+            if button.count() and button.is_visible():
+                button.click()
+                break
+        except Exception:  # noqa: BLE001 — a navigation in flight; ask again
+            pass
+        time.sleep(0.2)
+    page.wait_for_load_state("networkidle")
+
+
 def start_sso(page: Page, path: str = "/") -> None:
     page.goto(f"{LP}{path}")
-    page.get_by_test_id("auth-sso-button").click()
-    page.wait_for_load_state("networkidle")
+    reach_provider(page)
 
 
 def keycloak_login(page: Page, email: str, password: str | None = None) -> None:
@@ -264,12 +284,31 @@ def in_console(page: Page) -> bool:
         return False
 
 
+def on_console(page: Page) -> bool:
+    return page.url == LP or page.url.startswith(f"{LP}/")
+
+
+def _from_console(page: Page, script: str, fallback: Callable[[], Any]) -> Any:
+    """`script` in the console's page; through the context's own request client (the same
+    cookies) when the page is not the console's: a console opened without a session goes
+    on to the provider by itself, and may be on its way there while the script runs."""
+    if on_console(page):
+        try:
+            return page.evaluate(script)
+        except Exception as exc:  # noqa: BLE001 — only a navigation under the script
+            if "context was destroyed" not in str(exc):
+                raise
+    return fallback()
+
+
 def status_of(page: Page) -> dict:
-    return page.evaluate("fetch('/api/auth/status').then(r => r.json())")
+    return _from_console(page, "fetch('/api/auth/status').then(r => r.json())",
+                         lambda: page.request.get(f"{LP}/api/auth/status").json())
 
 
 def api_status(page: Page, path: str) -> int:
-    return page.evaluate(f"fetch({path!r}).then(r => r.status)")
+    return _from_console(page, f"fetch({path!r}).then(r => r.status)",
+                         lambda: page.request.get(f"{LP}{path}").status)
 
 
 def cookie_facts(context: BrowserContext) -> dict[str, dict]:
@@ -322,18 +361,31 @@ def group_core(playwright) -> None:
     with browser_context(playwright) as context:
         page = context.new_page()
         deep_link = "/v2/agents?view=list"
-        page.goto(f"{LP}{deep_link}")
-        page.get_by_test_id("auth-sso-button").wait_for()  # past the "checking session" spinner
-        check("signed-out console shows ONE sign-in button and no registration",
-              page.get_by_test_id("auth-sso-button").is_visible()
-              and page.locator("#auth-password").count() == 0
-              and page.get_by_text("注册").count() == 0)
         to_idp: list[dict] = []
         page.on("request", lambda r: to_idp.append(r.all_headers()) if r.url.startswith(KC) else None)
-        page.get_by_test_id("auth-sso-button").click()
-        page.wait_for_load_state("networkidle")
-        check("the button leads to Keycloak's sign-in page", at_keycloak(page) and
-              page.locator("#username").count() == 1, page.url.split("?")[0])
+        # the state of every sign-in started here, and of every one that came back
+        started: set[str] = set()
+        answered: set[str] = set()
+
+        def note_state(request) -> None:
+            state = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(request.url).query)).get("state")
+            if state and "/protocol/openid-connect/auth" in request.url:
+                started.add(state)
+            if state and "/api/auth/oidc/callback" in request.url:
+                answered.add(state)
+
+        page.on("request", note_state)
+        page.goto(f"{LP}{deep_link}")
+        page.wait_for_selector("#username")
+        check("a console opened without a session goes straight to Keycloak's sign-in page, "
+              "login name and password on it",
+              at_keycloak(page) and page.locator("#username").count() == 1
+              and page.locator("#password").count() == 1, page.url.split("?")[0])
+        page.go_back()
+        check("... and the console's own address is not left in the history to bounce back to",
+              page.url == "about:blank", page.url.split("?")[0])
+        page.goto(f"{LP}{deep_link}")
+        page.wait_for_selector("#username")
         keycloak_login(page, alice)
         page.wait_for_selector('[data-testid="auth-sso-pending"]')
         check("first sign-in: back on the console, waiting for approval, no session",
@@ -371,8 +423,15 @@ def group_core(playwright) -> None:
               and cookies.get("launchpad_oidc_session", {}).get("path") == "/api/auth"
               and cookies.get("launchpad_oidc_session", {}).get("httpOnly"),
               sorted(n for n in cookies if n.startswith("launchpad_")))
-        check("the transaction cookie is gone once the sign-in finished",
-              "launchpad_oidc_tx" not in cookies)
+        def tx_name(state: str) -> str:  # routers/auth.oidc_tx_cookie
+            return f"launchpad_oidc_tx_{hashlib.sha256(state.encode('utf-8')).hexdigest()[:24]}"
+
+        held = {name for name in cookies if name.startswith("launchpad_oidc_tx")}
+        check("the transaction cookie of every sign-in that finished is gone; what is left is the "
+              "one the walk abandoned at the provider's page (it expires in ten minutes)",
+              len(answered) >= 2 and not held & {tx_name(state) for state in answered}
+              and held == {tx_name(state) for state in started - answered},
+              {"held": len(held), "started": len(started), "answered": len(answered)})
 
         # the console's cookie must not travel to the provider (same IP, another port)
         to_idp.clear()
@@ -436,10 +495,14 @@ def group_core(playwright) -> None:
               page.url.rstrip("/") == LP and not status_of(page)["authenticated"], page.url)
         check("sign-out cleared the console's cookies",
               not {SESSION_COOKIE, "launchpad_oidc_session"} & set(cookie_facts(context)))
-        page.get_by_test_id("auth-sso-button").click()
+        check("after sign-out the console says so and waits: nothing signs anybody in again",
+              page.get_by_test_id("auth-ended").inner_text().strip() == "你已退出登录。"
+              and not status_of(page)["authenticated"],
+              page.get_by_test_id("auth-ended").inner_text())
+        page.reload()
         page.wait_for_load_state("networkidle")
-        check("after sign-out the provider asks for the password again",
-              at_keycloak(page) and page.locator("#password").count() == 1)
+        check("opened again after the sign-out it goes on to the provider, which asks for the password",
+              at_keycloak(page) and page.locator("#password").count() == 1, page.url.split("?")[0])
 
 
 def group_identities(playwright) -> None:
@@ -596,11 +659,9 @@ def group_admin_and_outage(playwright) -> None:
         check("a member is signed in before the outage", in_console(b))
 
         page.goto(f"{LP}/")
-        page.wait_for_selector('[data-testid="auth-sso-button"]')
-        check("the sign-in page does not offer the built-in administrator's form",
-              page.get_by_test_id("auth-local-toggle").count() == 0
-              and page.get_by_test_id("auth-local-form").count() == 0
-              and "内置管理员" not in page.get_by_test_id("auth-page").inner_text())
+        page.wait_for_selector("#username")
+        check("the way in an ordinary person sees does not offer the built-in administrator's form",
+              at_keycloak(page) and "内置管理员" not in page.inner_text("body"))
         page.goto(LOCAL_SIGN_IN)
         check("the built-in administrator's form opens by its own address and says whose it is",
               "内置管理员应急登录" in page.get_by_test_id("auth-local-form").inner_text())
@@ -614,17 +675,26 @@ def group_admin_and_outage(playwright) -> None:
               not status_of(page)["authenticated"])
 
         keycloak("stop")
+        # The start of a sign-in reuses the provider's answer of the last 5 seconds (rationed
+        # outbound calls, `oidc._FRESH_FOR_S`); the sign-in page opened just above was one. In
+        # that window a new sign-in is still sent to the provider's address.
+        time.sleep(6)
         try:
             check("Keycloak down: a live session keeps working",
                   api_status(b, "/api/agents") == 200 and status_of(b)["authenticated"])
-            page.goto(f"{LP}/")
-            page.get_by_test_id("auth-sso-button").click()
+            page.goto(f"{LP}/")  # it goes on to the provider by itself, and is sent back
             page.wait_for_selector('[data-testid="auth-sso-error"]')
-            check("Keycloak down: a new sign-in is told so on the console's own page",
+            check("Keycloak down: opening the console is told so on the console's own page",
                   page.url.startswith(f"{LP}/")
-                  and "本地密码" in page.get_by_test_id("auth-sso-error").inner_text(),
+                  and "暂时无法连接统一登录服务" in page.get_by_test_id("auth-sso-error").inner_text(),
                   page.get_by_test_id("auth-sso-error").inner_text())
-            page.goto(LOCAL_SIGN_IN)
+            link = page.get_by_test_id("auth-local-link")
+            check("... with the way in for the built-in administrator, and no loop back to the provider",
+                  link.get_attribute("href") == "/?auth=local" and page.url.startswith(f"{LP}/")
+                  and "内置管理员应急登录" in link.inner_text(),
+                  {"href": link.get_attribute("href"), "at": page.url})
+            link.click()
+            page.wait_for_selector('[data-testid="auth-local-form"]')
             page.fill("#auth-username", BUILTIN_ADMIN)
             page.fill("#auth-password", admin_password)
             page.locator('[data-testid="auth-local-form"] button[type="submit"]').click()
@@ -648,7 +718,6 @@ def group_trust(playwright) -> None:
         with browser_context(playwright) as context:
             page = context.new_page()
             page.goto(f"{LP}/")
-            page.get_by_test_id("auth-sso-button").click()
             page.wait_for_selector('[data-testid="auth-sso-error"]')
             log = Path(V["BACKEND_LOG"]).read_text()
             check("backend WITHOUT the CA bundle: cannot reach the provider, sign-in refused",
@@ -1839,8 +1908,8 @@ def group_product_name(playwright) -> None:
 
     with browser_context(playwright) as context:
         page = context.new_page()
-        page.goto(f"{LP}/")
-        page.get_by_test_id("auth-sso-button").wait_for()
+        page.goto(LOCAL_SIGN_IN)  # the console's own sign-in page (the way in goes straight on)
+        page.get_by_test_id("auth-local-form").wait_for()
         check("the sign-in page shows the product's name, and so does the browser tab",
               brand(page) == zh and page.title() == name,
               {"page": brand(page), "tab": page.title()})
@@ -2292,8 +2361,102 @@ def secrets_token() -> str:
     return base64.b32encode(os.urandom(5)).decode().lower()
 
 
+def group_tabs(playwright) -> None:
+    """Several tabs of one browser opened at once without a console session (a browser that
+    restores its tabs): each starts a sign-in of its own, and each must land on its own page."""
+    print("== several tabs at once", flush=True)
+    admin = admin_api()
+    bob = "bob@example.com"
+    ensure_approved(playwright, admin, bob)
+    pages = ["/v2/agents", "/v2/chat", "/v2/settings/users", "/v2/eval"]
+
+    with browser_context(playwright) as context:
+        page = context.new_page()
+        sso(page, bob)
+        check("tabs: signed in once, so the provider's session is alive", in_console(page))
+        # the console's cookies go (they are all under /api); the provider's stay
+        kept = [c for c in context.cookies() if not c["path"].startswith("/api")]
+        context.clear_cookies()
+        context.add_cookies(kept)
+        page.close()
+        tabs = [context.new_page() for _ in pages]
+        callbacks: list[str] = []
+        context.on("response", lambda r: callbacks.append(r.headers.get("location", ""))
+                   if "/api/auth/oidc/callback" in r.url else None)
+        for tab, path in zip(tabs, pages, strict=True):
+            tab.goto(f"{LP}{path}", wait_until="commit")  # all four start before any is back
+        landed = {}
+        for tab, path in zip(tabs, pages, strict=True):
+            in_console(tab)
+            landed[path] = tab.url.removeprefix(LP)
+        check("tabs: four tabs opened at once with the provider's session alive each land on "
+              "their own page, none told that the sign-in did not complete",
+              landed == {path: path for path in pages}
+              and not any("auth_error" in location for location in callbacks),
+              {"landed": landed, "callbacks": [location.split("?")[0] for location in callbacks]})
+
+    with browser_context(playwright) as context:
+        first, second = context.new_page(), context.new_page()
+        first.goto(f"{LP}/v2/agents")
+        first.wait_for_selector("#username")
+        second.goto(f"{LP}/v2/chat")
+        second.wait_for_selector("#username")
+        keycloak_login(first, bob)  # the password typed in the tab opened first
+        check("tabs: two tabs at the provider's page, the password typed in the first: that tab "
+              "lands on its own page", in_console(first) and first.url == f"{LP}/v2/agents", first.url)
+        second.reload()
+        in_console(second)
+        check("tabs: ... and the second, opened again, is signed in on its own page",
+              second.url == f"{LP}/v2/chat", second.url)
+
+    with browser_context(playwright) as context:
+        page = context.new_page()
+        for _ in range(6):  # the console goes to the provider's page by itself, six times
+            page.goto(f"{LP}/")
+            page.wait_for_selector("#username")
+        page.goto(f"{LP}/v2/agents")
+        page.get_by_test_id("auth-ended").wait_for()
+        check("brake: the seventh time within a minute the console stops on its own page, says "
+              "why and offers the button",
+              on_console(page) and "自动去了好几次统一登录" in page.get_by_test_id("auth-ended").inner_text()
+              and page.get_by_test_id("auth-sso-button").is_visible(),
+              page.get_by_test_id("auth-ended").inner_text())
+        page.get_by_test_id("auth-sso-button").click()
+        page.wait_for_selector("#username")
+        check("brake: ... and the button still leads to the provider's sign-in", at_keycloak(page))
+
+
+def group_cookie_budget(playwright) -> None:
+    """Sign-ins started over and over, each returning to a page of the longest address a
+    transaction carries (256 characters, `auth.OIDC_TX_NEXT_MOST`; a longer one is not carried
+    and makes a smaller cookie): the browser's cookies must never grow past what nginx takes
+    in one header line, or every /api/auth/* request of that browser is refused (400) until
+    they expire. A page of another site can open these in a window."""
+    print("== sign-ins started over and over", flush=True)
+    longest = "/v2/agents?q=" + "a" * (256 - len("/v2/agents?q="))
+    with browser_context(playwright) as context:
+        page = context.new_page()
+        answers = []
+        for _ in range(20):
+            answer = page.goto(f"{LP}/api/auth/oidc/login?next={urllib.parse.quote(longest)}")
+            answers.append(answer.status if answer else None)
+        held = [c for c in context.cookies() if c["name"].startswith("launchpad_oidc_tx")]
+        size = sum(len(c["name"]) + 1 + len(c["value"]) + 2 for c in held)
+        status = page.request.get(f"{LP}/api/auth/status")
+        check("budget: twenty sign-ins started with the longest page leave the browser's "
+              "transaction cookies within 4 KB, and /api/auth/status still answers 200 through nginx",
+              status.status == 200 and size <= 4096 and all(code == 200 for code in answers),
+              {"status": status.status, "cookies": len(held), "bytes": size, "answers": sorted(set(answers))})
+        page.goto(f"{LP}/")
+        page.wait_for_selector("#username, [data-testid=auth-local-form], [data-testid=auth-sso-button]")
+        check("budget: ... and opening the console still goes on to the provider's sign-in",
+              at_keycloak(page), page.url.split("?")[0])
+
+
 GROUPS = {
     "core": group_core,
+    "tabs": group_tabs,
+    "cookiebudget": group_cookie_budget,
     "identities": group_identities,
     "refusals": group_refusals,
     "backchannel": group_backchannel,

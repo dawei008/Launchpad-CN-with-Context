@@ -1,7 +1,6 @@
 /** Typed client for the Launchpad backend. */
 
 import i18n from "../i18n";
-import type { KBSourceBody, KnowledgeBaseDetail, UploadFilesResult } from "./knowledgeBases";
 import type {
   EvaluationRunInfo,
   EvaluationRunResultRow,
@@ -109,10 +108,6 @@ export interface AgentInfo {
    * Absent on older servers. A new redeploy clears both. */
   last_deploy_failed?: boolean;
   last_deploy_error?: string | null;
-  /** a forced knowledge-base delete stripped a mount this agent's live Runtime
-   * still carries as a retrieval tool — re-publish to drop it; the next publish clears both. */
-  kb_stale?: boolean;
-  last_strip?: { kb_ids: string[]; at: string; by?: string | null } | null;
   spec: Record<string, unknown>;
   /** The A2A registry record the last deploy created/refreshed, when Registry was available. */
   registry_record_id?: string | null;
@@ -445,16 +440,6 @@ export interface RegistryCounts {
   rejected: number;
   deprecated: number;
   total: number;
-}
-
-/** One managed KB as `GET /api/knowledge-bases` lists it (the members the preset
- *  editor needs; only ACTIVE + MANAGED rows are mountable). */
-export interface AttachableKnowledgeBase {
-  kb_id: string;
-  name: string;
-  description?: string;
-  status?: string;
-  type?: string;
 }
 
 /** `GET /api/registry/attachables` — APPROVED registry records an agent can mount. */
@@ -1139,8 +1124,6 @@ export interface AgentSpecInput {
   allowed_tools?: string[] | null;
   /** Harness only. Native execution/file access is opt-in; omitted defaults to []. */
   native_tools?: HarnessNativeTool[];
-  // Managed KB references mounted onto the agent (harness method only).
-  knowledge_bases?: { kb_id: string; name: string; description: string }[];
   /** agent-scoped policies this agent opts into (≤ 20; validated server-side). */
   policy_ids?: string[];
   /** `memory_id` pins one memory store; omitted ⇒ the workspace's shared default */
@@ -2167,17 +2150,26 @@ export interface GatewayPolicyEngine {
     bundle_version?: number | null;
   } | null;
   /** how a person's COA token travels on this gateway (the single-gateway read only): `sealed`
-   *  — inside the principal token, opened by the interceptor — or `carried` — handed to the
-   *  runtime while the interceptor is not attached. `needs_attach`: the gateway
+   *  — inside the principal token, opened by the interceptor — or `none` — the interceptor is
+   *  not attached, no token is sent and nobody reads data there. `needs_attach`: the gateway
    *  has the COA target and no interceptor; `has_target` null = its targets could not be listed */
   data_identity?: {
     target: string | null;
     interceptor_attached: boolean;
-    path: "sealed" | "carried";
+    path: "sealed" | "none";
     has_target?: boolean | null;
     /** a target carries the data service's name and is not it (then `has_target` is false) */
     target_problem?: string | null;
     needs_attach?: boolean;
+    /** on a gateway that has the data target: whether AgentCore delivers application logs for
+     *  the gateway or the data service's runtime — a delivery records every data call's
+     *  request with the asking person's token in it. `unknown` = could not be read, never "off" */
+    application_logs?: {
+      state: "on" | "off" | "unknown";
+      resources: ("gateway" | "data_runtime")[];
+      /** `CWL` | `S3` | `FH` */
+      destination_types: string[];
+    };
   } | null;
 }
 
@@ -5438,40 +5430,7 @@ export const api = {
       method: "DELETE",
       headers: pinnedWorkspace(workspaceId),
     }),
-  /** The managed KB catalog of ONE workspace (`GET /api/knowledge-bases`), typed and
-   * pinned like the preset calls: a failure is an `ApiError` (401 raises the global
-   * unauthorized event), never an empty list. */
   registryAttachables: () => request<RegistryAttachables>("/api/registry/attachables"),
-  listAttachableKnowledgeBases: (workspaceId?: string | null) =>
-    request<{ items: AttachableKnowledgeBase[] }>("/api/knowledge-bases", {
-      headers: pinnedWorkspace(workspaceId),
-    }),
-  createKnowledgeBase: (
-    input: { name: string; description: string; source: KBSourceBody }, workspaceId: string,
-  ) => request<KnowledgeBaseDetail>("/api/knowledge-bases", {
-    method: "POST", body: JSON.stringify(input), headers: pinnedWorkspace(workspaceId),
-  }),
-  getKnowledgeBase: (id: string, workspaceId: string) =>
-    request<KnowledgeBaseDetail>(`/api/knowledge-bases/${encodeURIComponent(id)}`, {
-      headers: pinnedWorkspace(workspaceId),
-    }),
-  uploadKnowledgeBaseFiles: (id: string, files: File[], workspaceId: string) => {
-    const form = new FormData();
-    for (const file of files) form.append("files", file);
-    return requestForm<UploadFilesResult>(
-      `/api/knowledge-bases/${encodeURIComponent(id)}/files`, form, workspaceId,
-    );
-  },
-  syncKnowledgeBase: (id: string, sourceId: string, workspaceId: string) =>
-    request<Record<string, unknown>>(
-      `/api/knowledge-bases/${encodeURIComponent(id)}/data-sources/${encodeURIComponent(sourceId)}/sync`,
-      { method: "POST", headers: pinnedWorkspace(workspaceId) },
-    ),
-  addKnowledgeBaseSource: (id: string, source: KBSourceBody, workspaceId: string) =>
-    request<Record<string, unknown>>(
-      `/api/knowledge-bases/${encodeURIComponent(id)}/data-sources`,
-      { method: "POST", body: JSON.stringify(source), headers: pinnedWorkspace(workspaceId) },
-    ),
   /* ── the "generate an evaluation plan" wizard (`/api/eval/plan-sources`) ──
      Every call pins the workspace the page is DISPLAYING (`X-Workspace`), so a workspace
      switch in another tab can never redirect a generation, an edit or a cleanup. */
@@ -6327,68 +6286,4 @@ export const chatApi = {
       `/api/chat/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/turns/${turn}/stop`,
       { method: "POST" },
     ),
-};
-
-// ---- V2 knowledge bases ----
-/* Typed wrappers for the managed-KB endpoints the V2 page binds to. A failure is an `ApiError`; a DELETE blocked by
- * mounted agents is `code === "kb.has_attached_agents"` with `detail.agents`. */
-function kbPath(id: string, rest = ""): string {
-  return `/api/knowledge-bases/${encodeURIComponent(id)}${rest}`;
-}
-
-export const v2KnowledgeApi = {
-  list: () =>
-    request<{ items: import("./knowledgeBases").KnowledgeBaseSummary[] }>("/api/knowledge-bases"),
-  get: (id: string) => request<import("./knowledgeBases").KnowledgeBaseDetail>(kbPath(id)),
-  /** 202 — the KB comes back while still CREATING; the backend finishes the data source. */
-  create: (body: { name: string; description: string; source: import("./knowledgeBases").KBSourceBody }) =>
-    request<import("./knowledgeBases").KnowledgeBaseDetail>("/api/knowledge-bases", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-  updateDescription: (id: string, description: string) =>
-    request<Record<string, unknown>>(kbPath(id), {
-      method: "PATCH",
-      body: JSON.stringify({ description }),
-    }),
-  remove: (id: string, force: boolean) =>
-    request<import("./knowledgeBases").KnowledgeBaseDeleteResult>(
-      `${kbPath(id)}?force=${force}`, { method: "DELETE" },
-    ),
-  uploadFiles: (id: string, files: File[]) => {
-    const form = new FormData();
-    for (const f of files) form.append("files", f);
-    return requestForm<UploadFilesResult>(kbPath(id, "/files"), form);
-  },
-  /** Idempotent server-side for `upload` mode: a KB that already has an upload
-   *  source answers it (200, `created: false`); a new one is 201 `created: true`. */
-  addSource: (id: string, source: import("./knowledgeBases").KBSourceBody) =>
-    request<Record<string, unknown>>(kbPath(id, "/data-sources"), {
-      method: "POST",
-      body: JSON.stringify(source),
-    }),
-  removeSource: (id: string, dsId: string) =>
-    request<Record<string, unknown>>(kbPath(id, `/data-sources/${encodeURIComponent(dsId)}`), {
-      method: "DELETE",
-    }),
-  /** `{full: true}` forces the full rebuild — every document re-chunked and
-   *  re-embedded; without it the sync is incremental and sends no body. */
-  sync: (id: string, dsId: string, opts?: { full?: boolean }) =>
-    request<Record<string, unknown>>(kbPath(id, `/data-sources/${encodeURIComponent(dsId)}/sync`), {
-      method: "POST",
-      ...(opts?.full ? { body: JSON.stringify({ full: true }) } : {}),
-    }),
-  /** One token page of `ListKnowledgeBaseDocuments` (page_size 1–100). */
-  documents: (id: string, dsId: string, pageSize: number, token: string | null) => {
-    const qs = new URLSearchParams({ page_size: String(pageSize) });
-    if (token) qs.set("token", token);
-    return request<import("./knowledgeBases").KBDocumentPage>(
-      kbPath(id, `/data-sources/${encodeURIComponent(dsId)}/documents?${qs.toString()}`),
-    );
-  },
-  query: (id: string, text: string, numberOfResults: number) =>
-    request<{ results: import("./knowledgeBases").QueryResultItem[] }>(kbPath(id, "/query"), {
-      method: "POST",
-      body: JSON.stringify({ text, number_of_results: numberOfResults }),
-    }),
 };

@@ -81,7 +81,7 @@ changes directory — called out inline below) at the release being deployed.
   not have — it holds no CloudFormation write at all (§14). Do not widen the ops role
   with those broad service actions as a workaround — deploys must run through the
   cfn-exec role. What that means for whoever controls the host is in §14.3.
-- The self-hosted Memory/KB OpenSearch domain is **the environment's own**: CDK stack
+- The self-hosted Memory OpenSearch domain is **the environment's own**: CDK stack
   `launchpad-memory-domain-<env>` owns the domain `lp-memory-<region>-<env>` and its
   FGAC master, the stack-owned role `launchpad-memory-admin-<region>-<env>`; the
   environment's `launchpad-memory-<env>` stack adds its SQS queue, extractor Lambda
@@ -543,7 +543,7 @@ Rules:
   `launchpad-base-<env>`, `launchpad-memory-domain-<env>` and
   `launchpad-memory-<env>`; the ~16-minute domain creation is part of every
   environment's cold start (≈ 27 min). Inside the domain the environment owns the
-  indices `launchpad-<env>-memory` / `-jobs` / `-kb-docs` / `-kb-<id>` and a FGAC role
+  indices `launchpad-<env>-memory` / `-jobs` and a FGAC role
   `launchpad_memory_rw_<env>` whose index permissions cover exactly that
   prefix — `backend/tests/test_index_naming.py` proves no environment's role
   matches another's indices. Generated agents and the extractor Lambda learn
@@ -966,13 +966,10 @@ greps on the host:
 ```bash
 sudo journalctl -u launchpad-backend --since "-30 min" --no-pager | grep -E "^(WARNING|ERROR)"
 sudo journalctl -u launchpad-backend --since "-30 min" --no-pager | grep opensearch_retry   # OpenSearch retries
-sudo journalctl -u launchpad-backend --since "-30 min" --no-pager | grep launchpad.knowledge # KB detail jobs_degraded warnings
 ```
 
 A retry line reads `WARNING app.services.opensearch_retry: opensearch POST
-https://…/launchpad-jobs/_search: ReadTimeoutError — retry 1/1 in 1s`; two of them
-bracketing a gap in the KB detail polls is the signature of a stalled index read (answered from
-the detail's job cache instead of stalling).
+https://…/launchpad-jobs/_search: ReadTimeoutError — retry 1/1 in 1s`.
 
 
 **After each host update — the second-region release smoke.** Once step
@@ -1541,14 +1538,14 @@ a plain update ends with `cdk: pending`. What to check after such an update:
 1. `GET /api/system-agents` shows `catalog_version.installed == current` and the Settings
    page has no `preset_snapshot_behind` warning (a preset whose template changed is
    repaired once, ≈ 5 min).
-2. One memory extraction and one KB ingest land (the SQS messages carry
+2. One memory extraction lands (the SQS message carries
    `embedding: {...}`); the extractor log shows the usual `outcome=ok` rows.
 3. Agent detail: a redeploy of any agent pins `deployed with catalog vN`; editing a
    capability of **that** agent's model under Settings → Model Providers raises the
    *Model changed* tag / alert on the next list read; adding an unrelated model does not.
 4. Embedding guard: with memory records present, setting another embedding row as
    default answers **409 `embedding.reindex_required`** naming `launchpad-<env>-memory`
-   (and any `-kb-<id>`) with their counts.
+   with its count.
 
 ### 8.8 Self-hosted demo-video media
 
@@ -2170,8 +2167,7 @@ everything the console itself knows:
   created them; the ones the console wrote are removed by the teardown);
 * conversations, `/v1` access credentials (every program pairs again), evaluation data —
   datasets, evaluators, runs, scores, online configurations — policy engines, policies
-  and gateway attachments, local registry records, connections, memory and knowledge-base
-  records, announcements, the audit journal;
+  and gateway attachments, local registry records, connections, memory records, announcements, the audit journal;
 * the session secret: everybody is signed out.
 
 The steps (untested on a real environment):
@@ -2736,7 +2732,7 @@ The hub never attaches it on its own; a command does, and the hub only checks an
 |---|---|---|
 | The artifacts bucket's policy: the seal-key prefix is readable by the interceptor's role and the hub's role only | `launchpad-base` stack | an update must run with `--with-cdk` (`lpcoa-deploy upgrade` always does) |
 | The interceptor function's code (opens a sealed token) and the gateway's first seal key | the `policy-interceptor` bootstrap stage of `host-update.sh` | the function is updated before the backend restarts |
-| The interceptor attached to the gateway | `scripts/attach-interceptor.sh --apply` on the host (`lpcoa-deploy up` / `upgrade`: steps `interceptor-plan`, `interceptor-attach`, `interceptor-check`, `interceptor-smoke`) | until it is attached the hub hands the token to a Harness runtime only (the carried path, `coa-delegation.md` §7), and a replay of a data agent is refused |
+| The interceptor attached to the gateway | `scripts/attach-interceptor.sh --apply` on the host (`lpcoa-deploy up` / `upgrade`: steps `interceptor-plan`, `interceptor-attach`, `interceptor-check`, `interceptor-smoke`) | until it is attached nobody reads data through the gateway: the hub sends no person's token, every agent's data call is refused with the reason `interceptor_missing` (`coa-delegation.md` §3 and §7), and a replay of a data agent is refused. Releases before 1.0.10 handed a Harness runtime the token itself in that state |
 | The data target's name (`coa_gateway_target`, default `coa`) is reserved | the console's create and delete of a gateway target | 409 `identity.target_reserved`; only the wiring tool makes and removes that target |
 
 **While the gateway bundle names no seal key, data calls through an attached interceptor
@@ -2746,8 +2742,9 @@ writing the bundle; if that reconcile could not write it, until the next one (at
 person reads a failed data tool call, and under it the Chat page's notice
 `seal_unavailable` ("the console could not seal this person's token
 for this gateway just now. Ask again in a few minutes"); asking again afterwards works,
-without signing in again. A gateway without the interceptor stays on the carried path
-until the attach step, which writes the bundle before it attaches the function.
+without signing in again. A gateway without the interceptor reads no data until the attach
+step (the notice then says `interceptor_missing`), which writes the bundle before it
+attaches the function.
 
 ### 15.2 Before the first attach — read-only
 
@@ -2762,7 +2759,12 @@ until the attach step, which writes the bundle before it attaches the function.
 3. The gateway target that carries the data target's name is the one the wiring tool made:
    an MCP-server target, outbound as the gateway's own role, whose endpoint is the data
    service's runtime. Anything else under that name: find out where it came from first.
-4. `sudo scripts/attach-interceptor.sh --root <Launchpad directory>` — the dry run prints the
+4. No CloudWatch Logs delivery of the gateway's `APPLICATION_LOGS` exists (`aws logs
+   describe-delivery-sources`, then `describe-deliveries`), nor one of the data service's
+   runtime: such a delivery records every data call's request with the asking person's token
+   in it, and the attach refuses a gateway that has one (`coa-delegation.md` §7, "What
+   AgentCore records of the call the token is on").
+5. `sudo scripts/attach-interceptor.sh --root <Launchpad directory>` — the dry run prints the
    `UpdateGateway` it would send and what it would create first.
 
 ### 15.3 Attaching, checking, going back
@@ -2781,7 +2783,9 @@ last update did not succeed, or it is not configured for this gateway and the da
 name; the hub cannot seal — no seal key, or the live gateway bundle does not name it; a
 target carries the data target's name and is not the data service (an MCP-server target
 called as the gateway's role at an AgentCore Runtime of this account and region — with
-`--coa-runtime-arn`, exactly that runtime). `lpcoa-deploy` then reads data once through the
+`--coa-runtime-arn`, exactly that runtime); AgentCore delivers application logs for the
+gateway or the data service's runtime. When the deliveries cannot be read the check does not
+fail for it and prints `NOT CONFIRMED` — which is not "none". `lpcoa-deploy` then reads data once through the
 sealed path as the smoke test account, when the deployment's inputs name one
 (`interceptor-smoke`: `coa-wiring smoke-user-token --require-interceptor`), and says what it
 skipped when they do not.
@@ -2792,7 +2796,9 @@ no engine is attached or the mode is `LOG_ONLY`, and denied under `ENFORCE`.
 
 Going back: `cd backend && uv run --frozen python scripts/attach_policy_interceptor.py
 --detach --apply` (with the host's environment) takes the function out of the request path
-and clears the ledger; the hub then hands the token to a Harness runtime (the carried path). The key objects
+and clears the ledger. That is for taking a broken function out of the way, not a way back
+to an earlier behaviour: from that moment no person's token is sent and no agent reads data
+through the gateway (`interceptor_missing`) until it is attached again. The key objects
 and the bucket-policy statement that stay behind are harmless.
 
 ### 15.4 Which deployed agents must be redeployed
@@ -2808,6 +2814,8 @@ whatever is done to them.
 Untested on a real gateway: that
 the keys the function writes reach COA's container unchanged; the added latency, warm and
 cold, and what a caller sees when the function times out or is throttled; whether the
-gateway hands a JSON-RPC batch to the interceptor; whether the gateway's own logs hold the
-rewritten request; that an `UpdateGateway` of a gateway with the COA target leaves every
+gateway hands a JSON-RPC batch to the interceptor; whether a runtime's application logs
+hold the request payload, as AgentCore's documentation says (the gateway's own application
+logs do hold the rewritten request, where they are delivered — measured on the 1.0.10
+candidate); that an `UpdateGateway` of a gateway with the COA target leaves every
 other field unchanged; that a plain `zip_runtime` agent receives a renewal in a long turn.

@@ -27,7 +27,7 @@ from app.evaluation.jobs import JobDone, JobSpec, JobStatus
 from app.evaluation.models import EvalEvaluator, EvalResult, OnlineEvalConfig, OnlineSample
 from app.services.strands_eval import jobs_online
 from tests.conftest import ws_ctx
-from tests.evaluation.fakes import FakeExecutor, FakeLogs, FakeModel
+from tests.evaluation.fakes import FakeExecutor, FakeLogs, FakeModel, PassingCodeLambda
 from tests.evaluation.test_online_configs import LOG_GROUP, SERVICE, ledger_row, make_agent
 
 FIXTURE = json.loads(
@@ -529,24 +529,14 @@ def test_handler_builds_every_evaluator_through_the_injected_judge_and_lambda():
         models[model_id] = FakeModel(structured=[{"score": 1.0, "reason": "good", "label": "good"}])
         return models[model_id]
 
-    class FakeLambda:
-        calls: list[dict] = []
-
-        def invoke(self, **kw):
-            self.calls.append(kw)
-            body = json.dumps({"label": "pass", "value": 1.0, "explanation": "ok"}).encode()
-
-            class _P:
-                def read(self):
-                    return body
-            return {"StatusCode": 200, "Payload": _P()}
+    code_lambda = PassingCodeLambda()
 
     jobs_online.run(job, JobSink(store, job), logs_client=_fixture_logs(),
-                    judge_factory=judge_factory, lambda_client=FakeLambda())
+                    judge_factory=judge_factory, lambda_client=code_lambda)
     assert list(models) == ["modelgw.kimi-k3"]  # the row's own model id, not the default
     by_key = {r["evaluator_id"]: r for r in _results(store)}
     assert by_key["cust_code"]["score"] == 1.0 and by_key["cust_code"]["level"] == "SESSION"
-    assert FakeLambda.calls and FakeLambda.calls[0]["FunctionName"].endswith(":function:f")
+    assert code_lambda.calls and code_lambda.calls[0]["FunctionName"].endswith(":function:f")
     assert by_key["cust_tone"]["level"] == "TRACE"
 
 

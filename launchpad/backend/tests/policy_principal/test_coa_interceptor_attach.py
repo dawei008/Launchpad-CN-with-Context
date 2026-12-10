@@ -191,7 +191,7 @@ def test_the_attach_step_refuses_while_the_platform_switch_is_off(seams, monkeyp
 def test_the_console_is_told_which_way_a_persons_token_travels(seams):
     with SessionLocal() as db:
         assert coa_gateway_identity.status(db, GW_A) == {
-            "target": "coa", "interceptor_attached": False, "path": "carried"}
+            "target": "coa", "interceptor_attached": False, "path": "none"}
     _attach(apply=True)
     with SessionLocal() as db:
         assert coa_gateway_identity.status(db, GW_A)["path"] == "sealed"
@@ -509,16 +509,19 @@ def test_the_gateway_view_says_when_the_interceptor_is_still_to_be_attached(
     control = seams["control"]
     # no COA target on the gateway: nothing to attach an interceptor for
     assert _data_identity() == {"target": "coa", "interceptor_attached": False,
-                                "path": "carried", "has_target": False,
+                                "path": "none", "has_target": False,
                                 "target_problem": None, "needs_attach": False}
     _with_coa_target(control, monkeypatch)
+    # … and from here on the view also says whether AgentCore records the gateway's requests
+    unrecorded = {"application_logs": {"state": "off", "resources": [],
+                                       "destination_types": []}}
     assert _data_identity() == {"target": "coa", "interceptor_attached": False,
-                                "path": "carried", "has_target": True,
-                                "target_problem": None, "needs_attach": True}
+                                "path": "none", "has_target": True,
+                                "target_problem": None, "needs_attach": True} | unrecorded
     _attach(apply=True)
     assert _data_identity() == {"target": "coa", "interceptor_attached": True,
                                 "path": "sealed", "has_target": True,
-                                "target_problem": None, "needs_attach": False}
+                                "target_problem": None, "needs_attach": False} | unrecorded
     # the view inside a list makes no call for it
     with SessionLocal() as db:
         assert "data_identity" not in policy_engines.attachment_view(db, GW_A)

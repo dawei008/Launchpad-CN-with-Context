@@ -93,6 +93,11 @@ const SSO_ERROR_KEYS: Record<string, string> = {
   "auth.oidc_denied": "auth.sso.denied",
 };
 
+/** The refusals that say the identity provider itself cannot be used (it does not answer,
+ *  or the console is not set up for it): the page then shows the way in that does not go
+ *  through it, the built-in administrator's form. Nobody else is shown that form. */
+const PROVIDER_FAULT_CODES = new Set(["auth.oidc_unavailable", "auth.oidc_misconfigured"]);
+
 /** Console copy for a refused provider sign-in. The protocol-level codes (state
  *  mismatch, failed exchange, invalid token, misconfiguration) and anything unknown
  *  share one line: the user can only retry or ask an administrator. */
@@ -104,6 +109,13 @@ export function ssoErrorKey(code: string): string {
  *  no reason to name: the cookie ran out, or it was removed by signing out in another tab. */
 export const SESSION_OVER_CODE = "auth.session_over";
 
+/** The console's own for "you signed out": the sign-in page after a sign-out says so, and
+ *  waits for a click instead of going on to the identity provider by itself. */
+export const SIGNED_OUT_CODE = "auth.signed_out";
+
+/** The console's own for "went to the provider by itself too often": see `autoStartAllowed`. */
+export const AUTO_STOPPED_CODE = "auth.auto_stopped";
+
 /** Why the person is on the sign-in page although they were signed in: the codes of
  *  `GET /api/auth/status` `session_ended`, and the console's own for "no reason named". */
 const ENDED_KEYS: Record<string, string> = {
@@ -112,6 +124,8 @@ const ENDED_KEYS: Record<string, string> = {
   "auth.account_removed": "auth.ended.removed",
   "auth.session_ended": "auth.ended.signedOut",
   [SESSION_OVER_CODE]: "auth.ended.expired",
+  [SIGNED_OUT_CODE]: "auth.ended.self",
+  [AUTO_STOPPED_CODE]: "auth.ended.autoStopped",
 };
 
 /** Console copy for an ended session; anything unknown reads as the general sentence. */
@@ -130,9 +144,10 @@ function sameAccess(a: AuthStatus, b: AuthStatus): boolean {
   );
 }
 
-/** The built-in administrator's local form is not offered on the sign-in page: it opens
- *  by its own address, the sign-in page of any console address with `?auth=local`. The
- *  operator's manual names `LOCAL_SIGN_IN_URL`; nobody else needs to know it is there. */
+/** The built-in administrator's local form opens by its own address, the sign-in page of
+ *  any console address with `?auth=local` (the console then does not go on to the provider).
+ *  The operator's manual names `LOCAL_SIGN_IN_URL`, and the page links to it only when a
+ *  sign-in came back saying the provider cannot be used; nobody else is shown it. */
 const LOCAL_SIGN_IN_PARAM = "auth";
 const LOCAL_SIGN_IN_VALUE = "local";
 export const LOCAL_SIGN_IN_URL = `/?${LOCAL_SIGN_IN_PARAM}=${LOCAL_SIGN_IN_VALUE}`;
@@ -162,18 +177,94 @@ export function ssoLoginHref(loginUrl: string, location: Pick<Location, "pathnam
   return `${loginUrl}?next=${encodeURIComponent(next)}`;
 }
 
-/** Leaving the console for the identity provider's end-session page. A property of an
- *  object so a test can replace it (jsdom's `location.assign` cannot be spied on). */
+/** Leaving the console for the identity provider: its end-session page (`assign`), or its
+ *  sign-in when the console opens without a session (`replace`: the console's own address
+ *  does not stay in the history, so "back" from the provider does not bounce straight back
+ *  to it). Properties of an object so a test can replace them (jsdom's `location` methods
+ *  cannot be spied on). */
 export const browserNavigation = {
   assign: (url: string) => window.location.assign(url),
+  replace: (url: string) => window.location.replace(url),
 };
+
+/** Set in this tab just before the browser leaves for the provider's end-session page, which
+ *  sends it back to the console's first address; taken by the console's first read of the
+ *  session there, so that the page that opens says "signed out" and does not go straight on
+ *  to the provider's sign-in. Per tab (`sessionStorage`), read once. */
+const SIGNED_OUT_MARK = "console.signedOut";
+
+function markSignedOut(): void {
+  try {
+    window.sessionStorage.setItem(SIGNED_OUT_MARK, "1");
+  } catch {
+    // no storage in this browser: the provider's sign-in page opens after the sign-out,
+    // which asks for the password again (its session was ended)
+  }
+}
+
+function takeSignedOutMark(): boolean {
+  try {
+    const marked = window.sessionStorage.getItem(SIGNED_OUT_MARK) === "1";
+    window.sessionStorage.removeItem(SIGNED_OUT_MARK);
+    return marked;
+  } catch {
+    return false;
+  }
+}
+
+/** The brake on going to the provider by itself: a browser (all its tabs: `localStorage`)
+ *  that did so `AUTO_STARTS_MOST` times within `AUTO_STARTS_WINDOW_MS` stops on the
+ *  console's page and says why, with the button to go on by hand. Restoring a few tabs at
+ *  once stays under it; a sign-in that keeps coming back without a session does not. */
+const AUTO_STARTS_KEY = "console.autoSignIns";
+export const AUTO_STARTS_MOST = 6;
+export const AUTO_STARTS_WINDOW_MS = 60_000;
+
+/** Count one automatic start, unless the brake holds. Without storage there is no count. */
+export function autoStartAllowed(now = Date.now()): boolean {
+  try {
+    const stored: unknown = JSON.parse(window.localStorage.getItem(AUTO_STARTS_KEY) ?? "[]");
+    const recent = (Array.isArray(stored) ? stored : []).filter(
+      (at): at is number => typeof at === "number" && at <= now && now - at < AUTO_STARTS_WINDOW_MS,
+    );
+    if (recent.length >= AUTO_STARTS_MOST) return false;
+    window.localStorage.setItem(AUTO_STARTS_KEY, JSON.stringify([...recent, now]));
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Whether the console, opened without a session, sends the browser straight on to the
+ * identity provider's sign-in, where the login name, the password and "apply for an account"
+ * are on one page (the last at the bundled provider, while its registration page is open),
+ * instead of showing its own sign-in page first. Only when the console has nothing to say:
+ * a provider is configured, no session ended for a reason, no refused sign-in came back
+ * (`auth_error`: an outage among them, so a provider that is down is told on this page and
+ * never answered with a loop), the built-in administrator's form was not asked for, and the
+ * person did not just sign out. Asked of the first read only: a session that ends under an
+ * open page shows the page.
+ */
+export function goesStraightToProvider(
+  status: AuthStatus,
+  location: Pick<Location, "search">,
+  signedOut: boolean,
+): boolean {
+  if (!status.auth_required || status.authenticated || !status.sso_login_url) return false;
+  if (status.session_ended || signedOut) return false;
+  const params = new URLSearchParams(location.search);
+  return !params.has(SSO_ERROR_PARAM) && params.get(LOCAL_SIGN_IN_PARAM) !== LOCAL_SIGN_IN_VALUE;
+}
 
 export function AuthGate({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus | null>(null);
-  // why the person is on the sign-in page although they had a session; null = no reason
-  // to give (they are simply not signed in, or signed out themselves)
+  // why the person is on the sign-in page although they had a session, or that they signed
+  // out; null = nothing to say (they are simply not signed in)
   const [ended, setEnded] = useState<string | null>(null);
   const [accessChanged, setAccessChanged] = useState(0);
+  // on the way to the identity provider's sign-in: the spinner stays until the page unloads
+  const [leaving, setLeaving] = useState(false);
   const lastRead = useRef(0);
   const reading = useRef(false);
 
@@ -184,8 +275,21 @@ export function AuthGate({ children }: { children: ReactNode }) {
       .then((next) => {
         if (!active) return;
         lastRead.current = Date.now();
+        const signedOut = takeSignedOutMark();
+        const straight = goesStraightToProvider(next, window.location, signedOut);
+        if (straight && next.sso_login_url && autoStartAllowed()) {
+          setLeaving(true);
+          browserNavigation.replace(ssoLoginHref(next.sso_login_url, window.location));
+          return;
+        }
         setStatus(next);
-        setEnded(next.auth_required && !next.authenticated ? next.session_ended ?? null : null);
+        setEnded(
+          straight
+            ? AUTO_STOPPED_CODE
+            : next.auth_required && !next.authenticated
+              ? next.session_ended ?? (signedOut ? SIGNED_OUT_CODE : null)
+              : null,
+        );
       })
       .catch(() => {
         if (active) setStatus(AUTH_DISABLED);
@@ -279,10 +383,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
     } finally {
       // A session that came from the identity provider leaves the provider's own
       // session behind; without visiting its end-session page the next "sign in"
-      // would be silent. The provider redirects back to the console afterwards.
-      if (providerLogout) browserNavigation.assign(providerLogout);
-      else {
-        setEnded(null); // the person's own doing: nothing to explain
+      // would be silent. The provider redirects back to the console afterwards, and the
+      // console that opens then says "signed out" rather than going on to the provider.
+      if (providerLogout) {
+        markSignedOut();
+        browserNavigation.assign(providerLogout);
+      } else {
+        setEnded(SIGNED_OUT_CODE);
         setStatus(LOGGED_OUT);
       }
     }
@@ -316,6 +423,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   const watch = useMemo(() => ({ accessChanged, refreshAccess }), [accessChanged, refreshAccess]);
 
+  if (leaving) return <AuthLoading label="auth.leavingForSso" />;
   if (status === null) return <AuthLoading />;
   if (status.auth_required && !status.authenticated) {
     return (
@@ -334,9 +442,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
   );
 }
 
-function AuthLoading() {
+function AuthLoading({ label = "auth.checking" }: { label?: string }) {
   const { t } = useTranslation();
-  return <V2AuthLoading label={t("auth.checking")} reason="auth" />;
+  return <V2AuthLoading label={t(label)} reason="auth" />;
 }
 
 /** The console's create → deploy → invoke → observe loop, beside the form. */
@@ -363,8 +471,9 @@ function LoginPage({
 }) {
   const { t } = useTranslation();
   // With a provider the page offers ONE button. The built-in administrator's local form
-  // (the way in while the provider is down) is not on it: it opens by `LOCAL_SIGN_IN_URL`,
-  // and the parameter stays in the address while the form shows, so a reload keeps it.
+  // (the way in while the provider is down) opens by `LOCAL_SIGN_IN_URL`, linked from the
+  // page only after a sign-in that found the provider unusable; the parameter stays in the
+  // address while the form shows, so a reload keeps it.
   const [localForm, setLocalForm] = useState(
     () => new URLSearchParams(window.location.search).get(LOCAL_SIGN_IN_PARAM) === LOCAL_SIGN_IN_VALUE,
   );
@@ -480,6 +589,14 @@ function SsoSignIn({
         {t("auth.sso.signIn")}
       </a>
       {applyUrl ? <ApplyForAccount applyUrl={applyUrl} /> : null}
+      {errorCode && PROVIDER_FAULT_CODES.has(errorCode) ? (
+        <p className="v2-auth-alt" data-testid="auth-local-way">
+          <span>{t("auth.local.whileDown")}</span>{" "}
+          <a className="v2-link" href={LOCAL_SIGN_IN_URL} data-testid="auth-local-link">
+            {t("auth.local.title")}
+          </a>
+        </p>
+      ) : null}
     </div>
   );
 }

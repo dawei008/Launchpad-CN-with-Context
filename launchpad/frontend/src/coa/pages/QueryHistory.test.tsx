@@ -192,7 +192,7 @@ describe("QueryHistory — list rendering (contract example §4.2)", () => {
     expect(table.findRows()).toHaveLength(1);
     const row = table.findRows()[0].getElement();
     expect(row).toHaveTextContent("上个月各地区的退货率是多少？");
-    expect(row).toHaveTextContent("MCP (service identity)");
+    expect(row).toHaveTextContent("MCP (an Agent, as the asker)");
     expect(row).toHaveTextContent("Tier 2 — NL→SQL");
     expect(row).toHaveTextContent("Answered");
     expect(row).toHaveTextContent("3,412 ms");

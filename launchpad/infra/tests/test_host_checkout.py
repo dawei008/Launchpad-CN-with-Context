@@ -60,7 +60,7 @@ TREE = {
     "launchpad/infra/app.py": "# cdk app\n",
     "launchpad/infra/ec2/bootstrap-host.sh": "#!/bin/bash\n",
     "launchpad/scripts/host-update.sh": "#!/bin/bash\n",
-    "launchpad/samples/kb_docs/aurora-deck-overview.md": "# sample\n",
+    "launchpad/samples/skills/README.md": "# sample\n",
     "launchpad/config/deploy-cn.example.json": "{}\n",
     "launchpad/policy-engine/README.md": "engine\n",
     "launchpad/docs/architecture.md": "docs\n",

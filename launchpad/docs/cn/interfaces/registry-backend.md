@@ -139,8 +139,8 @@ run of Chinese characters is one token (a skill described as
 `services/registry_search.py`:
 
 - the backend's literal hits first, marked `match: "keyword"`;
-- then, on the active embedding row (`embedding_backend`, the model memory and knowledge
-  bases use), at most 10 other records the caller may see, ordered by cosine similarity of
+- then, on the active embedding row (`embedding_backend`, the model long-term memory
+  uses), at most 10 other records the caller may see, ordered by cosine similarity of
   the query and each record's text (name, description, `build_search_text`), marked
   `match: "semantic"` with `score`. No threshold: what counts as near differs between
   embedding models, so the answer is an ordering with its figures;

@@ -431,28 +431,24 @@ def hermetic_registry_search(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def hermetic_kb_cleanup(monkeypatch):
-    """A KB delete whose storage cleanup fails files a `kb_cleanup` job and starts a
-    daemon thread that sleeps 5/30/120 s between retries. The suite never wants
-    a real thread or a real sleep: the starter records nothing and the sleeper returns at
-    once. `tests/test_kb_cleanup.py` overrides both to run the target inline."""
-    from app.services import kb_cleanup
+def hermetic_kb_retirement(monkeypatch):
+    """The backend's start hands the storage of retired knowledge bases to a daemon thread
+    that talks to S3 and OpenSearch; the suite never starts it (`tests/test_kb_retirement.py`
+    drives the steps directly)."""
+    from app.services import kb_retirement
 
-    monkeypatch.setattr(kb_cleanup, "_SPAWN", lambda target, name: None)
-    monkeypatch.setattr(kb_cleanup, "_SLEEP", lambda seconds: None)
+    monkeypatch.setattr(kb_retirement, "_SPAWN", lambda target: None)
 
 
 @pytest.fixture(autouse=True)
 def reset_feature_backends():
-    """No memory/registry/knowledge backend is registered in this build; a test that
+    """No memory/registry backend is registered in this build; a test that
     installs a fake must not leak it into the next one. Reset before AND after: some
     module registers a backend as an import-time side effect, so a test asserting
     `feature.unavailable` can see a leftover backend if it happens to run first in a
     fresh process, before any post-test reset has ever run."""
     from app.routers import registry as registry_router
     from app.services import (
-        knowledge_backend,
-        knowledge_selfhosted,
         memory_backend,
         model_registry,
         policy_backend,
@@ -464,15 +460,11 @@ def reset_feature_backends():
     def reset() -> None:
         memory_backend.set_backend(None)
         registry_backend.set_backend(None)
-        knowledge_backend.set_backend(None)
         # the Cedar engine slot, the per-workspace compiled-set cache and the
         # publish listeners are process-level too.
         policy_backend.set_backend(None)
         policy_cedar.invalidate()
         policy_store.clear_change_listeners()
-        # The KB detail's ingestion-job cache is process-level too; a
-        # `[]` cached by one test's detail read must not shadow another test's job.
-        knowledge_selfhosted.reset_jobs_cache()
         # The attachables catalogue is a process-level TTL cache; a test that warmed it
         # would otherwise hand the next test a 200 off the cache even with the backend
         # cleared.
@@ -526,6 +518,25 @@ def hermetic_log_retention(monkeypatch):
 
     monkeypatch.setattr(log_retention, "apply_runtime_log_retention", record)
     return asked
+
+
+@pytest.fixture(autouse=True)
+def hermetic_gateway_log_delivery(monkeypatch):
+    """the attach step, its check and the gateway's page ask CloudWatch Logs whether
+    AgentCore delivers application logs for the gateway (`gateway_log_delivery`). A test
+    that stubs the control plane only must never build a real logs client, so the suite
+    answers "no delivery source"; `tests/policy_principal/test_gateway_application_logs.py`
+    puts its own client behind the reader."""
+    from app.services import gateway_log_delivery
+
+    class NoDeliveries:
+        def describe_delivery_sources(self, **_kw):
+            return {"deliverySources": []}
+
+        def describe_deliveries(self, **_kw):
+            return {"deliveries": []}
+
+    monkeypatch.setattr(gateway_log_delivery, "_logs_client", lambda _ctx: NoDeliveries())
 
 
 @pytest.fixture(autouse=True)

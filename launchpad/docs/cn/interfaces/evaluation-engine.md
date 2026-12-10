@@ -1868,7 +1868,7 @@ without its `lambda-revision-review` route.
 1. The model is the `agent_default` model role, built by `aws_clients.build_chat_model`
    for the creator's principal. No role of its own, no installed preset.
 2. The input is the Agent's stored spec (system prompt, runtime tool names from
-   `evaluation/agent_tools`, skills, knowledge bases), the person's two optional statements
+   `evaluation/agent_tools`, skills), the person's two optional statements
    (what it must do well, what it must never do) and up to five seed conversations.
 3. A seed conversation is one the caller may read: their own chat session with that Agent
    (`session_visibility.own_clause`), any session for an administrator. Its text is read
@@ -4037,8 +4037,8 @@ spec. It uses the same sources the renderers use:
 
 | method | names |
 |---|---|
-| `harness` | the selected native tools; `BUILTIN_RUNTIME_TOOLS` of each builtin ref; `skills` when Skills are mounted; `kb_search` / `kb_deep_search` with knowledge bases; `ask_<peer>` per A2A ref; each Gateway ref's declared `config.tools` behind the alias, `launchpad_gw_<tool>` (a ref without a declared list matches the pattern `launchpad_gw_<record>___*`); a remote MCP server matches `<server>_*` |
-| `zip_runtime` (template-rendered) | the toolkits' functions; the KB tools; `ask_<peer>`; a rest tool's function name (`-` → `_`); Gateway names **without** the alias (`<record>___<tool>`, or `<record>___*`) |
+| `harness` | the selected native tools; `BUILTIN_RUNTIME_TOOLS` of each builtin ref; `skills` when Skills are mounted; `ask_<peer>` per A2A ref; each Gateway ref's declared `config.tools` behind the alias, `launchpad_gw_<tool>` (a ref without a declared list matches the pattern `launchpad_gw_<record>___*`); a remote MCP server matches `<server>_*` |
+| `zip_runtime` (template-rendered) | the toolkits' functions; `ask_<peer>`; a rest tool's function name (`-` → `_`); Gateway names **without** the alias (`<record>___<tool>`, or `<record>___*`) |
 | anything else | **open**: `byoc`, `container`, a `zip_runtime` spec with its own `code_bundle` or an MCP ref, and a spec with no `method` (imported / discovered runtimes). The platform did not render these tools, so nothing is checked |
 
 The check runs at three points:

@@ -20,7 +20,6 @@ from botocore.exceptions import ReadTimeoutError
 
 import app.services.invoke as invoke_service
 from app.core.errors import AppError, reported_error
-from app.routers import knowledge as knowledge_router
 from app.routers.tools import _demo_failure_reason
 from app.services import policy_bundle
 from app.services.opensearch_http import OpenSearchError
@@ -97,32 +96,6 @@ def test_a_failed_role_assumption_answers_the_platforms_hint_on_a_console_route(
         "stack parameter), and whether either role was recreated."
     )
     assert any(AWS_TEXT in record.getMessage() for record in caplog.records), caplog.text
-
-
-@pytest.mark.parametrize(
-    "failure",
-    [OpenSearchError(400, OS_BODY), _client_error("InternalServerException", "Retrieve"),
-     RuntimeError(f"pool exhausted for {ENDPOINT}")],
-    ids=["opensearch-unmapped", "aws-unmapped", "local"],
-)
-def test_kb_unavailable_is_a_static_sentence(failure, caplog):
-    """`routers/knowledge._guard`: the 502 fallback does not embed `str(exc)` — the raw
-    OpenSearch body, botocore's whole sentence."""
-
-    def boom():
-        raise failure
-
-    with caplog.at_level(logging.WARNING), pytest.raises(AppError) as told:
-        knowledge_router._guard(boom)
-    err = told.value
-    assert (err.status_code, err.code, err.message) == (
-        502, "kb.unavailable", "knowledge base lookup failed")
-    assert err.detail["error_type"] == type(failure).__name__
-    if not isinstance(failure, RuntimeError):  # a local exception's own text may be told
-        _clean(err.message + str(err.detail), "kb.unavailable")
-    if isinstance(failure, OpenSearchError):
-        assert err.detail["reason"] == "OpenSearchError: HTTP 400"
-        _clean(caplog.text, "the log of an OpenSearch failure (a body may quote records)")
 
 
 class _RefusingS3:

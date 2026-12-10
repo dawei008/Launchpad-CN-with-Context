@@ -52,7 +52,7 @@ cp node_modules/@aws/agentcore/dist/assets/python/http/strands/base/main.py \
 | id | anchor (in `main.py.tmpl` unless noted) | consumer |
 |---|---|---|
 | A1 | `DEFAULT_SYSTEM_PROMPT = """…"""` constant **and** `system_prompt=DEFAULT_SYSTEM_PROMPT` | `harness_convert.graft_config_bundle` |
-| A2 | module-scope line `tools = []` | `graft_direct_kb_tools`, `graft_native_tools`, `graft_tool_module` (builtins; and the A2A consumer module — see §A2A consumer graft) |
+| A2 | module-scope line `tools = []` | `graft_native_tools`, `graft_tool_module` (builtins; and the A2A consumer module — see §A2A consumer graft) |
 | A3 | exactly one `agent = get_or_create_agent(session_id, user_id, _skill_plugins)` statement on its own line (the renderer also accepts the three sibling shapes `_agent_assignment` lists) | `graft_config_bundle` (apply-call insertion) |
 | A4 | `main.py.tmpl` has a module-scope `mcp_clients = []`; `mcp_client/client.py.tmpl` exists, imports `MCPClient`/`streamablehttp_client`, and contains NO `MCPClient(` constructor call; it need not define `get_all_gateway_mcp_clients()` — `harness_convert.graft_missing_gateway_clients` ADDS the function (and the import + `mcp_clients += …` line in main) when the spec carries gateway/MCP tools, and must not duplicate it if a future export already defines it | `graft_missing_gateway_clients`, `graft_lazy_gateway_token`, `graft_gateway_softfail` |
 | A5 | one `@app.entrypoint` `async def invoke(payload, context)` whose body has `prompt = _extract_prompt(payload)` on its own line before the single `agent.stream_async(prompt)` loop | `graft_runtime_attachments` |
@@ -108,7 +108,7 @@ signed with the bundle's own execution role — `agent_iam` Sid `A2AInvokeMounte
 derives the peer `runtimeSessionId` from `BedrockAgentCoreContext.get_session_id()` (the
 Harness entrypoint has no bind hook; the Strands template binds per turn). The generated
 descriptions join `DEFAULT_TOOL_DESCRIPTIONS` and the prompt gains the `## Other agents`
-section, like the KB tools. The graft needs no anchor of its own and the module lives outside
+section. The graft needs no anchor of its own and the module lives outside
 `harness_runtime/` (the self-check counts 7 vendored files); `check_template`'s probe
 spec mounts one peer so the gate renders and compiles the graft. `bundle.notes["a2a_agents"]`
 reports it. `strands_tools.a2a_client` is deliberately not used — it speaks raw HTTP A2A at a
@@ -116,7 +116,7 @@ URL and cannot reach an AWS_IAM AgentCore peer.
 
 ## How it is rendered (summary; authoritative code in `deployer/harness_local.py`)
 
-load files (strip `.tmpl`, add `__init__.py`) → KB tools (A2) → native tools (A2,
+load files (strip `.tmpl`, add `__init__.py`) → A2A peers (A2) → native tools (A2,
 `_cli/*.hbs`) → builtin tools (A2) → config bundle (A1, A3) → attachments (A5) → actor
 (A7) → memory import + hooks append + recall prepend (A10–A12, `graft_memory`) → loop bounds (A8) → skills (A6) → gateway / remote-MCP client construction (the
 export's scaffold defines no clients; `graft_missing_gateway_clients` adds
@@ -130,8 +130,8 @@ the model block) → requirements = platform base + `requirements.txt.tmpl` + sp
 ## Builtin tools (code-interpreter, browser)
 
 An AgentCore builtin tool config (`ToolRef type=builtin`) is rendered as ONE sibling module
-per builtin, grafted on A2 with its own markers (`graft_tool_module`; shape of the KB / A2A
-grafts) and imported into `tools.extend([...])`. The table is
+per builtin, grafted on A2 with its own markers (`graft_tool_module`; shape of the A2A
+graft) and imported into `tools.extend([...])`. The table is
 `deployer/harness_local.BUILTIN_MODULES`, one entry per key of
 `harness_tool_access.BUILTIN_RUNTIME_TOOLS` (a test asserts parity):
 
@@ -287,7 +287,7 @@ proves the sliced block is self-contained (`json` is imported inside the functio
 The sliced block also carries the tool input-schema normalizer, inlined from
 `backend/app/templates/tool_schema.py`. `load_model()` therefore returns a model whose
 `stream` normalizes every tool spec first: `oneOf` → `anyOf`, no `discriminator`, no
-`binary`/`byte` `format`. This covers the code-interpreter builtin, the KB tools, the
+`binary`/`byte` `format`. This covers the code-interpreter builtin, the
 gateway / remote-MCP tools and the skills tool alike. The rules and the tests
 are in `model-credential.md` § *Tool schemas*.
 
@@ -303,7 +303,7 @@ an open-source agent runtime, driven through its Python SDK (`deepseek-harness-s
 
 **One bundle, another loop.** `render_harness_bundle` renders the DeepSeek template exactly
 as the self-built Harness — model block, Gateway MCP clients (SigV4 + principal carrier),
-knowledge-base tools, builtins, A2A peers, `launchpad_memory.py`, the skills fetcher, the
+builtins, A2A peers, `launchpad_memory.py`, the skills fetcher, the
 config-bundle reader — and then `harness_dsh.graft_engine` adds three files and one block:
 
 | File in the bundle | Source | Role |
@@ -329,11 +329,11 @@ RSS 72 MB. No container path, no ECR, no CodeBuild.
 | Feature | DeepSeek template |
 |---|---|
 | Model | the agent's catalog model on its **OpenAI-compatible** provider (LiteLLM): `base_url` / `api_model_name` from the rendered descriptor, the key from AgentCore Identity (`_resolve_api_key`), passed to the dsh subprocess in its environment only |
-| Tools | every tool the bundle's `tools` list holds (Gateway targets, `kb_search` / `kb_deep_search`, builtins, native tools, A2A peers) is loaded through Strands' `ToolRegistry` and served over the bridge as `mcp__launchpad__<name>`; frames and spans carry the platform name. A name dsh would rewrite (> 64 chars with the prefix, unusual characters) gets a stable alias. Tool-description overrides (config bundles) apply |
+| Tools | every tool the bundle's `tools` list holds (Gateway targets, builtins, native tools, A2A peers) is loaded through Strands' `ToolRegistry` and served over the bridge as `mcp__launchpad__<name>`; frames and spans carry the platform name. A name dsh would rewrite (> 64 chars with the prefix, unusual characters) gets a stable alias. Tool-description overrides (config bundles) apply |
 | Gateway policy | unchanged: the bridge executes the bundle's own MCP clients, so the SigV4 transport and the principal carrier (`_meta` + policy-session header) ride every `tools/call` |
 | Skills | the agent's S3 skill bundles are fetched once per runtime lifetime by `skills/fetcher.py` and handed to dsh as `skill-filesystem.customSkillDirs` (dsh's own `skill` tool) |
 | Memory | recall runs before the turn and rides in the turn's input as a `<known_user_context>` block; after an answered turn the library's own hook writes the turn event and the extraction message with the ORIGINAL prompt. Short-term: the dsh session log lives on `/tmp` (its backend needs `link(2)`) and is mirrored to `<prefix>/<store>/<actor>/session_<sid>/dsh/` after every turn; an empty live root is restored from it, so a recycled microVM resumes the conversation (`resume_session`) |
-| Prompt | `resolve_system_prompt()` (KB / A2A sections, config bundle) becomes the dsh persona (`includeHarnessIdentity: false`); `{{` / `}}` are neutralised (the persona is a strict template). A changed prompt or tool description starts a new runtime lifetime on the same session id |
+| Prompt | `resolve_system_prompt()` (A2A section, config bundle) becomes the dsh persona (`includeHarnessIdentity: false`); `{{` / `}}` are neutralised (the persona is a strict template). A changed prompt or tool description starts a new runtime lifetime on the same session id |
 | Traces | `invoke_agent` / `chat` / `execute_tool` spans through the Strands tracer (scope `strands.telemetry.tracer`), so the Observability page and evaluations map them like any Harness agent; `launchpad.harness_template=deepseek` on the agent span. dsh's own vendor telemetry is off |
 | Stream | `delta` once per model step (dsh's SDK wire has no token deltas), `tool` / `tool_input` / `tool_result` (bounded, redacted), `heartbeat` every 15 s, `truncated` on a token-limit stop |
 

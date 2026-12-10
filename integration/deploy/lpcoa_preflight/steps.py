@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from .aws import Reader
+from .aws import AwsError, Reader
 from .guard import FIRST_GENERATION, MODEL_KEY_PARAMETER, Names, is_filled
 
 READY = ("CREATE_COMPLETE", "UPDATE_COMPLETE")
@@ -92,6 +92,8 @@ class Run:
     names: Names
     checks: list[dict[str, Any]] = field(default_factory=list)
     skipped: list[dict[str, Any]] = field(default_factory=list)
+    #: 该查而没能读到的：不算过，也不算不过；摘要里单独说“没能确认”，不能被读成“没有问题”。
+    unconfirmed: list[dict[str, Any]] = field(default_factory=list)
     data: dict[str, Any] = field(default_factory=dict)
     #: 这次检查的"现在"，只用来算证书还剩多少天。
     now: dt.datetime = field(default_factory=lambda: dt.datetime.now(dt.timezone.utc))
@@ -110,6 +112,9 @@ class Run:
 
     def skip(self, check_id: str, reason: str) -> None:
         self.skipped.append({"id": check_id, "reason": reason})
+
+    def unconfirm(self, check_id: str, reason: str) -> None:
+        self.unconfirmed.append({"id": check_id, "reason": reason})
 
     def stacks(self) -> dict[str, dict[str, Any]]:
         """区域里全部未删除的栈，按名字。一次检查里只读一遍。"""
@@ -464,6 +469,62 @@ def gateway_role(run: Run, *, detail: dict[str, Any] | None = None, check_gatewa
         run.data["gateway_role_created"] = role["Role"].get("CreateDate")
     if check_gateway and detail is not None:
         run.check("gateway.role_matches_variable", detail.get("roleArn") == wanted, "网关用的角色就是 LPCOA_GATEWAY_ROLE_ARN", detail.get("roleArn") == wanted)
+
+
+APPLICATION_LOGS = "APPLICATION_LOGS"
+
+
+def gateway_application_logs(run: Run, detail: dict[str, Any] | None) -> None:
+    """AgentCore 没有在投递这套环境的网关（和专用 runtime）的应用日志。
+
+    拦截器把提问人的数据令牌写在发给数据服务的请求上。网关的应用日志逐条记下它发出去的请求，连请求体
+    （``body.requestBody``），令牌就在里面；AgentCore 的文档写明 runtime 的应用日志也带请求体（``request_payload``）。
+    这种投递默认没有，产品也不建；有人在 AgentCore 控制台或用 ``logs:PutDeliverySource``、``CreateDelivery`` 开了才有。
+
+    读的是投递的配置（两个列举操作），不读任何一行日志。读不到（没有这两个动作的权限、接口一时不可用）不是“没有开”：
+    记成没能确认，这一步不因此不过。只有投递源、没有投递的不算：那样什么都没有记。
+    """
+    try:
+        sources = run.reader.call("logs", "DescribeDeliverySources", key="deliverySources")
+        run.reader.follow_up("logs:DescribeDeliveries，只在有投递源点了这套环境的网关或专用 runtime 的应用日志时")
+        if run.planning or detail is None:
+            return
+        # 资源本身，或者它下面的东西（runtime 的端点）；只是开头相同的另一个网关不算
+        watched = {f":gateway/{detail.get('gatewayId')}": "网关"}
+        runtime = run.var("LPCOA_SERVICE_RUNTIME_ARN")
+        if is_filled(runtime):
+            watched[runtime] = "专用 runtime"
+        named: dict[str, str] = {}
+        for row in sources:
+            if row.get("logType") != APPLICATION_LOGS:
+                continue
+            for arn in map(str, row.get("resourceArns") or []):
+                for tail, what in watched.items():
+                    if arn.endswith(tail) or f"{tail}/" in arn:
+                        named[str(row.get("name"))] = what
+        deliveries = run.reader.call("logs", "DescribeDeliveries", key="deliveries") if named else []
+    except AwsError as error:
+        run.unconfirm(
+            "gateway.application_logs_not_delivered",
+            f"没能确认 AgentCore 有没有在投递这套环境的网关或专用 runtime 的应用日志（{error.service}:{error.operation} 报错 {error.code}）。"
+            "这不等于没有开：开着的话，每一次查数调用的请求连同提问人的数据令牌都会被记进日志目标。"
+            "换一个读得到的身份自己看：aws logs describe-delivery-sources，列出的投递源里有没有 logType 是 APPLICATION_LOGS、"
+            "resourceArns 是这个网关或专用 runtime 的；部署身份挂的是最小权限策略时，换成这一版生成的两份就读得到",
+        )  # fmt: skip
+        return
+    found = [
+        {"资源": named[str(row.get("deliverySourceName"))], "投递": row.get("id"), "投递源": row.get("deliverySourceName"),
+         "目标类型": row.get("deliveryDestinationType"), "投递目标": str(row.get("deliveryDestinationArn") or "").rsplit(":", 1)[-1]}
+        for row in deliveries
+        if str(row.get("deliverySourceName")) in named
+    ]  # fmt: skip
+    run.check(
+        "gateway.application_logs_not_delivered", not found,
+        "AgentCore 没有在投递这套环境的网关或专用 runtime 的应用日志（那份日志逐条记下查数调用的请求，提问人的数据令牌在请求里，15 分钟内有效）。"
+        "开着的先由账户的管理员删掉这项投递和它的投递源（下面列着它们的名字）；"
+        "删的命令、已经记下的日志怎么处理，见部署手册常见问题的“网关的应用日志”",
+        found,
+    )  # fmt: skip
 
 
 # ---- 各步骤 -----------------------------------------------------------------------------
@@ -1034,6 +1095,7 @@ def post_launchpad(run: Run) -> None:
     base = run.stack(names.lp_stack("launchpad-base"))
     detail = gateway(run)
     gateway_role(run, detail=detail, check_gateway=True)
+    gateway_application_logs(run, detail)
     console = run.reader.optional(
         "ec2", "DescribeAddresses", key="Addresses", missing=("InvalidAllocationID.NotFound",),
         AllocationIds=[run.var("LPCOA_CONSOLE_EIP_ALLOCATION_ID")],

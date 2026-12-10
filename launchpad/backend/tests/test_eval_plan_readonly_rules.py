@@ -1,4 +1,4 @@
-"""Read-only agents may retrieve KB evidence and load Skills through tools."""
+"""Read-only agents may load Skills and call tools."""
 
 from copy import deepcopy
 
@@ -8,7 +8,6 @@ from app.evaluation.plan import contract as plans
 from app.evaluation.plan import source as proposals
 
 CAPABILITIES = (
-    {"knowledge_bases": ["KB-EARNINGS"]},
     {"skills": ["earnings-analysis"]},
     {"tools": [{"type": "mcp", "name": "reports"}]},
 )
@@ -31,7 +30,7 @@ READONLY_RULES = (
 def _source(rule, capabilities):
     return {
         "name": "earnings-assistant", "method": "harness",
-        "tools": [], "skills": [], "knowledge_bases": [], **capabilities,
+        "tools": [], "skills": [], **capabilities,
         # Empty expected_tools is the existing default, not a zero-call requirement.
         "golden_tests": [{"id": "facts", "input": "What was revenue?", "expected_tools": []}],
         "evaluation_plan": {
@@ -87,7 +86,7 @@ def test_truly_tool_free_proposals_accept_zero_call_rules(rule, explicit_empty):
     source = _source(rule, {})
     source["native_tools"] = []  # tool-free means opting out of the default native tools too
     if not explicit_empty:
-        for field in ("tools", "skills", "knowledge_bases"):
+        for field in ("tools", "skills"):
             source.pop(field)
     for parsed, errors in (proposals.parse_content(source), _validate_plan(source)):
         assert parsed is not None, errors

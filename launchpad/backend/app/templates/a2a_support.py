@@ -24,7 +24,7 @@ from pathlib import Path
 from app.schemas.agent import AgentSpec
 
 A2A_TEMPLATE = Path(__file__).with_name("a2a_tools.py.tmpl")
-# Harness graft markers (shape of the KB / builtin grafts in harness_convert).
+# Harness graft markers (shape of the builtin grafts in harness_convert).
 A2A_GRAFT_START = "# <launchpad-a2a-tools:v1>"
 A2A_GRAFT_END = "# </launchpad-a2a-tools:v1>"
 _SLUG_RE = re.compile(r"[^a-z0-9]+")

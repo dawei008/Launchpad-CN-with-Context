@@ -223,6 +223,16 @@ def test_a_default_can_be_overridden_and_a_produced_value_cannot() -> None:
         assert f"{name} 不用给" in refused.value.problems[0]
 
 
+def test_the_file_named_in_a_refusal_stands_apart_from_the_chinese_around_it() -> None:
+    """文件名两边各空一格（“从 old-up.env 里”）；没有文件名时说“从输入文件里”，不空格。"""
+    name = sorted(upinput.NOT_GIVEN)[0]
+    for source, expected in (("old-up.env", "从 old-up.env 里去掉这一行"), (None, "从输入文件里去掉这一行")):
+        for line in (f"{name}='x'\n", "LPCOA_NO_SUCH_INPUT='x'\n"):
+            with pytest.raises(guard.Refused) as refused:
+                upinput.parse(FILLED + line, **({"source": source} if source else {}))
+            assert refused.value.problems[0].endswith(expected), refused.value.problems[0]
+
+
 def test_the_secret_is_named_never_given() -> None:
     for bad in ("sk-live-0123456789 abcdef", "arn:aws-cn:s3:::bucket"):
         with pytest.raises(guard.Refused) as refused:

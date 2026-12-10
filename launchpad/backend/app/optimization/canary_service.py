@@ -802,7 +802,7 @@ def _ledger_spec_never_deployed(db: Any, row: RuntimeCanary, agent: Agent) -> bo
     """The ledger's spec is not the one this canary was set up on, and the agent's newest
     publish holds exactly it and never deployed (its snapshot carries no version): a
     re-publish beside this canary that did not finish and did not put the ledger back. A
-    spec changed by anything else — a knowledge base that was deleted — is not this, and a
+    spec changed by anything else is not this, and a
     canary whose setup recorded no digest is never judged by it."""
     recorded = ((row.artifacts or {}).get("setup") or {}).get("agent_spec_sha256")
     if recorded is None or recorded == _spec_digest(agent.spec):

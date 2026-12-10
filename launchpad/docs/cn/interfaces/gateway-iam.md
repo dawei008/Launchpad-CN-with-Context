@@ -62,7 +62,7 @@ statement (`agent_iam.py` — granted whenever `_uses_gateway(spec)` is true, wh
 `gateway` ToolRef alone satisfies). That grant (`GetResourceApiKey`/
 `GetResourceOauth2Token`/`GetWorkloadAccessToken*`) is unused by a SigV4-only gateway
 tool. The code does not narrow `_uses_gateway`/`policy_document`'s branching to drop it:
-a spec that also has a knowledge-base ref or another MCP tool relies on the same grant.
+a spec that also has another MCP tool relies on the same grant.
 
 Gateway bootstrap (`services/gateway_bootstrap.py::ensure_gateway`):
 `authorizerType="AWS_IAM"`, no `authorizerConfiguration`. The bootstrap creates no

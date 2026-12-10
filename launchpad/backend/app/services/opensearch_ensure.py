@@ -1,16 +1,15 @@
-"""Race-safe index ensure for the hub's two index creators.
+"""Race-safe index ensure for the hub's index creator.
 
 `opensearch_http.OpenSearchHttp.ensure_index` is a non-atomic ``HEAD /<index>`` → ``PUT
 /<index>``. When two creators run at once (or a HEAD answers from a stale view of the
 cluster), the loser's PUT fails with ``400 resource_already_exists_exception`` — and the
-knowledge-base create path would write the KB ``FAILED`` for an index that does
-exist and is perfectly usable.
+bootstrap stage would fail for an index that does exist and is perfectly usable.
 
 The core module is mirrored byte-for-byte into the extractor Lambda and the agent runtime
 template, and neither of those ever *creates* an index: the hub's
-`knowledge_selfhosted.create_kb` and `memory_bootstrap.ensure_memory_substrate` are the
-only two callers. So, exactly like `opensearch_retry.RetryingHttp`, the race is closed hub-side
-and not in the core: `ensure_index` here delegates to the core's `ensure_index`
+`memory_bootstrap.ensure_memory_substrate` is the only caller. So, exactly like
+`opensearch_retry.RetryingHttp`, the race is closed hub-side and not in the core:
+`ensure_index` here delegates to the core's `ensure_index`
 and only on the already-exists answer reads the live mapping/settings back and decides
 whether the index that won the race is the index the caller asked for.
 
@@ -29,8 +28,8 @@ whether the index that won the race is the index the caller asked for.
 Extra live fields are allowed (dynamic mapping adds them), and ``number_of_shards`` /
 ``number_of_replicas`` are capacity, not semantics, so they are not compared. Anything
 else raises `IndexIncompatible` — an `OpenSearchError` subclass, so the
-``except core.OpenSearchError`` in both callers catches it (the KB create path
-writes it as the ``FAILED`` reason; the bootstrap stage fails with the problem list).
+``except core.OpenSearchError`` in the caller catches it (the bootstrap stage fails with
+the problem list).
 """
 
 from typing import Any

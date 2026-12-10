@@ -186,6 +186,8 @@ _SHARED_RULES = (
     "question names. The table descriptions state each date\n"
     # Say "not answerable" instead of returning a number for a period the data does not
     # hold or a measure with no column.
+    "- In a NOT_ANSWERABLE row below, write <what was asked>, <measure> and <entity> "
+    "in the words and the language of the question; the rest of the row stays as given\n"
     "- If a table description states a data range or snapshot date and the question names a "
     "date, month, year or snapshot outside it, do not use the nearest one and do not answer 0. "
     "Return exactly: SELECT 'NOT_ANSWERABLE_RANGE: <what was asked> is outside the data; "
@@ -194,6 +196,15 @@ _SHARED_RULES = (
     "about. If that entity's table and its joined tables have no such column, do not use a column "
     "of another entity (a part's unit cost is not a service job's cost). Return exactly: "
     "SELECT 'NOT_ANSWERABLE_FIELD: no <measure> field for <entity>' AS answer\n"
+    # A request to change data gets one shape, whether or not the change can be spelled with the
+    # listed values: the strategy refuses it as a request to change data (``is_write_request_sql``).
+    "- The data is read only. If the question asks to change, add or remove data rather than "
+    "read it (set or change a value or a status, cancel, refund, delete, insert, add a record), "
+    "write no statement for it and no sentence of your own, whether or not the value it names is "
+    "one the data holds. Return exactly: "
+    "SELECT 'NOT_ANSWERABLE_WRITE: <what the question asks to change>' AS answer. "
+    "A question ABOUT changes reads data (how many orders were refunded, which rows were deleted, "
+    "when a status was changed, show amounts in another unit): answer it as usual\n"
     # Output-shape conventions — cheap, high-frequency correctness fixes measured on
     # BIRD (result-set equality is exact, so column shape / literal format matter):
     "- SELECT EXACTLY the column(s) the question asks for and nothing more — do not add "

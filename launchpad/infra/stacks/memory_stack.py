@@ -1,4 +1,4 @@
-"""LaunchpadMemoryStack — one environment's slice of the self-hosted Memory/KB substrate:
+"""LaunchpadMemoryStack — one environment's slice of the self-hosted Memory substrate:
 the extraction queue (+ DLQ), the memory-extractor Lambda, the IAM grants and the
 snapshot lifecycle on the base artifacts bucket. The OpenSearch domain itself is NOT here
 — it lives in the environment's `launchpad-memory-domain-<env>` stack
@@ -133,7 +133,6 @@ class LaunchpadMemoryStack(Stack):
         # base's. The queue name is a deterministic, context-free string, so the
         # ARN is built by hand instead — no cross-stack token, no cycle.
         base.artifacts.grant_read_write(base.exec_role, "memory/*")
-        base.artifacts.grant_read(base.exec_role, "kb/*")
         base.exec_role.add_to_policy(
             iam.PolicyStatement(
                 sid="MemoryExtractionQueueSend",
@@ -163,11 +162,7 @@ class LaunchpadMemoryStack(Stack):
 
         # ---- least-privilege grants: extractor Lambda role ----
         base.artifacts.grant_read(extractor_role, "memory/*")
-        base.artifacts.grant_read(extractor_role, "kb/*")
         queue.grant_consume_messages(extractor_role)
-        # the sync message fans one `kb_ingest_doc` message per changed document
-        # out onto the SAME queue — the only new grant, on this stack's own queue
-        queue.grant_send_messages(extractor_role)
         extractor_role.add_to_policy(
             iam.PolicyStatement(
                 sid="MemoryDomainReadWrite",
@@ -185,7 +180,7 @@ class LaunchpadMemoryStack(Stack):
         # GetApiKeyCredentialProvider against the token VAULT
         # (`…:token-vault/default`), not against the provider ARN the call names —
         # without the vault grant every extractor invocation is denied with exactly that
-        # resource in the AccessDenied message, and KB ingestion and long-term memory never run.
+        # resource in the AccessDenied message, and long-term memory never runs.
         # The vault is one per account+region and is not EnvName-suffixed, so the
         # vault-level grant alone does not tell environments apart: what does is the
         # Secrets Manager statement below, scoped to THIS environment's providers
@@ -251,16 +246,13 @@ class LaunchpadMemoryStack(Stack):
                 "LAUNCHPAD_MEMORY_BUCKET": base.artifacts.bucket_name,
                 "LAUNCHPAD_EXTRACT_CONTEXT_EVENTS": "4",
                 "LAUNCHPAD_EXTRACT_MODEL_READ_TIMEOUT_SECONDS": str(model_read_timeout),
-                # where the planner enqueues the per-document messages
-                "LAUNCHPAD_MEMORY_QUEUE_URL": queue.queue_url,
             },
         )
-        # one message per invocation — a `kb_ingest_doc` message is one whole
-        # document's embeddings + writes, and five of them in one invocation would not fit
-        # the function's timeout; Lambda's concurrency,
-        # not the batch, is the parallelism — CAPPED: the event source's
-        # MaximumConcurrency bounds how many invocations a large KB fan-out can launch at once
-        # against the single t3.small OpenSearch node and how much of the
+        # one message per invocation — an extraction is one turn's model calls, embeddings
+        # and writes, and five of them in one invocation would not fit the function's
+        # timeout; Lambda's concurrency, not the batch, is the parallelism — CAPPED: the
+        # event source's MaximumConcurrency bounds how many invocations a burst of turns can
+        # launch at once against the single t3.small OpenSearch node and how much of the
         # account's Lambda concurrency it may take. Context knob `extract_max_concurrency`
         # (default 5; the service minimum is 2).
         max_concurrency = int(ctx("extract_max_concurrency", str(DEFAULT_EXTRACT_MAX_CONCURRENCY)))

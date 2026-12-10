@@ -44,7 +44,7 @@ test("s06 — first trace of a new turn ≤ 120 s; sessions ≥ 3 agents; tool /
   await expect(page.getByTestId("v2-obs-sessions-table")).toBeVisible({ timeout: 60_000 });
   await snap(page, "s06-sessions", `${obsSessions.length} sessions`, { key: true });
   // the gateway-tool turn (session 3) and the A2A turn (session 4) of s05a
-  for (const [label, sid] of [["tool", sessions.hr[2]], ["a2a", sessions.hr[3]]] as const) {
+  for (const [label, sid] of [["tool", sessions.hr[1]], ["a2a", sessions.hr[2]]] as const) {
     expect(sid, `s05a recorded the ${label} session (sessions.hr has ${sessions.hr.length} entries)`).toBeTruthy();
     await page.goto(`/v2/observability?view=session&id=${encodeURIComponent(sid)}&range=24h`);
     await expect(page.getByTestId("v2-obs-session-traces").or(page.getByTestId("v2-obs-session-notfound"))).toBeVisible({ timeout: 60_000 });

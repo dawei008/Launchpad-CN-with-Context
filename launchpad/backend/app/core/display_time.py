@@ -13,8 +13,8 @@ times (a value-based walk would rewrite user content: a scenario's
 - a string under a TIME KEY (:func:`is_time_key`: ``*_at``, camelCase ``*At``, and the
   enumerated :data:`TIME_KEYS`) that is exactly an ISO 8601 date-time;
 - never anything inside a CONTENT subtree (:data:`CONTENT_KEYS`: messages' text, span
-  attributes and bodies, tool arguments / results, proposal content, the agent spec, memory /
-  KB metadata, evaluator configs, raw artefacts) or a content-shaped dict
+  attributes and bodies, tool arguments / results, proposal content, the agent spec, memory
+  metadata, evaluator configs, raw artefacts) or a content-shaped dict
   (:data:`CONTENT_SHAPE_KEYS`: a dataset item / scenario), whatever its keys;
 - in a stream, the event envelope only: ``delta`` / ``text`` events pass untouched.
 

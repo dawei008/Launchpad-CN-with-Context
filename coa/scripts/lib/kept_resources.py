@@ -22,12 +22,17 @@ no AWS call, so it adds nothing to what the deploy path's role must be allowed.
             and what to do.
 `forget`    the operator, after importing the kept resources into the new stacks or
             deleting them: drops them from the ledger, so that `blocking` passes.
+`keep`      destroy.sh, after it deleted a stack with `--retain-resources`: records the
+            security groups it kept out of the delete (no retain policy names them, so
+            `record` does not), so that every later run answers for them.
+`security-groups`  destroy.sh, before it sweeps: the recorded security groups, one id a
+            line, whichever way they were kept.
 
 The ledger is one host's memory. On a host that never ran the teardown there is no
 ledger and `blocking` passes; the `collisions` command of retained_resources.py asks
 the account itself and can be run there by hand.
 
-Exit status. report, forget: 0. blocking: 0 nothing recorded, 1 refuse, 2 usage.
+Exit status. report, forget, keep, security-groups: 0. blocking: 0 nothing recorded, 1 refuse, 2 usage.
 """
 
 from __future__ import annotations
@@ -245,6 +250,44 @@ def forget(args: argparse.Namespace) -> int:
     return 0
 
 
+# What `keep` writes in the policy column: kept by destroy.sh, not by the template.
+KEPT_BY_DESTROY = "destroy.sh"
+SECURITY_GROUP = "AWS::EC2::SecurityGroup"
+
+
+def keep(args: argparse.Namespace) -> int:
+    path = ledger_path(args.prefix, args.env, args.region)
+    rows = read_ledger(path)
+    known = {(row["stack"], row["logical_id"]) for row in rows}
+    for spec in args.group:
+        logical, _, physical = spec.partition("=")
+        if not logical or not physical.startswith("sg-") or (args.stack, logical) in known:
+            continue
+        rows.append(
+            {
+                "stack": args.stack,
+                "type": SECURITY_GROUP,
+                "logical_id": logical,
+                "physical_id": physical,
+                "policy": KEPT_BY_DESTROY,
+                "kept": "yes",
+            }
+        )
+        known.add((args.stack, logical))
+    write_ledger(path, sorted(rows, key=lambda r: (r["stack"], r["type"], r["logical_id"])))
+    return 0
+
+
+def security_groups(args: argparse.Namespace) -> int:
+    seen: set[str] = set()
+    for row in read_ledger(ledger_path(args.prefix, args.env, args.region)):
+        group = row["physical_id"]
+        if row["type"] == SECURITY_GROUP and group.startswith("sg-") and group not in seen:
+            seen.add(group)
+            print(group)
+    return 0
+
+
 # ── command line ─────────────────────────────────────────────────────────────
 
 
@@ -272,6 +315,16 @@ def main(argv: list[str] | None = None) -> int:
     add_deployment(sub)
     sub.add_argument("--stack", action="append", default=[], help="only these stacks (default: every stack)")
     sub.set_defaults(run=forget)
+
+    sub = commands.add_parser("keep", help="record security groups destroy.sh kept out of a stack's delete")
+    add_deployment(sub)
+    sub.add_argument("--stack", required=True, help="the stack they were kept out of")
+    sub.add_argument("--group", action="append", default=[], metavar="LOGICAL_ID=sg-ID")
+    sub.set_defaults(run=keep)
+
+    sub = commands.add_parser("security-groups", help="the recorded security groups, one id a line")
+    add_deployment(sub)
+    sub.set_defaults(run=security_groups)
 
     args = parser.parse_args(argv)
     return int(args.run(args))

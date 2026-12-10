@@ -6,10 +6,9 @@ unknown (NULL), or its creator is a *current* admin. Admins see everything. A
 hidden resource answers the kind's ordinary not-found, everywhere: lists,
 pickers, by-id routes and create-time references.
 
-CN adaptations: every kind is ledger-backed (KBs are `knowledge_bases` rows, custom
-evaluators `eval_evaluators` rows, cloud datasets S3 snapshots behind
-`datasets_local.store_for`), so the checks read the ledger clause instead of
-upstream's `resource_creators` side table; the member rules on `/v1` access
+CN adaptations: every kind is ledger-backed (custom evaluators are `eval_evaluators` rows,
+cloud datasets S3 snapshots behind `datasets_local.store_for`), so the checks read the
+ledger clause instead of upstream's `resource_creators` side table; the member rules on `/v1` access
 credentials and chat sessions hold in both modes (`test_chat_session_visibility.py`,
 `tests/api_access/test_credential.py`).
 """
@@ -110,7 +109,7 @@ def _add(row: Any) -> str:
             row.workspace_id = DEFAULT_WORKSPACE_ID
         db.add(row)
         db.commit()
-        return getattr(row, "id", None) or getattr(row, "kb_id", None) or row.memory_id
+        return getattr(row, "id", None) or row.memory_id
     finally:
         db.close()
 
@@ -252,21 +251,20 @@ def test_hidden_aws_ids_only_hides_known_foreign_creators():
     users = _users()
     db = SessionLocal()
     try:
-        for rid, owner in (("kb-mia", "mia"), ("kb-max", "max"), ("kb-ann", "ann")):
+        for rid, owner in (("ev-mia", "mia"), ("ev-max", "max"), ("ev-ann", "ann")):
             creators_svc.record(
-                db, DEFAULT_WORKSPACE_ID, creators_svc.KB, rid, Creator(users[owner], owner)
+                db, DEFAULT_WORKSPACE_ID, creators_svc.EVALUATOR, rid, Creator(users[owner], owner)
             )
         creators_svc.record(
-            db, DEFAULT_WORKSPACE_ID, creators_svc.KB, "kb-cfg", Creator(None, "operator")
+            db, DEFAULT_WORKSPACE_ID, creators_svc.EVALUATOR, "ev-cfg", Creator(None, "operator")
         )
-        ids = ["kb-mia", "kb-max", "kb-ann", "kb-cfg", "kb-outside"]
+        ids = ["ev-mia", "ev-max", "ev-ann", "ev-cfg", "ev-outside"]
         mia = Viewer(user_id=users["mia"], filters=True)
-        assert visibility.hidden_aws_ids(mia, db, DEFAULT_WORKSPACE_ID, creators_svc.KB, ids) == {
-            "kb-max"
-        }
-        assert visibility.hidden_aws_ids(Viewer.ALL, db, DEFAULT_WORKSPACE_ID, "kb", ids) == set()
+        kind = creators_svc.EVALUATOR
+        assert visibility.hidden_aws_ids(mia, db, DEFAULT_WORKSPACE_ID, kind, ids) == {"ev-max"}
+        assert visibility.hidden_aws_ids(Viewer.ALL, db, DEFAULT_WORKSPACE_ID, kind, ids) == set()
         # another workspace's creator rows never hide anything here
-        assert visibility.hidden_aws_ids(mia, db, "other", creators_svc.KB, ids) == set()
+        assert visibility.hidden_aws_ids(mia, db, "other", creators_svc.EVALUATOR, ids) == set()
     finally:
         db.close()
 
@@ -928,92 +926,6 @@ def test_canary_references_respect_isolation(monkeypatch, ada, bob):
                               json={"action": "traffic", "dataset_id": hidden_ds})
     assert refused.status_code == 404, refused.text
     assert refused.json()["code"] == "dataset.not_found"
-
-
-# ─── knowledge bases ─────────────────────────────────────────────────────────
-
-
-class _FakeKnowledgeBackend:
-    """The `KnowledgeBackend` Protocol over the ledger rows: lists what the ledger holds
-    and records every by-id call, so a refusal can be shown to precede the backend."""
-
-    def __init__(self):
-        self.calls: list[str] = []
-
-    def list_kbs(self, ws):
-        from app.models.ledger import KnowledgeBase
-
-        db = SessionLocal()
-        try:
-            return [
-                {"kb_id": r.kb_id, "name": r.name, "status": r.status,
-                 "attached_agents": [], "created_by": r.created_by,
-                 "created_by_name": r.created_by_name}
-                for r in db.query(KnowledgeBase).filter(KnowledgeBase.workspace_id == ws.id)
-            ]
-        finally:
-            db.close()
-
-    def __getattr__(self, name):
-        def fn(*args, **kwargs):
-            self.calls.append(name)
-            return {"kb_id": args[1] if len(args) > 1 else None, "attached_agents": []}
-        return fn
-
-
-def _kb(kb_id: str, created_by: str | None) -> str:
-    from app.models.ledger import KnowledgeBase
-
-    return _add(KnowledgeBase(
-        kb_id=kb_id, name=kb_id, status="ACTIVE", created_by=created_by,
-        created_by_name="someone" if created_by else None,
-    ))
-
-
-@pytest.fixture
-def kb_world(ada, bob):
-    from app.services import knowledge_backend
-
-    ada_id, _ = ada
-    bob_id, _ = bob
-    _kb("KBADA", ada_id)
-    _kb("KBBOB", bob_id)
-    _kb("KBOUT", None)
-    backend = _FakeKnowledgeBackend()
-    knowledge_backend.set_backend(backend)
-    yield backend
-    knowledge_backend.set_backend(None)
-
-
-def test_isolated_knowledge_bases(kb_world, admin, ada, bob):
-    _, ada_client = ada
-    _, bob_client = bob
-
-    def kbs(client, query=""):
-        return {i["kb_id"] for i in client.get(f"/api/knowledge-bases{query}").json()["items"]}
-
-    assert kbs(bob_client) == {"KBADA", "KBBOB", "KBOUT"}
-    _isolate()
-    assert kbs(bob_client) == {"KBBOB", "KBOUT"}
-    assert kbs(bob_client, "?status=ACTIVE") == {"KBBOB", "KBOUT"}  # the agent picker
-    assert kbs(admin) == {"KBADA", "KBBOB", "KBOUT"}
-    base = "/api/knowledge-bases/KBADA"
-    _refused(
-        bob_client, "kb.not_found",
-        ("GET", base), ("PATCH", base, {"description": "x"}), ("DELETE", base),
-        ("POST", f"{base}/data-sources", {"mode": "upload"}),
-        ("DELETE", f"{base}/data-sources/DS1"), ("POST", f"{base}/data-sources/DS1/sync"),
-        ("POST", f"{base}/data-sources/DS1/sync", {"full": True}),  # same gate
-        ("GET", f"{base}/data-sources/DS1/ingestion-jobs"),
-        ("GET", f"{base}/data-sources/DS1/documents"),
-        ("POST", f"{base}/query", {"text": "hello"}),
-    )
-    upload = bob_client.post(f"{base}/files", files={"files": ("a.txt", b"hi")})
-    assert upload.status_code == 404
-    assert upload.json()["code"] == "kb.not_found"
-    assert kb_world.calls == []  # refused before any backend call
-    assert ada_client.get(base).status_code == 200
-    assert bob_client.get("/api/knowledge-bases/KBOUT").status_code == 200
 
 
 # ─── managed memories ────────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
-"""Hermetic fakes for the self-hosted Memory/KB substrate (OpenSearch, S3, SQS,
+"""Hermetic fakes for the self-hosted Memory substrate (OpenSearch, S3, SQS,
 embeddings, the extraction chat model). Every test suite of it (`test_memory_selfhosted`,
-`test_knowledge_selfhosted`, `test_memory_extractor`, …) is driven exclusively through
+`test_memory_extractor`, …) is driven exclusively through
 these — no AWS network call at test time."""
 
 import copy

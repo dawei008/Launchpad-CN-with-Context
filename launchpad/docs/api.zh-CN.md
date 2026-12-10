@@ -48,7 +48,7 @@ curl -s --cacert coa-entry-ca.pem https://<控制台地址>/v1/agents \
 解析器都支持)，需要 UTC 时再换算，切勿去掉偏移量。只有平台自己的时间戳字段会被换算(`*_at`、
 `*At`、`at`、`ts`、`time`、`timestamp`、`start` / `end`、`since` / `until`、`first` / `last`、
 `bucket` / `bin` 等)。由你或 Agent 写入的内容原样返回，即使它是一个日期时间字符串：数据集条目与
-场景、方案内容、对话消息文本与流式文本增量、工具参数与结果、span 属性、记忆 / 知识库元数据、
+场景、方案内容、对话消息文本与流式文本增量、工具参数与结果、span 属性、记忆元数据、
 评估器配置、Agent spec。存储、日志与 AWS 仍为 UTC。`GET /api/capabilities`
 给出该时区(`display_timezone`)。调用方发送的时间可带任意偏移量(`Z`、`+00:00`、`+08:00`)，
 平台会换算而不是改写标签。
@@ -158,7 +158,7 @@ with requests.post(
 `agent.empty_answer`（502——运行时结束了却没有产出任何可展示的内容——空的 `complete` / `{"result": ""}` 响应体（例如 BYOC 的模型把全部 token 预算花在推理上、没有返回文本块），或没有任何帧就结束的流。同步入口返回错误信封而不是 `text: ""` 的 `200`：运行时跑了却没有回答，调用方必须能把它与成功的一轮区分开——在这个协议上，无话可说的运行时会输出 `error` 或提示，绝不会沉默。Chat 中同样的情况以带该错误码的 `error` 事件结束这一轮，控制台因此显示一条错误行；流出过工具卡片、授权请求、策略卡片或 `truncated: true` 提示的一轮不算空）。
 无效的访问凭证一律返回 `401`，不会变成 `429`。访问凭证校验返回的每个 401 只按调用方源 IP 计数并写日志：在 `LAUNCHPAD_AUTH_API_CREDENTIAL_IP_WINDOW_SECONDS`（默认 300）内累计到 `LAUNCHPAD_AUTH_API_CREDENTIAL_IP_LIMIT`（默认 20）次时记一条 `WARNING`。在 nginx 或 NLB 之后所有调用方共用一个对端地址，如果这个窗口会拒绝请求，任何人发几个乱写的凭证就能让别人看不到“凭证已失效，请重新配对”；访问凭证是 256 位随机数，放慢猜测没有意义。
 
-平台没有映射成自有服务错误码(`kb.not_found`、`memory.unavailable` 等)的 AWS 侧失败,
+平台没有映射成自有服务错误码(`memory.unavailable` 等)的 AWS 侧失败,
 同样以信封返回,而不是裸的 `500 Internal Server Error` 或 botocore 的
 `An error occurred (…) when calling the … operation:` 原文。`app/core/errors.py` 中的全局
 `ClientError` 处理器按 AWS 错误码映射:
@@ -183,10 +183,10 @@ conflict`），不是 AWS 的原句：那段文字里有本部署的角色 ARN�
 `message` 是平台自己的提示（`cannot assume this workspace's role (<code>) — check the spoke
 role's trust policy …`），`/v1` 和发起一轮的入口上是固定的一句 `this workspace's role could not be
 assumed`；STS 的原句只进日志。路由自己围着数据面调用拼的
-信封和逐项的 `error` / `detail` / `failure_reason` 字段同理（`kb.unavailable`、
-`registry.live_card_failed`、`dataset.publish_failed`、`policy.bundle_write_failed`、
-`policy.s3_copy_failed`、`demo.browser_failed`、技能导入或挂载的逐项结果、灰度清理的步骤、建索引
-失败的知识库、from-sessions 与管线作业）：它们带的是 `core/errors.reported_error`——异常类型加
+信封和逐项的 `error` / `detail` / `failure_reason` 字段同理
+（`registry.live_card_failed`、`dataset.publish_failed`、`policy.bundle_write_failed`、
+`policy.s3_copy_failed`、`demo.browser_failed`、技能导入或挂载的逐项结果、灰度清理的步骤、
+from-sessions 与管线作业）：它们带的是 `core/errors.reported_error`——异常类型加
 AWS 错误码和操作名，或 OpenSearch 应答的 HTTP 状态——从不是 `str(exc)`。唯一有意保留的例外是管理员
 的 `POST /api/workspaces/preflight`：它的 `diagnostic` 就是用来说明角色为什么扮演不了的，会引用
 STS 的原句。作业日志（部署、bootstrap 阶段、评估运行、Agent 清理报告）是给能读该作业的人看的
@@ -275,21 +275,18 @@ Registry 记录（`GET /api/registry/records[/{id}]`、搜索、action/update/re
 `system_agent.conflict`（409）、`agent.deploy_in_progress`（部署中卸载时 409）。普通 Agent 路由上，预置在任何 AWS 调用之前返回
 `agent.system_managed`（403，`detail.action ∈ redeploy | delete | convert |
 canary | promote | …`，`detail.maintenance_route`）；运行时金丝雀的 action 路由对引用预置的
-记录返回同样的错误；`DELETE /api/knowledge-bases/{kb_id}` 在预置的已存 spec 挂载该知识库时返回
-`kb.attached_to_system_agent`（409，`detail.agents`），无论是否 `force`（本构建定义的预置都不挂载知识库）；用保留名称
+记录返回同样的错误；用保留名称
 `POST /api/agents` 返回 `agent.name_reserved`（422，`detail {name, reserved_for}`——预置名、其基础名及所有 `<基础名>-<后缀>`，如 `launchpad-eval-worker`，`docs/cn/interfaces/agents.md` §3）。**创建期校验。**`POST /api/agents`、每次重新发布
 （`POST /api/agents/{id}/redeploy`、推荐采纳）都会先按方式的声明域校验规格——
 即该方式 generate 阶段能渲染什么（`deployer.pipeline.MethodCapabilities`，由
 `GET /api/capabilities.methods` 下发）——**在任何 Agent 行、任务或 AWS 调用之前**：
 `422 agent.method_unsupported {method, field, value, supported}` 对应内置工具
 （`field: tools.builtin`）、该方式任何通道都不渲染的工具类型（`tools.type`，例如 `zip_runtime`
-上未认证的 `mcp`）、代理模式（`tools.auth.mode`）、原生工具、协议、记忆、知识库、byoc 制品种类，
+上未认证的 `mcp`）、代理模式（`tools.auth.mode`）、原生工具、协议、记忆、byoc 制品种类，
 以及不在本环境账号/区域内的容器镜像（`byoc.image_uri`）；当环境缺少部署首阶段就需要的资源时
 （`artifacts_bucket`；网关工具还需 `gateway_id`）返回 `409 workspace.resource_missing
-{resource, how_to_fix}`。当规格引用了本环境不存在的行时返回 `422 agent.reference_missing {field, value, kind, how_to_fix}`
-（`knowledge_bases[].kb_id` → `kind: knowledge_base`——否则一个虚构的 id 会部署为 ACTIVE
-并在首次检索时失败；被隔离模式隐藏的知识库仍先返回 404 `kb.not_found`）。`skills[]` 里不在本环境
-制品桶中的路径得到同样的回答，`kind: skill`；本环境的资产目录里没有哪条技能记录对应的
+{resource, how_to_fix}`。`skills[]` 里不在本环境制品桶中的路径返回
+`422 agent.reference_missing {field, value, kind, how_to_fix}`，`kind: skill`；本环境的资产目录里没有哪条技能记录对应的
 资产目录技能路径也是这个回答。**Agent 只能挂已批准（APPROVED）的资产目录技能**：
 路径对应的记录处于其他任何状态——DRAFT、PENDING_APPROVAL、REJECTED、
 DEPRECATED——时返回 `422 agent.skill_not_approved {field: skills, value, kind: skill, skill,
@@ -523,39 +520,6 @@ period_not_allowed | description_too_long | dimension_keys_immutable`：1–10 �
 `ConflictException` → `409 aws.conflict`。每次变更都以 `rate_limit.create` / `rate_limit.update` / `rate_limit.delete`
 记入变更日志（`before` = 变更前记录或 `{}`，`requested` = 载荷，`after` = AWS 响应，状态 `succeeded`/`failed`）。
 
-## 控制台知识库 API / Console Knowledge Bases API
-
-`/api/knowledge-bases/*` 支撑知识库页面。知识库是自建的：文档在制品桶里，分块在它自己的
-OpenSearch 索引里，向量由登记的向量模型生成。知识库这一行在台账里，AWS 上没有对应的知识库
-资源。详见 [architecture.zh-CN.md](architecture.zh-CN.md)「知识库」一节和
-`docs/cn/interfaces/knowledge-backend.md`。
-
-读只需要登录。修改知识库（编辑、删除、上传、数据源、全量重建）是创建者或管理员的事，否则
-`403 auth.forbidden`。调用者看不到的知识库是 `404 kb.not_found`。
-
-| 方法 | 路径 | 结果 |
-|---|---|---|
-| `GET` | `/api/knowledge-bases?status=` | `{items}`：本环境里调用者看得到的全部知识库，每项为 `{kb_id, name, description, status, updated_at, data_source_count, attached_agents, created_by, created_by_name}`；`status` 是读取后再施加的可选精确匹配过滤（例如 `ACTIVE`） |
-| `POST` | `/api/knowledge-bases` | `202`。请求体 `{name, description?, source: {mode: "upload"\|"existing", bucket?, prefix?}}`。台账行、索引和第一个数据源都在这次请求里建好，应答就是详情：`status` 为 `ACTIVE`；索引建不出来时为 `FAILED`，带 `failure_reasons`。名称已被占用是 `409 kb.name_exists`。`existing` 数据源必须指向本环境的制品桶，前缀在 `kb/<kb_id>/` 之下（`422 kb.external_bucket_unsupported` / `kb.external_prefix_unsupported`） |
-| `GET` | `/api/knowledge-bases/{kb_id}` | 详情：状态、时间戳、`failure_reasons`、`attached_agents`，以及每个数据源的桶/前缀、状态、最近的 ingestion 作业、`jobs_degraded` 与 `has_objects`（前缀下存在 `_text/` 以外的对象为 `true`，没有为 `false`，列举失败为 `null`——控制台的自动首次同步仅在 `true` 时执行） |
-| `PATCH` | `/api/knowledge-bases/{kb_id}` | `{description}`（≤1000 字符）更新描述，应答是刷新后的详情 |
-| `DELETE` | `/api/knowledge-bases/{kb_id}?force=` | 先删台账行，再尽力清掉索引和 S3 前缀（`cleanup` / `cleanup_job_id`）。仍有 Agent 挂载时返回 `409 kb.has_attached_agents`。`force=true` 会在共享的路由层、在调用任何后端之前，于同一事务内把该知识库从**每个**挂载它的 Agent 规格中剥离（包括因可见性而对调用者隐藏的 Agent）；被剥离的 Agent 标记为 `kb_stale`（投影上的 `last_strip {kb_ids, at, by}`）——已部署的 Runtime 在下一次重新发布之前仍带着检索工具，重新发布后标记清除；剥离不是发布（不写快照，记入该 Agent 最近一次部署任务的日志）；响应新增 `stripped_agents: [{id, name}]`。**`force` 是管理员覆盖：**成员带 `?force=true` 无论是否有 Agent 挂载都返回 `403 auth.forbidden`（否则会剥离其他成员的 Agent 规格）；成员的普通删除保持原路由策略（挂载中返回 `409 kb.has_attached_agents`）。挂载该知识库的某个 Agent 的部署任务为 `queued` / `running` 时，整个强制删除返回 `409 agent.deploy_in_progress {kb_id, agents: [{id, name, job_id, stage, job_status}]}`，不写入任何内容（`docs/cn/interfaces/agents.md` §1） |
-| `POST` | `/api/knowledge-bases/{kb_id}/files` | `multipart/form-data`，一个或多个名为 `files`（或 `file`）的部件 → `{keys, job}`：artifacts 桶 `kb/{kb_id}/` 下已存储的键，以及全部文件落地后由服务端发起的 ingestion 同步——`job` 为 `{job_id, status, coalesced, covers_upload}`；该数据源仍在运行的作业会被直接返回（`coalesced: true`）而不再排队第二个，若它早于本次上传开始则 `covers_upload: false`（早于本次上传开始的同步可能不含这些文件；下一次上传或手动同步会覆盖）；文件已存储但同步无法启动时 `job: null`（需手动同步）。文件存储成功即为 200。没有 `upload` 模式数据源的知识库（最后一个被移除，或数据源全为 `existing`）由本次上传自动创建一个——一条新的 `kb/{kb_id}/{ds_id}/` 前缀记录，与 `POST …/data-sources {mode: "upload"}` 所建相同——此时响应另带 `data_source: {ds_id, name, mode, bucket, prefix, status, created_at}`（已有上传数据源时不带；`keys` 位于该前缀下；两次并发的首次上传只创建一个数据源） |
-| `POST` | `/api/knowledge-bases/{kb_id}/data-sources` | 请求体 `{mode, bucket?, prefix?}`。应答是数据源本身加 `created`；`upload` 模式按知识库幂等——已有 `upload` 模式数据源的知识库返回 **200**、即该数据源且 `created: false`，新建时返回 **201**、`created: true`（并发调用只建一个）；`existing` 模式每次都追加，返回 201、`created: true` |
-| `DELETE` | `/api/knowledge-bases/{kb_id}/data-sources/{ds_id}` | `{ds_id, deleted, cleanup, cleanup_warnings, cleanup_job_id}`。这个数据源在索引里的条目，以及 `upload` 模式数据源的 S3 前缀，尽力清除；当时清不掉的交给清理作业。允许移除知识库最后一个 `upload` 模式数据源，下一次上传会建一个新的 |
-| `POST` | `/api/knowledge-bases/{kb_id}/data-sources/{ds_id}/sync` | 可选 JSON 请求体 `{full: bool}`（默认 `false`；未知字段 → 422）。写入一条 `STARTING` ingestion 作业并把前缀投递给抽取 Lambda → `{job_id, status}`。默认同步为增量：自上次索引以来未变化的文档（S3 ETag 与大小相同）被跳过；`{"full": true}` 强制全量重建，重新切片并生成每个文档的向量（即控制台的「全量重建」）。增量同步是每个看得到这个知识库的人都可以做的；全量重建是创建者或管理员的事。该数据源有未过期的作业正在运行（或该检查超时）时，全量重建返回 409 `kb.sync_in_progress {job_id}`，不投递任何消息；增量同步不做此检查。已完成作业的 `statistics` 含 `numberOfDocumentsScanned` / `numberOfNewDocumentsIndexed` / `numberOfDocumentsUnchanged` / `numberOfDocumentsFailed`（大于 0 时另有 `numberOfDocumentsDeleted`），列举到的前缀为空时另带 `prefix_empty: true`。作业文档的 PUT 若超时未确认，hub 会先 GET 一次确认再放弃（写入已落地时同步照常返回）；作业文档已存在而队列投递失败时，作业标为 `FAILED`、`failure_reasons: ["enqueue_failed: <异常类名>"]`，路由返回 502 `kb.unavailable` |
-| `GET` | `/api/knowledge-bases/{kb_id}/data-sources/{ds_id}/ingestion-jobs` | 最近 50 个 ingestion 作业，最新优先，投影同上。启动 30 分钟后仍为 `STARTING` 且 `statistics` 为空的作业，会被呈现并持久化为 `FAILED`、`failure_reasons: ["never_dispatched: no worker picked the job up within 30 min"]`（详情里的作业列表同样适用） |
-| `GET` | `/api/knowledge-bases/{kb_id}/data-sources/{ds_id}/documents?page_size=&token=` | 这个数据源的文档的一页（`page_size` 1–100，默认 50），形如 `{documents, next_token, page_size}`；每个文档带知识库侧的 `status`/`status_reason`/`indexed_at`，以及按对象 key 联结进来的 S3 侧 `size_bytes`/`uploaded_at`（后端无权列举该桶时为空） |
-| `POST` | `/api/knowledge-bases/{kb_id}/query` | 检索 Playground。`{text, number_of_results?}`（1–100，默认 8）用登记的向量模型做一次 k-NN 检索，应答 `{results}`，元素为 `{text, score, location_uri, metadata}`。知识库不是 `ACTIVE` 时返回 `409 kb.not_active` |
-
-错误码：`kb.not_found`（404）、`kb.data_source_not_found`（404）、`kb.name_exists`（409）、
-`kb.has_attached_agents`（409，阻塞的 Agent 名在 `detail.agents` 里）、
-`kb.attached_to_system_agent`（409）、`kb.not_active`（409）、`kb.sync_in_progress`（409）、
-`kb.no_files`（400）、`kb.too_many_files`（422）、`kb.upload_too_large`（413）、
-`kb.external_bucket_unsupported` / `kb.external_prefix_unsupported`（422）、
-`kb.not_provisioned`（503：环境还没有记忆底座）和 `kb.unavailable`（502：索引或队列没有应答）。
-AWS 的 `ClientError` 都走上文的全局映射。
-
 ## 控制台 Memory API / Console Memory API
 
 `/api/memory/*` 支撑只读的 Memory 控制台，底层是共享的 `launchpad_memory` 单例。
@@ -681,7 +645,7 @@ true）, invoke_contract?（launchpad_prompt|raw）, allowed_models?（1–20 �
 目录模型 ID）}`——zip 类型必须提供
 `upload_id`，`container_image` 必须提供本环境账户+区域内的私有 ECR
 `image_uri`。该方式的 `system_prompt` 可选（作为描述使用）；不接受
-tools/toolkits/skills/knowledge_bases 与 `a2a` 协议。部署时服务端会把
+tools/toolkits/skills 与 `a2a` 协议。部署时服务端会把
 `spec.byoc.provenance` 写入 spec（来自上传清单）。
 
 **允许的模型。** `byoc.allowed_models` 是代码可以调用的目录模型列表：部署器为每个条目
@@ -749,12 +713,11 @@ Agent 重新发布 / 删除所用的「仅创建者或管理员」规则由 `ser
 | `POST /api/eval/runs` | schema 422 → `422 run.target_required` → **Agent 状态 `400 agent.not_active`**（隐藏 / 部署中 / 已删除同样，§23）→ 语义性请求体（`422 run.no_evaluators`、范围规则）→ 范围查找（`404 dataset.not_found`） | **状态先于语义性请求体校验与数据集查找** |
 | `POST /api/eval/runs/{id}/rerun` | 隐藏 / 不存在的运行 `404 run.not_found` → 运行自身规则 `422 run.rerun_unsupported` → Agent 状态 `400 agent.not_active` → 存储请求体校验 `422 run.no_evaluators` → 数据集 `404 dataset.not_found` | **运行自身的拒绝先于 Agent 状态门禁**（rerun 同样） |
 | `DELETE /api/eval/datasets/{id}` / `…/evaluators/{id}`（`?force=`） | 隐藏 404 → **创建者或管理员 `403 dataset.forbidden`**（§8）→ 成员 force `403 auth.forbidden`（§22）→ `409 *.in_use`（§22）→ 删除 | **所有权先于 force 门禁**：非创建者成员无论是否带 `force` 都读到 `dataset.forbidden` |
-| `DELETE /api/knowledge-bases/{kb}`（`?force=`） | 隐藏 404 → 成员 force `403 auth.forbidden`→ 预置挂载 `409 kb.attached_to_system_agent` → `409 kb.has_attached_agents`（除非 force）→ 挂载 Agent 部署中 `409 agent.deploy_in_progress`→ 剥离 + 删除 | —— |
 
 本表蕴含的经验法则：（1）隐藏或已删除的 id 总是先得到该类资源的 not-found（§7）；（2）所有权紧随其后，在每条路由上——**Agent 变更**路由（删除 / 重新发布）上
 创建者或管理员 403 先于部署任务 409 与 in_use 409（agents.md §1 的“成员与管理员一致”指所有权门禁放行的每个调用者），**Chat** 路由上个人会话的 404 先于状态 409；
 （3）对所有权门禁放行的调用者，在**创建与发送**路由（Chat、`/v1`、金丝雀创建、运行创建）上 Agent 状态门禁先于对象自身的会话 / 金丝雀 / 运行门禁，但在 `rerun` 上后于运行自身的查找；
-（4）成员的 `force` 在数据集 / 评估器上于所有权之后被拒绝，在知识库上则最先被拒绝。
+（4）成员的 `force` 在数据集 / 评估器上于所有权之后被拒绝。
 
 ## 控制台 Agent API——版本与端点 / Console Agents API
 
@@ -964,7 +927,7 @@ AWS 资源——部署仍在进行、首次部署失败、已删除,或既非 Ru
 **`isolated` 改变了什么。** 成员只有在资源的 `created_by` 是自己的 `users.id`、为 `null` 或指向一位
 *当前*管理员时才能看到它；管理员看到全部。被隐藏的资源返回该种类**既有**的 not-found——
 `dataset.not_found`、`run.not_found`、`pipeline.not_found`、`online_eval.not_found`、
-`evaluator.not_found`、`canary.not_found`、`kb.not_found`、`memory.not_managed`、`agent.not_found`（所有
+`evaluator.not_found`、`canary.not_found`、`memory.not_managed`、`agent.not_found`（所有
 `/api/agents/{id}*` 与 `/api/chat/{id}*` 路由、`/v1`）、`job.not_found`、`registry.record_not_found`
 （被隐藏 Agent 的 A2A 记录）、`memory.actor_not_found`——因此被隐藏的 id 与不存在无法区分，且在任何
 AWS 调用之前、在策略门禁之前就返回。列表在 SQL 中先过滤再计算 `total` / 分页（`GET /api/eval/runs`、
@@ -972,11 +935,10 @@ AWS 调用之前、在策略门禁之前就返回。列表在 SQL 中先过滤�
 `/api/eval/pipelines`、`/api/eval/datasets/from-sessions`、金丝雀动作：被隐藏的数据集或运行视同
 不存在；被隐藏的自定义评估器视同未知——`run.evaluator_not_found`、`online_eval.evaluator_unsupported`、
 `canary.evaluator_unsupported`）。Agent：`POST /api/agents` 与
-`…/redeploy` 拒绝调用者看不到的知识库 / 记忆绑定（`kb.not_found` / `agent.memory_not_managed`；重新发布
+`…/redeploy` 拒绝调用者看不到的记忆绑定（`agent.memory_not_managed`；重新发布
 只校验相对已存 spec **新增**的绑定），以及只有调用者看不到的 Agent 才带着的、不建记录直接挂载的技能文件
 （`agent-skills/<id>/<名>/`；422 `agent.reference_missing`，`kind: skill`——与别的桶的路径回答相同）；持有者被隐藏时 `agent.name_exists` 409 的 `agent_id` 为 `null`；
-知识库摘要 / 详情在 `attached_agents`（仅可见名称）旁
-带 `attached_agent_count`（全部挂载 Agent 数）；`memory.in_use` / `kb.has_attached_agents` /
+`memory.in_use` /
 `identity.connection_referenced` 的 409 保留真实数量但只列出可见 Agent。`/v1`：访问凭证看到的就是它的**账户当前**
 看得到的——被隐藏的 Agent 调用时返回 `404 agent.not_found`、不出现在 `GET /v1/agents`；管理员的访问凭证
 不受限制。可归属于被隐藏 Agent 的可观测行（trace、会话、Chat 链路追踪栏
@@ -1033,7 +995,7 @@ users-and-ownership §7.5）。评估的数字在两种模式下
 
 | 方法 | 路径 | 权限 | 结果 |
 |---|---|---|---|
-| `GET` | `/api/settings/model-providers` | 成员 | `{catalog_version, providers[], models[], workspaces[], warnings[]}`，按调用者可见范围收窄：环境范围的提供方 + 调用者自己的个人提供方（以及仅这些提供方的模型 / 探测告警）；成员的 `workspaces` 为 `[]`。每个提供方带 `created_by`（users.id）、`created_by_name`、`scope`、`owned` |
+| `GET` | `/api/settings/model-providers` | 成员 | `{catalog_version, providers[], models[], workspaces[], warnings[]}`，按调用者可见范围收窄：环境范围的提供方 + 调用者自己的个人提供方（以及仅这些提供方的模型 / 探测告警）；成员的 `workspaces` 为 `[]`。每个提供方带 `created_by`（users.id）、`created_by_name`、`scope`、`owned`。对成员，环境范围的提供方的 `created_by_name` 和 `updated_by` 为 `null`，成员在这样的行上收到的 `403 model_provider.forbidden` 也一样：共享的提供方属于管理员，是哪一位管理员建的不给成员看 |
 | `POST` | `/api/settings/model-providers` | 成员 | 请求体 `ProviderCreate` + `scope?` + `api_key?`（只写——先用该密钥探测端点，`422 model_provider.probe_failed` 时不保存任何内容；随后由控制台主机写入该行的 SSM SecureString 并登记到 Identity；响应只带密钥末四位（`ProviderOut.key_last4`；`ProviderOut` 只有一种扁平的凭据字段形状）；`502 model_provider.ssm_write_failed` 指明 IAM 语句）。成员创建的行为 `personal`（省略或显式；`workspace` → `403 model_provider.forbidden {scope, action: scope}`）；管理员默认 `workspace`。个人提供方的 SSM 参数 / Identity 提供方由所有者派生（`launchpad-user-<uid>-<name>-api-key` / `launchpad-user-<uid>-<name>`，无主机环境变量回退）——传入其他 `credential_ssm_parameter` 为 `422 model_provider.invalid_ssm_parameter {expected}`。管理员的共享提供方可以指向部署时给定的、运维人员自己保管的模型网关密钥参数（`model_key_parameter`）；它只被读取，所以同时带 `api_key` 为 `409 model_provider.key_parameter_read_only {ssm_parameter, own}`，此时既不探测也不保存 |
 | `GET` | `/api/settings/model-providers/{provider_id}` | 成员 | 该行；不存在或属于其他成员的个人提供方时均为 `404 model_provider.not_found`（不可区分） |
 | `PUT` / `DELETE` | `/api/settings/model-providers/{provider_id}` | 成员（创建者或管理员） | `DELETE`：当未删除的 Agent 规格（含系统预设）、平台角色覆盖或评估器仍引用其模型时为 `409 model_provider.in_use {referrers, agents[{id, name, workspace_id, system_key}], roles[{role, field, model_ids}]}`。可见性 404 之后：非创建者且非管理员为 `403 model_provider.forbidden {provider_id, action, created_by, created_by_name}`，在请求体校验之前返回；创建者为 NULL 的行属于管理员。`PUT` 的 `scope` 仅管理员可用；**共享（`personal → workspace`）会把该行转交给环境——`created_by` 变为 NULL，原创建者失去全部修改权**；环境范围行上的 `base_url`、`credential_ssm_parameter` 与 `api_key` 同样仅管理员可改——非管理员创建者更改其中任一项为 `403 model_provider.forbidden {action: base_url \| credential_ssm_parameter \| api_key, scope: workspace}`（原样回传同一值不算更改）；个人行的 `credential_ssm_parameter` 不可更改（422）。持有已登记密钥的行更改 `base_url` 时需在同一请求体中带上 `api_key`，否则已保存的密钥会被清除（控制台写入的 SSM 参数、Identity 提供方、中枢记录、缓存——尽力而为），该行在再次输入密钥前为 `configured: false`；日志备注记录新旧主机 |

@@ -177,7 +177,6 @@ def _replay_session(env: WorkerEnv, spec: dict[str, Any], session: dict[str, Any
     # token naming them and, for a target that reaches COA, their own COA access token.
     # None = the job needs neither; a part it needs and cannot have refuses the turn
     tokens = principal_tokens.for_sink(spec, sink)
-    job_id = str(sink.job.job_id)
     for attempt in range(TRANSIENT_SCENARIO_ATTEMPTS):
         attempts = attempt + 1
         _check_cancel(sink)
@@ -196,7 +195,7 @@ def _replay_session(env: WorkerEnv, spec: dict[str, Any], session: dict[str, Any
                            _c=collected) -> dict[str, Any]:
                     reply = _invoke(
                         env, target,
-                        principal_tokens.with_identity(_s, tokens, job_id=job_id),
+                        principal_tokens.with_identity(_s, tokens),
                         prompt, session_id, job_id=sink.job.job_id)
                     _c.append(str(reply.get("text") or ""))
                     return {"text": reply.get("text", ""), "session_id": session_id}
@@ -207,7 +206,7 @@ def _replay_session(env: WorkerEnv, spec: dict[str, Any], session: dict[str, Any
                     _check_cancel(sink)
                     reply = _invoke(
                         env, target,
-                        principal_tokens.with_identity(session, tokens, job_id=job_id),
+                        principal_tokens.with_identity(session, tokens),
                         str(prompt), session_id, job_id=sink.job.job_id)
                     chars += len(str(reply.get("text") or ""))
                     collected.append(str(reply.get("text") or ""))
@@ -978,7 +977,7 @@ def optimize_bindings(
         session = {"session_id": session_id, "bundle_ref": bundle_ref, "baggage": baggage,
                    "launchpad_meta": launchpad_meta, "qualifier": target.get("qualifier")}
         reply = _invoke(env, target,
-                        principal_tokens.with_identity(session, tokens, job_id=job_id),
+                        principal_tokens.with_identity(session, tokens),
                         prompt, session_id, job_id=job_id)
         return str(reply.get("text") or "")
 

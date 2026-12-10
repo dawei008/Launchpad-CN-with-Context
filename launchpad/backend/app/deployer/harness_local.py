@@ -46,15 +46,6 @@ from app.templates.a2a_support import (
     render_a2a_tools_source,
 )
 from app.templates.gateway_support import gateway_tool_patterns, uses_gateway
-from app.templates.kb_support import (
-    KB_DEEP_TOOL_NAME,
-    KB_TOOL_NAME,
-    kb_deep_tool_description,
-    kb_prompt_section,
-    kb_tool_description,
-    mounted_kbs,
-    render_direct_kb_source,
-)
 from app.templates.memory_support import render_memory_source
 from app.templates.model_support import render_model_load
 from app.templates.principal_support import render_carrier_source
@@ -253,7 +244,7 @@ def render_harness_bundle(
 ) -> HarnessBundle:
     """Render one AgentSpec into the multi-file runtime tree the package stage zips.
 
-    Order: load → KB tools (A2) → native tools (A2) →
+    Order: load → native tools (A2) →
     builtin tools (A2) → config bundle (A1/A3) → attachments (A5) → actor (A7) → memory
     hooks + recall (A10–A12) → loop bounds (A8) → skills (A6) → gateway / remote-MCP
     clients + soft-fail (A4) → replace model/load.py (A9) and memory/session.py (A10) →
@@ -270,10 +261,8 @@ def render_harness_bundle(
         platform_requirements(spec.method, spec.protocol) + template_requirements(root)
     )
 
-    # knowledge bases → direct retrieval tools (same channel as zip_runtime)
-    kbs = mounted_kbs(spec)
     peers = mounted_agents(spec)
-    prompt = spec.system_prompt + kb_prompt_section(kbs) + a2a_prompt_section(peers)
+    prompt = spec.system_prompt + a2a_prompt_section(peers)
     tool_defaults = dict(spec.tool_description_overrides)
     # mounted A2A agents → one ask_<agent> tool each, in a sibling module; the
     # same source the Strands template inlines, grafted on A2 like the builtin tools
@@ -288,12 +277,6 @@ def render_harness_bundle(
             f"wired ({len(peers)} A2A peer(s) via InvokeAgentRuntime: "
             f"{', '.join(p['name'] for p in peers)})"
         )
-    if kbs:
-        files["launchpad_kb_tools.py"] = render_direct_kb_source(kbs)
-        main = hc.graft_direct_kb_tools(main)
-        tool_defaults = {KB_TOOL_NAME: kb_tool_description(kbs),
-                         KB_DEEP_TOOL_NAME: kb_deep_tool_description(kbs), **tool_defaults}
-        notes["knowledge_bases"] = f"wired ({len(kbs)} direct kb_search/kb_deep_search)"
     # native tools from the CLI's own codegen template, vendored next to the export
     natives = [n for n in NATIVE_HARNESS_TOOLS if n in selected_native_tools(spec.model_dump())]
     if natives:
@@ -440,7 +423,7 @@ register_method(
         tool_auth_modes=frozenset(),
         native_tools=frozenset(NATIVE_HARNESS_TOOLS),
         protocols=frozenset({"http"}),
-        memory=True, knowledge_bases=True,
+        memory=True,
         requires=frozenset({"artifacts_bucket"}),
     ),
     package=_package,
@@ -455,7 +438,7 @@ _REDACTION = (  # partition-tolerant redaction regexes, not literals the rendere
 
 
 def _probe_spec() -> AgentSpec:
-    """A representative spec: gateway + remote MCP + KB + skill + memory + natives + builtin.
+    """A representative spec: gateway + remote MCP + skill + memory + natives + builtin.
     Built inside `model_catalog.probe_catalog()` — its model is that snapshot's."""
     return AgentSpec.model_validate({
         "name": "template-check", "method": "harness", "system_prompt": "probe",
@@ -463,7 +446,6 @@ def _probe_spec() -> AgentSpec:
         "native_tools": ["shell", "file_operations"], "skills": ["s3://bucket/skills/probe/"],
         "max_iterations": 5, "timeout_seconds": 60,
         "memory": {"short_term": True, "long_term": True},
-        "knowledge_bases": [{"kb_id": "KBPROBE", "name": "probe", "description": "probe"}],
         "tools": [
             {"type": "gateway", "name": "probe",
              "config": {"gateway_id": "gw-probe", "tools": ["probe___x"]}},

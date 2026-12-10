@@ -28,7 +28,6 @@ from app.models.ledger import (
     Agent,
     IdentityProvider,
     Job,
-    KnowledgeBase,
     MemoryStore,
     RegistryRecord,
     Workspace,
@@ -42,12 +41,6 @@ REGISTRY_STATUSES = ("DRAFT", "PENDING_APPROVAL", "APPROVED", "REJECTED", "DEPRE
 # registry-backend.md: "`decided_at`/`decided_by` are stamped" on a decision; a submit
 # stamps `submitted_at` (same section, `set_record_status` semantics).
 REGISTRY_DECIDED = ("APPROVED", "REJECTED", "DEPRECATED")
-# knowledge-backend.md "Delete contract": the ledger delete is committed first, in
-# the same request — a row still `DELETING` at rest is a half-finished delete.
-KB_STATUSES_AT_REST = ("CREATING", "ACTIVE", "FAILED")
-# knowledge-backend.md contract notes: a data source's prefix must satisfy
-# `prefix.startswith(f"kb/{kb_id}/")`; mode is `upload` | `existing`.
-KB_SOURCE_MODES = ("upload", "existing")
 # memory-backend.md "Strategy catalog (fixed in v1)".
 MEMORY_STRATEGIES = ("semantic", "user_preference", "summarization")
 # memory-backend.md "Per-store settings" table: knob → (lower, upper) bound.
@@ -71,22 +64,12 @@ MEMORY_DEDUPED_NAMESPACE_PREFIXES = ("/facts/", "/preferences/")
 # ── SQLite ledger ───────────────────────────────────────────────────────────────────
 
 
-def _pins(spec: dict[str, Any] | None, key: str, field: str) -> list[str]:
-    out: list[str] = []
-    for item in (spec or {}).get(key) or []:
-        if isinstance(item, dict) and isinstance(item.get(field), str) and item[field]:
-            out.append(item[field])
-    return out
-
-
 def scan_ledger(session_factory: Callable[[], Any]) -> list[str]:
     """Every contract violation in the ledger, as one line each (empty = clean)."""
     db = session_factory()
     try:
         violations: list[str] = []
         workspaces = {w.id: w for w in db.query(Workspace).all()}
-        kbs = db.query(KnowledgeBase).all()
-        kb_ids = {(k.workspace_id, k.kb_id) for k in kbs}
         records = db.query(RegistryRecord).all()
         record_ids = {(r.workspace_id, r.id) for r in records}
         stores = db.query(MemoryStore).all()
@@ -99,13 +82,6 @@ def scan_ledger(session_factory: Callable[[], Any]) -> list[str]:
                 continue
             where = f"agent {agent.id} ({agent.name!r}, status {agent.status})"
             spec = agent.spec or {}
-            # knowledge-backend.md: `delete_kb` 409s while agents mount the KB; the router
-            # states "no agent may keep a dangling KB id".
-            for kb_id in _pins(spec, "knowledge_bases", "kb_id"):
-                if (agent.workspace_id, kb_id) not in kb_ids:
-                    violations.append(
-                        f"{where} pins knowledge base {kb_id!r} that no longer exists"
-                    )
             # memory-backend.md, per-agent memory scoping: a spec may pin a
             # `memory.memory_id` only if the workspace manages it (default store or a
             # `memory_stores` row); routers/memory_resources 409s `memory.in_use` on delete.
@@ -146,32 +122,6 @@ def scan_ledger(session_factory: Callable[[], Any]) -> list[str]:
             if r.status == "DRAFT" and (r.decided_at is not None or r.decided_by):
                 violations.append(f"{where} is DRAFT but carries a decision stamp")
             if r.created_by and not r.created_by_name:
-                violations.append(f"{where} has created_by without created_by_name (§1)")
-
-        # knowledge bases — knowledge-backend.md delete contract + the prefix rule.
-        seen_kb_names: set[tuple[str, str]] = set()
-        for kb in kbs:
-            where = f"knowledge base {kb.kb_id} ({kb.name!r})"
-            if kb.status not in KB_STATUSES_AT_REST:
-                violations.append(f"{where} rests in status {kb.status!r}")
-            name_key = (kb.workspace_id, kb.name)
-            if name_key in seen_kb_names:
-                violations.append(f"{where} duplicates a KB name in its workspace (kb.name_exists)")
-            seen_kb_names.add(name_key)
-            seen_ds: set[str] = set()
-            for ds in kb.data_sources or []:
-                ds_id = ds.get("ds_id")
-                if not ds_id or ds_id in seen_ds:
-                    violations.append(f"{where} has a data source without a unique ds_id: {ds}")
-                seen_ds.add(ds_id or "")
-                if ds.get("mode") not in KB_SOURCE_MODES:
-                    violations.append(f"{where} data source {ds_id} has mode {ds.get('mode')!r}")
-                prefix = ds.get("prefix") or ""
-                if not prefix.startswith(f"kb/{kb.kb_id}/"):
-                    violations.append(
-                        f"{where} data source {ds_id} prefix {prefix!r} leaves kb/{kb.kb_id}/"
-                    )
-            if kb.created_by and not kb.created_by_name:
                 violations.append(f"{where} has created_by without created_by_name (§1)")
 
         # memory stores — memory-backend.md strategy catalog + per-store settings bounds.

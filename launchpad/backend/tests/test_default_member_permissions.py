@@ -208,13 +208,13 @@ def test_a_business_user_is_refused_on_every_route_behind_a_permission_that_is_o
         ("POST", "/api/identity/connections/oauth2"),
         ("POST", "/api/settings/model-providers"),
         ("POST", "/api/settings/model-providers/{provider_id}/credential"),
-        ("POST", "/api/knowledge-bases"), ("POST", "/api/memory/resources"),
+        ("POST", "/api/memory/resources"),
         ("POST", "/api/policy-engines"), ("POST", "/api/eval/runs"),
         ("POST", "/api/tools/call"), ("POST", "/api/runtime-canaries"),
     }
     gated = {key for permission in OFF for key in _routes(permission)}
     assert named <= gated
-    assert walked == len(gated) >= 90
+    assert walked == len(gated) >= 85
 
 
 def test_a_business_user_is_refused_on_the_reads_behind_a_permission(newcomer):

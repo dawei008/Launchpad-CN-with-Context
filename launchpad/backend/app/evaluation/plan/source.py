@@ -4,10 +4,10 @@ A source is what the "generate an evaluation plan" wizard asks a model for, and 
 **inert**: test scenarios (``golden_tests``), evaluator suggestions
 (``evaluator_recommendations``) and an optional typed seed for the plan
 (``evaluation_plan``). The Agent facts next to them (``name``, ``method``, ``tools``,
-``native_tools``, ``builtin_tools``, ``skills``, ``knowledge_bases``) are written by the
+``native_tools``, ``builtin_tools``, ``skills``) are written by the
 PLATFORM from the Agent's stored spec (``agent_facts``) — never by the model — because
 the plan rules read them: a rule that forbids every tool call conflicts with a mounted
-knowledge base, a required native tool must be one the Agent has.
+Skill, a required native tool must be one the Agent has.
 
 Nothing here is executed. The reviewed plan is drafted from this content
 (``contract.draft_plan``) and every plan revision is validated against it
@@ -143,8 +143,6 @@ class SourceContent(BaseModel):
         default_factory=list, max_length=8)
     skills: list[Annotated[str, Field(max_length=200)]] = Field(
         default_factory=list, max_length=20)
-    knowledge_bases: list[Annotated[str, Field(max_length=200)]] = Field(
-        default_factory=list, max_length=20)
     # --- generated (reviewed in the plan, never executed here) ---
     summary: Annotated[str, Field(max_length=4000)] = ""
     golden_tests: list[GoldenTest] = Field(min_length=1, max_length=MAX_GOLDEN_TESTS)
@@ -157,8 +155,7 @@ class SourceContent(BaseModel):
     evaluation_plan: EvaluationPlanSeed | None = None
 
 
-AGENT_FACT_KEYS = ("name", "method", "tools", "native_tools", "builtin_tools", "skills",
-                   "knowledge_bases")
+AGENT_FACT_KEYS = ("name", "method", "tools", "native_tools", "builtin_tools", "skills")
 
 
 def agent_facts(name: str, spec: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -168,11 +165,6 @@ def agent_facts(name: str, spec: Mapping[str, Any] | None) -> dict[str, Any]:
 
     spec = spec or {}
     refs = [t for t in spec.get("tools") or [] if isinstance(t, Mapping) and t.get("name")]
-    knowledge = []
-    for ref in spec.get("knowledge_bases") or []:
-        value = ref.get("kb_id") or ref.get("name") if isinstance(ref, Mapping) else ref
-        if value:
-            knowledge.append(str(value)[:200])
     method = str(spec.get("method") or "")
     return {
         "name": str(name)[:64],
@@ -182,7 +174,6 @@ def agent_facts(name: str, spec: Mapping[str, Any] | None) -> dict[str, Any]:
         "native_tools": sorted(selected_native_tools(spec)) if method == "harness" else [],
         "builtin_tools": [str(t["name"])[:64] for t in refs if t.get("type") == "builtin"][:8],
         "skills": [str(s)[:200] for s in spec.get("skills") or [] if s][:20],
-        "knowledge_bases": knowledge[:20],
     }
 
 

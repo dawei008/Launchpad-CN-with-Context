@@ -59,12 +59,14 @@ An admin continuing a member's chat is the principal (sender), not the session o
 `agent_not_in_audience`. Skew ±60 s. `agent_id` passed to the verifier is the **calling agent
 resolved from `awsPrincipalArn`** (the plain role ARN `…:role/<name>`, mapped through the
 bundle `role_map`), never a claim. The token is never logged, never put into model input,
-memory or a span.
+memory or a span by the hub, the carrier or the function; what AgentCore's own application
+logs record where an operator has them delivered is in amendment 19.
 
 **Renewal.** A turn may run longer than its token (a Harness turn up to an
 hour). While the turn's Runtime call is open the hub hands the runtime a renewed token before
-the carried one expires (`services/turn_credentials.py`, the loop the user's COA token
-shares; delivery in `coa-delegation.md` §2). A renewed token is the SAME token with a later
+the carried one expires (`services/turn_credentials.py`; the user's COA token rides sealed
+inside this token and is traded again at each renewal — amendment 19; delivery in
+`coa-delegation.md` §2). A renewed token is the SAME token with a later
 window — `principal_token.renewed_claims`: every claim as it was (`ws`, `agt`, `aud`, `sid`,
 `psid`, `tsv`, `engine_versions`, `generation`, `ch`, `p`), a new `jti`, a new `iat` / `exp`
 of the same length (never more than `MAX_TTL_S`), and the optional claim **`sst`** = the
@@ -1591,7 +1593,8 @@ denied under `ENFORCE` and while the gateway's state is unknown (no bundle read 
 
 **The hub chooses the path per gateway** (`coa_seal.for_workspace`): sealed where the hub's
 ledger says the gateway's interceptor is verified attached (`policy_gateway_state`, written
-after the read-back of `UpdateGateway`), the carried path (`payload.launchpad.coa`, to a Harness runtime only) elsewhere. On the sealed path the hub seals for the platform's own
+after the read-back of `UpdateGateway`); elsewhere no token is sent at all (amendment 19 —
+until 1.0.10 a Harness runtime was handed the token itself there). The hub seals for the platform's own
 entrypoints — a Harness (both templates) and a `zip_runtime` agent without a code bundle and
 not A2A; converted bundles, BYOC and A2A agents get `why: unsupported_runtime`. A turn's renewal and the console's own "try a tool" call are sealed the same way.
 
@@ -1626,3 +1629,71 @@ test_interceptor_failure_rule.py`, `test_coa_interceptor_attach.py` (the attach 
 detach rule, the deploy-time bundle, the rotation) and, with the real verification and the
 REAL engine, `test_interceptor_real_engine.py::
 test_a_replays_sealed_token_is_opened_by_the_interceptor_and_decided_by_the_engine`.
+
+## Amendment 19 — the sealed path is the only path
+
+Since 1.0.10. Amendment 18 left one case in which a runtime held a person's COA token in
+the clear: a Harness on a gateway without its interceptor. That case is removed, with
+everything that served it.
+
+**What is gone.** The hub no longer puts a token into `payload["launchpad"]["coa"]` or into
+a `_meta` it writes; a renewal no longer has a `coa` entry (`renew = {turn, principal}`); the
+runtime's carrier no longer holds a user token or knows the key `coa/user-token`; the
+evaluation worker reads ONE credential out of a job's file (a `coa` entry in it is not
+looked at, and a job whose marker says `coa: true` is not sent — worker 1.3.0).
+`coa_delegation.Delegation` cannot be built holding a token without a gateway to seal it
+for, so no later change can hand one on by accident.
+
+**A gateway without its interceptor reads no data, and says why.** The hub asks the
+provider for nothing. The reason is the word `interceptor_missing`, stated in both places a
+reader could find it:
+
+| Where | What |
+|---|---|
+| the principal token | `coa: {why: "interceptor_missing"}` (a person's token only) — read by an interceptor that is in the request path although the hub's ledger does not know it: it refuses the call with that reason |
+| `payload["launchpad"]["coa"]` of the Runtime request | `{tools, gateway, caller}` with `caller.noUserReason: "interceptor_missing"` — never a `token`. The carrier writes `caller` as `coa/caller-ref` onto the calls of the data target at that gateway; COA refuses them (`coa.identity.no_user`) and names the reason |
+
+The word is one of `_COA_STATED` (the reasons the interceptor repeats from a claim) and has
+its sentence in `COA_REASON_SENTENCES`, in COA's `_NO_USER_HINTS` (the same sentence) and in
+the console (`v2.chat.dataIdentity.reason.interceptor_missing`). It comes before the reasons
+about the caller: the built-in administrator and a runtime that could not be served are told
+`interceptor_missing` on such a gateway — what an administrator can change first.
+`GET …/gateways/{id}/policy-engine` says `data_identity.path: "sealed" | "none"`.
+
+**The principal token is taken out of the request payload.** It holds the sealed token and,
+for its lifetime, lets the agent's role read data as the person, so it is treated like the
+token it holds. The carrier removes `payload["launchpad"]["principal"]` (and a renewal's
+`renew`) from the payload object when the turn starts: the entrypoint, the memory hooks and
+anything in the runtime that logs or traces the payload never see it. It stays where it
+must: in the request body AgentCore delivers, and in the carrier's per-turn state. What
+bounds it there is I1 and amendment 18: only the agent it was signed for redeems the sealed
+token, it lasts 15 minutes (5 for BYOC), and the sealed value opens only with the gateway's
+seal key.
+
+**What AgentCore itself records.** "Never logged" is a statement about this product's code.
+AgentCore keeps no record of a request's content by default, and does where an operator has
+its `APPLICATION_LOGS` delivered: for an agent's runtime the request payload, with the
+principal token in it; for the gateway the request it sent on, with the person's COA token
+the function wrote (measured); for the data service's runtime that same request. The last
+two are read, refused at the attach and shown to an administrator
+(`coa-delegation.md` §7, "What AgentCore records of the call the token is on"); a delivery
+on an agent's runtime is not looked for.
+
+**An environment that upgrades.** Nothing changes where the interceptor is attached, and no
+agent is redeployed: a carrier deployed earlier is sent no token and writes none; it leaves
+the principal token in the payload object, as before, until the agent's next deploy. Where
+it is not attached nobody reads data after the upgrade, so the upgrade list asks the operator
+at its start gate to confirm that the read-only check passed, and to attach first where it
+does not (`integration/deploy/upgrades/1.0.10.json`; a confirmation by a person, not a check
+the upgrade command runs).
+The evaluation worker is published again once.
+
+**Tests.** `tests/coa_delegation/test_guard.py` (on a gateway with its interceptor: neither
+token, nor the sealed value, in a log record, a ledger row, an answer, a stream event or a
+trace field of the Runtime request; the static guard over the functions that handle them,
+which fails on a name no function carries), `test_interceptor_output.py` (the interceptor's
+lines and answers on every path, a policy's stop after the token was opened included), `test_carrier.py` and `test_renewal.py` (the runtime's
+side), `test_turn.py` and `test_sealed_turn.py` (no interceptor: nothing traded, the reason
+in both places; the ledger and the gateway disagreeing), `tests/policy_principal/
+test_eval_tokens.py` (the worker's one credential, and nothing of it in the worker's log or
+in another field of the request it sends).

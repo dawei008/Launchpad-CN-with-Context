@@ -38,9 +38,12 @@ def item2_login(it: Item, cfg, page, tls_facts: dict) -> None:
     if not (cfg.admin_user and cfg.admin_password):
         skip("E2E_ADMIN_USER / E2E_ADMIN_PASSWORD not set")
     page.goto("/")
+    # Without a session the console goes straight on to the realm's sign-in form: login name and
+    # password on one page (the console's own page with a button shows only when it has something to say).
     it.require(
-        "signed-out visitor gets the console's sign-in page with the unified sign-in",
-        _wait_visible(page.locator(auth.SSO_BUTTON)),
+        "signed-out visitor is taken straight to the realm's sign-in form",
+        _wait_visible(page.locator(auth.REALM_SIGN_IN_FORM)) and page.url.startswith(cfg.idp_realm_url + "/"),
+        page.url.split("?")[0],
     )
     it.shot(page, "sign-in page")
     seen = {}

@@ -254,8 +254,6 @@ async function driveAgent(page: Page, cfg: AgentCfg): Promise<Chosen> {
       const skills = page.locator('[data-testid="v2-agent-skills"] input[type=checkbox]');
       if (await skills.count()) await setChecked(skills.first(), true);
       else ch.notes.push("no registry skill offered");
-      const kbs = page.locator('[data-testid="v2-agent-kbs"] input[type=checkbox]');
-      if (!(await kbs.count())) ch.notes.push("no KB offered (none on the host)");
       if (cfg.method === "zip_runtime") {
         await page.locator('[data-testid="v2-agent-toolkits"] input[type=checkbox]').first().check();
         ch.body.toolkits = ["hr_assistant"];

@@ -805,7 +805,7 @@ register_method(
         tool_auth_modes=frozenset({"as_agent", "as_user"}),
         native_tools=frozenset(),
         protocols=frozenset({"http", "a2a"}),
-        memory=True, knowledge_bases=True,
+        memory=True,
         requires=frozenset({"artifacts_bucket"}),
     ),
     package=_package,

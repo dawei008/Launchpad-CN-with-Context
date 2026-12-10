@@ -172,9 +172,13 @@ COA_REASON_SENTENCES = {
     "unsupported_runtime": "The way this agent is published cannot carry the identity of the "
                            "person asking, so it reads no data for anyone. Asking again or "
                            "opening another conversation will not help: the agent's owner "
-                           "has to publish it from a platform template: as a Harness agent "
-                           "or, where the gateway has its interceptor attached, as a Strands "
-                           "agent.",
+                           "has to publish it from a platform template, as a Harness agent "
+                           "or as a Strands agent.",
+    "interceptor_missing": "This environment's gateway does not have its interceptor "
+                           "attached, and a person's identity reaches the data service "
+                           "only through it, so agents here read no data for anyone. "
+                           f"{_NOT_AGAIN}: tell an administrator, who attaches it with the "
+                           "deployment tool.",
     "token_unavailable": "The identity provider could not be reached for this person's token "
                          "just now. Ask again in a few minutes.",
     "provider_unsupported": "This environment's identity provider cannot issue the token the "
@@ -200,7 +204,8 @@ COA_REASON_SENTENCES = {
 }
 # the reasons the HUB may state in the principal token (`coa.why`); any other value it
 # wrote picks the sentence for "not stated"
-_COA_STATED = frozenset({"builtin_admin", "unsupported_runtime", "token_unavailable",
+_COA_STATED = frozenset({"builtin_admin", "unsupported_runtime", "interceptor_missing",
+                         "token_unavailable",
                          "provider_unsupported", "token_too_large", "seal_unavailable"})
 _ROLE_ARN = re.compile(
     r"arn:[a-z-]+:(?:iam::(?P<iam>\d{12}):role/(?:[^/]+/)*|"

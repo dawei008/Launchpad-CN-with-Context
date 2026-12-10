@@ -214,6 +214,11 @@ class Settings:
         }
 
 
+def _from(source: str) -> str:
+    """“从 up.env 里”：文件名和中文之间各空一格；“从输入文件里”：中文的名字不空。"""
+    return f"从{source}里" if re.fullmatch(r"[\u4e00-\u9fff]+", source) else f"从 {source} 里"
+
+
 def parse(text: str, *, source: str = "输入文件") -> Settings:
     """输入文件 → ``Settings``。写法不对、缺项、有不该给的项，一次全部列出来（``guard.Refused``）。"""
     try:
@@ -224,11 +229,11 @@ def parse(text: str, *, source: str = "输入文件") -> Settings:
     problems: list[str] = []
     for name in sorted(raw):
         if name in NOT_GIVEN:
-            problems.append(f"{name} 不用给：{NOT_GIVEN[name]}。从{source}里去掉这一行")
+            problems.append(f"{name} 不用给：{NOT_GIVEN[name]}。{_from(source)}去掉这一行")
         elif name not in envfile.BY_NAME and name not in UP_KEYS:
             problems.append(
                 f"{name} 不是输入项，也不在这一版的变量清单里。拼错了就改对；是这一版去掉了的输入项（用更新的标签续跑时会遇到），"
-                f"先看这一版的升级清单和版本说明里说到它的那一条（有的值后面还要用，要先记下来），再从{source}里去掉这一行"
+                f"先看这一版的升级清单和版本说明里说到它的那一条（有的值后面还要用，要先记下来），再{_from(source)}去掉这一行"
             )
     for key in REQUIRED:
         if key.name not in values:

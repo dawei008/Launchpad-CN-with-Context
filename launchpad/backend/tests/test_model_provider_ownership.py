@@ -497,3 +497,31 @@ def test_a_disabled_unconfigured_providers_failed_probe_is_not_a_page_warning(ad
     # the card still carries its own last probe
     legacy = next(p for p in page["providers"] if p["name"] == "legacy")
     assert legacy["probe"]["state"] == "failed"
+
+
+# ── who created a shared provider is not a member's to read ──────────────────────────
+@pytest.mark.parametrize("mode", [visibility.SHARED, visibility.ISOLATED])
+def test_a_member_is_not_told_which_administrator_created_a_shared_provider(admin, ada, mode):
+    """The model page showed members 「创建者 local-admin」 on the built-in administrator's
+    providers. A workspace-scope provider is the administrators'; a member reads no name of its
+    creator or last editor — in the list, the single read, and a refusal. The administrator
+    still does, and a member still reads their own name on their own provider."""
+    tv._isolate(value=mode)
+    _ada_id, ada_client = ada
+    shared = _create(admin, name="ppio", scope="workspace")
+    assert shared["created_by_name"] == "operator"
+    own = _create(ada_client, name="mine")
+
+    listed = {p["name"]: p for p in ada_client.get(PREFIX).json()["providers"]}
+    assert listed["ppio"]["created_by_name"] is None and listed["ppio"]["updated_by"] is None
+    assert listed["mine"]["created_by_name"] == "ada"
+    single = ada_client.get(f"{PREFIX}/{shared['id']}").json()
+    assert single["created_by_name"] is None and single["updated_by"] is None
+    refused = ada_client.put(f"{PREFIX}/{shared['id']}", json={"label": "x"})
+    assert refused.status_code == 403
+    assert "operator" not in refused.text
+    single_for_admin = admin.get(f"{PREFIX}/{shared['id']}").json()
+    for rows in (admin.get(PREFIX).json()["providers"], [single_for_admin]):
+        row = next(p for p in rows if p["name"] == "ppio")
+        assert row["created_by_name"] == "operator" and row["updated_by"] == "operator"
+    assert own["created_by_name"] == "ada"

@@ -1,7 +1,7 @@
 # Launchpad-CN end-to-end / UI tests
 
 Playwright suite that drives the **deployed** Launchpad-CN console exactly as a user
-would: login form, V2 wizard, Chat, Memory / Knowledge Bases / Registry /
+would: login form, V2 wizard, Chat, Memory / Registry /
 Identity / Gateway / Observability pages. It creates real AgentCore resources (named
 `e2ec-…`) through the product's own UI and HTTP API — it is therefore **not** part of
 `make verify` and must never run in CI without a live target.
@@ -92,8 +92,7 @@ under another `E2E_PREFIX`, run `E2E_PREFIX=<that prefix> npx playwright test cn
 | `02-harness-create-deploy-chat` | 2 | Harness (method B) deploy ≤ 15 min; streamed model text (non-echo/non-error); memory rail ≥ 1 event **without reload** |
 | `04-byoc-create-deploy-chat` | 4 | BYOC answer is model text (no `[echo`); no `EndpointConnectionError` in the runtime log |
 | `06-memory-longterm` | 6 | 2 facts → ≥ 2 long-term records ≤ 10 min → session 2 recalls 2/2 |
-| `07-knowledge-base` + `78-kb-skill-agent` | 7 | ingestion ≤ 15 min, indexed docs == uploaded (2); top-1 hit = expected doc; agent calls `kb_search` and quotes it |
-| `08-registry-skill` + `78-kb-skill-agent` | 8 | one A2A record per deployed agent; skill import → APPROVED; skill task completes without a MaxTokens error turn |
+| `08-registry-skill` + `78-skill-agent` | 8 | one A2A record per deployed agent; skill import → APPROVED; skill task completes without a MaxTokens error turn |
 | `09-identity-provider` | 9 | `launchpad-<provider>-<env>` (the provider named by `LAUNCHPAD_E2E_MODEL_PROVIDER`) api_key ready (the environment named by `LAUNCHPAD_E2E_ENV_NAME`); custom OAuth2 provider create/delete 200, gone after delete |
 | `10-observability` | 10 | sessions ≥ deployed agents; first trace of a new turn ≤ 120 s |
 | `12-users` | 12 | member: no Users nav, `/api/users` 403, DELETE other's agent 403; admin sees all |
@@ -109,14 +108,14 @@ under another `E2E_PREFIX`, run `E2E_PREFIX=<that prefix> npx playwright test cn
 | `22-ops-idempotency` | 22 | `/api/health` 200; `/api/capabilities` lists at least 12 features, among them `agents`, `chat`, `evaluation` and `optimization` (a floor, because a host may narrow `Settings.features`); bootstrap re-run summary all reused (`E2E_BOOTSTRAP_SUMMARY`) |
 | `30-redeploy-failed-status` | 30 | failed redeploy (package) keeps the agent `active`, `last_deploy_failed` + `last_deploy_error`, Chat 200, amber `v2-agent-redeploy-failed-<name>` tag; a redeploy failing inside `deploy` → `failed` |
 | `31-preset-observability` | 31 | preset entries carry `version/release/installed_release/last_job`; `GET /api/system-agents/eval-worker/jobs/<id>` admin 200 / member 403; exactly one `expense-report-writer` record, APPROVED when its detail shows an earlier approval |
-| `99-cleanup` / `99b-cleanup-rest` | — | delete `e2ec-…` agents (except `E2E_KEEP`, default `none`), KBs, e2e registry + orphan A2A records, the member account(s); never the keepers, the sample skills or `eval-worker` |
+| `99-cleanup` / `99b-cleanup-rest` | — | delete `e2ec-…` agents (except `E2E_KEEP`, default `none`), e2e registry + orphan A2A records, the member account(s); never the keepers, the sample skills or `eval-worker` |
 
 `cn/api-smoke.sh` is the curl smoke that runs first. Its `/api/capabilities` probe passes when
 the feature list equals, in the same order, one of three lists written into the script, and
-it prints which one matched: ten features (`agents`, `chat`, `registry`, `memory`,
-`knowledge_bases`, `identity`, `gateway`, `observability`, `workspaces`, `users`), those ten
-plus `evaluation` and `optimization`, or those twelve plus `policy`. None of the three holds
-`videos`, so a host that serves the default list of fourteen
+it prints which one matched: nine features (`agents`, `chat`, `registry`, `memory`,
+`identity`, `gateway`, `observability`, `workspaces`, `users`), those nine
+plus `evaluation` and `optimization`, or those eleven plus `policy`. None of the three holds
+`videos`, so a host that serves the default list of thirteen
 (`docs/cn/interfaces/features.md`) fails the probe unless `LAUNCHPAD_E2E_FEATURES` is set.
 When `LAUNCHPAD_E2E_FEATURES` is set (a JSON array, e.g. `'["agents","chat",…]'`) it is the
 **only** accepted list. Name there the list the host is expected to serve: the default one
@@ -154,8 +153,8 @@ E2E_PREFIX=evalrun- E2E_EVIDENCE_DIR=eval npx playwright test cn/98-eval-cleanup
 ## End-to-end SCENARIO storyline (`scenario.config.ts`)
 
 The campaigns above test each module in isolation. `cn/scenario/` chains them into **one
-business storyline** — an operator builds the "Octank HR assistant" and takes it from knowledge
-→ tools → skills → build → use → observe → evaluate → improve → go live → lifecycle, every step
+business storyline** — an operator builds the "Octank HR assistant" and takes it from tools
+→ skills → build → use → observe → evaluate → improve → go live → lifecycle, every step
 consuming the artefacts of the previous one.
 
 `npm run scenario:list` enumerates its 27 tests in 13 files: the sign-in setup and 26 steps in
@@ -180,7 +179,7 @@ Unless the environment sets them, the config sets `E2E_PREFIX=e2es-` (evaluators
 evidence `docs/cn/evidence/scenario/all/` (key screenshots are also copied to
 `docs/cn/evidence/scenario/`) and ledger `tests/e2e/.run/scenario/progress.md`. Reports go to
 `playwright-report-scenario/`.
-Steps share `.auth/scenario-state.json` (git-ignored: agent ids, KB, dataset, run ids, versions,
+Steps share `.auth/scenario-state.json` (git-ignored: agent ids, dataset, run ids, versions,
 the address and current password of the second identity). `playwright.config.ts` ignores
 `cn/scenario/`, so the campaign runs never pick the storyline up.
 
@@ -198,17 +197,16 @@ A step's ceiling is its `test.setTimeout`; a step without one runs under the con
 | step | spec | what it chains | ceiling |
 |---|---|---|---|
 | s00 | `s00-preflight` | fresh-environment preconditions (at least 12 capabilities, among them `evaluation`, `optimization` and `policy`; workspace ready, provider ready, the run's gateway target APPROVED, the `eval-worker` preset, the seeded HR skill) + the member identity | 2 × 60 min |
-| s01 | `s01-knowledge` | HR KB from two policy fixtures → ingest ≤ 15 min → top-1 retrieval hit | 30 min |
 | s02 | `s02-tools` | the run's gateway target (`LAUNCHPAD_E2E_GATEWAY_TARGET`) APPROVED, in `/api/tools`, attachable | 60 min |
 | s03 | `s03-skills` | approve the seeded `expense-report-writer` skill in the Registry (the record s04 mounts) | 10 min |
-| s04 | `s04-build-agents` | payroll A2A specialist → Harness HR assistant (KB + gateway + skill + memory + Code Interpreter + A2A peer) → zip_runtime HR twin | 3 × 40 min |
+| s04 | `s04-build-agents` | payroll A2A specialist → Harness HR assistant (gateway + skill + memory + Code Interpreter + A2A peer) → zip_runtime HR twin | 3 × 40 min |
 | s05 | `s05-use` | 7 capability sessions, long-term recall, `/v1` with the member's access credential, twin sessions, member ownership boundary | 45 + 25 + 20 + 30 + 15 min |
 | s06 | `s06-observe` | first-trace lag ≤ 120 s, sessions, session details, worker preset observability | 30 min |
 | s07 | `s07-evaluate` | evaluators → dataset FROM SESSIONS → sync/publish → batch runs (both agents) → SCORE NOW → online → insights | 60 + 60 + 80 + 25 + 30 + 50 min |
 | s08 | `s08-improve` | recommendation → ACCEPT → redeploy; configuration-experiment deep links land on the canary list and `/api/experiments` answers 404; Runtime canary → complete/rollback → cleanup | 60 + 5 + 90 min |
 | s09 | `s09-go-live` | promoted versions on Chat + `/v1`, registry current, DEFAULT endpoint only, ops idempotency | 30 min |
 | s10 | `s10-lifecycle` | edit → redeploy (version +1) → delete → runtime/role/log group/S3/memory/A2A gone | 45 min |
-| — | `scenario-cleanup` | canaries → runs → online → datasets → evaluators → agents → KBs → records → member; read-only AWS shows no `e2es` residue | 60 min |
+| — | `scenario-cleanup` | canaries → runs → online → datasets → evaluators → agents → records → member; read-only AWS shows no `e2es` residue | 60 min |
 
 ## Failure classification (ENV / TEST / PRODUCT)
 
@@ -275,7 +273,7 @@ Fixtures (all `e2ecrawl-` prefixed, deleted at the end of the run and verified b
 one member account (the console account of `LAUNCHPAD_E2E_MEMBER_EMAIL` — it signs in at the
 identity provider and is approved on the default workspace; recognised at teardown by that
 address, not by the prefix; its password lives only in process memory), one dataset, one derived evaluator, one
-knowledge base, one memory store, one announcement draft (never published), one MCP registry
+memory store, one announcement draft (never published), one MCP registry
 record, and — with `--deploy` — one small Harness agent (otherwise the first active agent is
 reused for the read-only agent controls). The password is never written: no storageState on
 disk, every stored API body is redacted, and a screenshot is refused while a password field

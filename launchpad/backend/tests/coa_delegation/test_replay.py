@@ -171,7 +171,7 @@ def test_the_replayed_turn_reaches_the_runtime_shaped_like_the_persons_own(
             return s3.objects.get(key)
 
     held = worker_tokens.for_sink(job.spec, Sink())
-    session = worker_tokens.with_identity(job.spec["sessions"][0], held, job_id="run-coa")
+    session = worker_tokens.with_identity(job.spec["sessions"][0], held)
     runtime_invoke.invoke_text(data, agent.arn, "revenue by region", session_id=SID,
                                actor_id=f"{agent.id}__replay-0123456789abcdef-{SID}",
                                launchpad_meta=session["launchpad_meta"])

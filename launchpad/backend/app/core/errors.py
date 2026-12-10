@@ -256,7 +256,7 @@ async def client_error_handler(request: Request, exc: ClientError) -> DisplayTim
     router, so a wrong id, an IAM gap or a throttle detonates at whichever call
     site was signing a request — not one place worth try/excepting. Handled here
     so the console gets a code it can translate instead of a bare 500 or boto's
-    `An error occurred (…)` text. Service-level mappings (`kb.not_found`, …) still
+    `An error occurred (…)` text. Service-level mappings (`memory.not_found`, …) still
     win: they raise `AppError` before the `ClientError` reaches this handler.
 
     A failed cross-account role assumption is checked first — STS reports it as a
@@ -359,51 +359,34 @@ async def botocore_error_handler(request: Request, exc: BotoCoreError) -> Displa
     )
 
 
-# --- self-hosted Memory / KB ---
-# OpenSearch statuses the console can translate (self-hosted Memory/KB
+# --- self-hosted Memory ---
+# OpenSearch statuses the console can translate (self-hosted Memory
 # substrate — there is no botocore client for its data plane, so
 # `OpenSearchError` is this backend's `ClientError`). Anything outside this map
 # is re-raised (500, loud in the log).
-#
-# `mapped_opensearch_error` is parameterized by `feature`
-# ("memory" or "kb") so a knowledge-base request translates to `kb.*` and a memory
-# request to `memory.*`. Both prefixes' messages live in the same flat
-# dict — the codes never collide, so the lookup here (and in a router's own
-# `_guard`, e.g. `routers/knowledge.py`) stays a single
-# `OPENSEARCH_ERROR_MESSAGES[code]` regardless of feature.
 OPENSEARCH_ERROR_MESSAGES: dict[str, str] = {
     "memory.backend_unavailable": (
-        "the self-hosted memory/knowledge-base backend is temporarily "
+        "the self-hosted memory backend is temporarily "
         "unavailable — the OpenSearch domain is throttling or unhealthy"
     ),
     "memory.not_found": "the requested memory resource was not found",
-    "kb.backend_unavailable": (
-        "the self-hosted knowledge-base backend is temporarily unavailable — "
-        "the OpenSearch domain is throttling or unhealthy"
-    ),
-    "kb.not_found": "the requested knowledge base resource was not found",
 }
 
 
-def mapped_opensearch_error(
-    exc: BaseException, feature: str = "memory"
-) -> tuple[int, str] | None:
+def mapped_opensearch_error(exc: BaseException) -> tuple[int, str] | None:
     """`(status, code)` when the console has a translation for this
     `OpenSearchError`. 429 (throttled) and any 5xx (the domain itself unhealthy)
-    map to 503 `<feature>.backend_unavailable`; 404 (a missing index/document) maps
-    to `<feature>.not_found` — the same code the matching self-hosted backend
-    (`memory_selfhosted.py` / `knowledge_selfhosted.py`) raises for a missing ledger
-    row, so the console translates both the same way. `feature` defaults to
-    `"memory"`: routers/memory.py's `_guard` and the global handler below pass
-    nothing, and a knowledge-base caller passes `feature="kb"`."""
+    map to 503 `memory.backend_unavailable`; 404 (a missing index/document) maps
+    to `memory.not_found` — the same code `memory_selfhosted.py` raises for a missing
+    ledger row, so the console translates both the same way."""
     from app.services.opensearch_http import OpenSearchError
 
     if not isinstance(exc, OpenSearchError):
         return None
     if exc.status == 404:
-        return 404, f"{feature}.not_found"
+        return 404, "memory.not_found"
     if exc.status == 429 or exc.status >= 500:
-        return 503, f"{feature}.backend_unavailable"
+        return 503, "memory.backend_unavailable"
     return None
 
 
@@ -460,19 +443,15 @@ def reported_error(exc: BaseException, what: str) -> str:
 
 
 async def opensearch_error_handler(request: Request, exc: Exception) -> DisplayTimeJSONResponse:
-    """Turn a self-hosted Memory/KB `OpenSearchError` the platform did not
+    """Turn a self-hosted Memory `OpenSearchError` the platform did not
     anticipate into a translatable envelope instead of a bare 500 — mirrors
     `client_error_handler`'s shape for AWS `ClientError`. The message is a
     static, per-code sentence (never `str(exc)`): `OpenSearchError`'s own text
     embeds up to 500 chars of the raw response body, which can echo back query
     or document content and must not reach a toast.
 
-    Last-resort backstop (feature defaults to `"memory"`): every call in
-    `routers/knowledge.py` already runs through that router's own `_guard`, which
-    translates a mapped `OpenSearchError` into a `kb.*` `AppError` itself
-    (`feature="kb"`) before it would ever reach this handler — so in practice only
-    an *unguarded* `OpenSearchError` lands here (memory's own `_guard` re-raises on
-    purpose; see `routers/memory.py`), and it is always memory-flavored.
+    Last-resort backstop: only an *unguarded* `OpenSearchError` lands here (memory's
+    own `_guard` re-raises on purpose; see `routers/memory.py`).
     """
     mapped = mapped_opensearch_error(exc)
     if mapped is None:
@@ -482,7 +461,7 @@ async def opensearch_error_handler(request: Request, exc: Exception) -> DisplayT
     return DisplayTimeJSONResponse(
         status_code=status, content=envelope(code, OPENSEARCH_ERROR_MESSAGES[code])
     )
-# --- end self-hosted Memory / KB ---
+# --- end self-hosted Memory ---
 
 
 def register_error_handlers(app: FastAPI) -> None:
@@ -491,8 +470,8 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(ClientError, client_error_handler)
     app.add_exception_handler(BotoCoreError, botocore_error_handler)
-    # --- self-hosted Memory / KB ---
+    # --- self-hosted Memory ---
     from app.services.opensearch_http import OpenSearchError
 
     app.add_exception_handler(OpenSearchError, opensearch_error_handler)
-    # --- end self-hosted Memory / KB ---
+    # --- end self-hosted Memory ---

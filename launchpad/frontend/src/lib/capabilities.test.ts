@@ -13,7 +13,6 @@ import { ALLOWED_MODEL_IDS, _resetModelCatalog, isModelAvailable, MODEL_PROVIDER
 
 describe("capabilities", () => {
   it("maps paths to features", () => {
-    expect(featureForPath("/v2/knowledge-bases")).toBe("knowledge_bases");
     expect(featureForPath("/governance")).toBe("gateway");
     expect(featureForPath("/v2/connections")).toBe("identity");
     // both navigations hide the Evaluation group when the feature is absent
@@ -30,12 +29,12 @@ describe("capabilities", () => {
   it("parses the per-method creation-time domain and tolerates an older server", () => {
     const parsed = parseCapabilities({
       features: ["agents"],
-      methods: { harness: { builtin_tools: ["browser"], protocols: ["http"], knowledge_bases: true }, byoc: { memory: true, knowledge_bases: false, byoc_kinds: ["code_zip"] } },
+      methods: { harness: { builtin_tools: ["browser"], protocols: ["http"] }, byoc: { memory: false, byoc_kinds: ["code_zip"] } },
     });
     expect(parsed.methods?.harness.builtin_tools).toEqual(["browser"]);
     expect(parsed.methods?.harness.native_tools).toEqual([]); // missing list → empty, never undefined
     expect(parsed.methods?.harness.memory).toBe(true); // missing flag → supported
-    expect(parsed.methods?.byoc.knowledge_bases).toBe(false);
+    expect(parsed.methods?.byoc.memory).toBe(false);
     expect(parseCapabilities({ features: ["agents"] }).methods).toBeNull();
   });
   it("hasFeature is permissive while loading", () => {

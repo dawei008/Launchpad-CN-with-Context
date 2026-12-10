@@ -169,7 +169,6 @@ async function createFixtures(admin, browser) {
   }
   fixtures.ids.datasetId = await need("dataset", "POST", "/api/eval/datasets", { name: `${FIXTURE_PREFIX}-dataset`, description: "control crawl fixture", items: [{ prompt: "Say hello.", expected: "hello" }] }, (j) => j.dataset_id ?? j.id);
   fixtures.ids.evaluatorId = await need("evaluator", "POST", "/api/eval/evaluators", { name: `${FIXTURE_PREFIX}_evaluator`, base_evaluator_id: "Builtin.Helpfulness", model_id: catalogModel(), level: "TRACE", description: "control crawl fixture" }, (j) => j.evaluator_id ?? j.id);
-  fixtures.ids.kbId = await need("kb", "POST", "/api/knowledge-bases", { name: `${FIXTURE_PREFIX}-kb`, description: "control crawl fixture", source: { mode: "upload" } }, (j) => j.id ?? j.kb_id ?? j.knowledge_base_id);
   fixtures.ids.memoryId = await need("memory", "POST", "/api/memory/resources", { name: `${FIXTURE_PREFIX}_memory`, description: "control crawl fixture", strategies: ["semantic"] }, (j) => j.id ?? j.memory_id);
   fixtures.ids.announcementId = await need("announcement", "POST", "/api/announcements", { title: `${FIXTURE_PREFIX} announcement draft`, body: "control crawl fixture (draft, never published)" }, (j) => j.id);
   fixtures.ids.registryRecordId = await need("registry", "POST", "/api/registry/records", { type: "MCP", name: `${FIXTURE_PREFIX}-mcp`, description: "control crawl fixture", url: "https://example.invalid/mcp" }, (j) => j.record_id ?? j.id);
@@ -202,12 +201,11 @@ async function deleteFixtures(admin) {
   // discover by prefix too (an interrupted run may have lost the ledger)
   // list shapes differ per kind: take the first array in the body and the first id-like / name-like field
   const arr = (j) => (Array.isArray(j) ? j : Object.values(j ?? {}).find(Array.isArray) ?? []);
-  const idOf = (d) => d.id ?? d.kb_id ?? d.knowledge_base_id ?? d.record_id ?? d.announcement_id ?? d.memory_id ?? d.dataset_id ?? d.evaluator_id;
+  const idOf = (d) => d.id ?? d.record_id ?? d.announcement_id ?? d.memory_id ?? d.dataset_id ?? d.evaluator_id;
   const nameOf0 = (d) => d.name ?? d.title ?? d.username;
   const sweeps = [
     ["dataset", "/api/eval/datasets", arr, (d) => `/api/eval/datasets/${idOf(d)}?force=true`, nameOf0],
     ["evaluator", "/api/eval/evaluators", arr, (d) => `/api/eval/evaluators/${idOf(d)}?force=true`, nameOf0],
-    ["kb", "/api/knowledge-bases", arr, (d) => `/api/knowledge-bases/${idOf(d)}`, nameOf0],
     ["memory", "/api/memory/resources", arr, (d) => `/api/memory/resources/${idOf(d)}`, nameOf0],
     ["announcement", "/api/announcements/manage?limit=100", arr, (d) => `/api/announcements/${idOf(d)}`, nameOf0],
     ["registry", "/api/registry/records", arr, (d) => `/api/registry/records/${idOf(d)}`, nameOf0],
@@ -246,7 +244,7 @@ function urlFor(row) {
   const page = row.page === "/v2/*" ? "/v2/agents" : row.page === "/v2/" ? "/v2" : row.page;
   const byPage = {
     "/v2/agents": ids.agentId, "/v2/chat": ids.agentId, "/v2/eval/data": ids.datasetId, "/v2/eval/evaluators": ids.evaluatorId,
-    "/v2/knowledge-bases": ids.kbId, "/v2/memory": ids.memoryId, "/v2/announcements": ids.announcementId, "/v2/registry": ids.registryRecordId,
+    "/v2/memory": ids.memoryId, "/v2/announcements": ids.announcementId, "/v2/registry": ids.registryRecordId,
     "/v2/users": ids.memberUserId, "/v2/workspaces": "default",
   };
   const pageId = byPage[page];
@@ -282,7 +280,7 @@ function locatorsFor(page, row) {
       const siblings = STATIC_TESTIDS.filter((t) => t.startsWith(prefix) && t !== prefix);
       const not = siblings.map((t) => `:not([data-testid="${t}"])`).join("");
       // and only an element that is itself clickable (a `v2-online-kpi-…` Tag shares the prefix with `v2-online-{id}`)
-      // an <input> (a SearchInput shares `v2-kb-` with `v2-kb-{name}`) only counts for toggle controls
+      // an <input> (a SearchInput shares a prefix with a `{name}` testid) only counts for toggle controls
       const clickable = row.kind === "toggle" ? "button, a, [role=\"button\"], [role=\"tab\"], input, summary, select, label, [tabindex]" : "button, a, [role=\"button\"], [role=\"tab\"], summary, [tabindex]";
       return [page.locator(`[data-testid^="${prefix}"]${not}:is(${clickable})`)];
     }

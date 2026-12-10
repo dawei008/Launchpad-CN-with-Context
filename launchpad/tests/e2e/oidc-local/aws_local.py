@@ -9,7 +9,8 @@ principal token with the gateway's seal key, and the function opens it. The key 
 gateway bundle that names it are objects of the artifacts bucket, and the hub seals only
 once its ledger says the interceptor is attached — which the attach command writes after
 it has read the gateway back. So the local environment needs the three AWS services that
-command and the two readers of the bucket talk to. Each is a loopback endpoint the product's
+command and the two readers of the bucket talk to, and the one it asks about the gateway's
+logs. Each is a loopback endpoint the product's
 own boto3 clients reach through botocore's `AWS_ENDPOINT_URL_<SERVICE>` variables:
 
     S3                         one bucket in memory: put (with `If-None-Match: *` and
@@ -20,6 +21,10 @@ own boto3 clients reach through botocore's `AWS_ENDPOINT_URL_<SERVICE>` variable
                                An update REPLACES the configuration: a field the request does
                                not carry is gone at the next read, so the attach command's
                                read-back means here what it means on a real gateway
+    CloudWatch Logs            `DescribeDeliverySources`, `DescribeDeliveries` — whether
+                               AgentCore delivers the gateway's application logs, which the
+                               attach command, its check and the gateway's page ask
+                               (`deliveries`: none unless a walk puts one there)
 
 Nothing is decided here: who may seal, what the bundle says and whether the gateway carries
 the interceptor are the product's writes, read back by the product. What is NOT stood in for:
@@ -77,7 +82,7 @@ def _stamp(at: float) -> str:
 
 
 class Aws:
-    """The three endpoints, and what they hold. `gateway` is the live gateway as the control
+    """The four endpoints, and what they hold. `gateway` is the live gateway as the control
     plane reports it; `objects` the bucket; `role_policies` the inline policies written."""
 
     def __init__(self, *, account: str, region: str, bucket: str, gateway_id: str,
@@ -86,6 +91,8 @@ class Aws:
         self.objects: dict[str, dict[str, Any]] = {}
         self.role_policies: dict[tuple[str, str], dict[str, Any]] = {}
         self.updates: list[dict[str, Any]] = []  # every UpdateGateway request, as sent
+        # CloudWatch Logs deliveries, as `(source, delivery)` pairs of the two list answers
+        self.deliveries: list[tuple[dict[str, Any], dict[str, Any]]] = []
         self.gateway: dict[str, Any] = {
             "gatewayId": gateway_id, "name": gateway_name, "status": "READY",
             "gatewayArn": f"arn:aws-cn:bedrock-agentcore:{region}:{account}:gateway/{gateway_id}",
@@ -93,14 +100,16 @@ class Aws:
             "authorizerType": "AWS_IAM", "description": "the local end-to-end gateway",
         }
         self._lock = threading.Lock()
-        self._servers = [_serve(self._s3()), _serve(self._iam()), _serve(self._control())]
-        self.s3_endpoint, self.iam_endpoint, self.control_endpoint = (
+        self._servers = [_serve(self._s3()), _serve(self._iam()), _serve(self._control()),
+                         _serve(self._logs())]
+        self.s3_endpoint, self.iam_endpoint, self.control_endpoint, self.logs_endpoint = (
             _endpoint(server) for server in self._servers)
 
     def env(self) -> dict[str, str]:
         """What points a process's boto3 clients here."""
         return {"AWS_ENDPOINT_URL_S3": self.s3_endpoint, "AWS_ENDPOINT_URL_IAM": self.iam_endpoint,
-                "AWS_ENDPOINT_URL_BEDROCK_AGENTCORE_CONTROL": self.control_endpoint}
+                "AWS_ENDPOINT_URL_BEDROCK_AGENTCORE_CONTROL": self.control_endpoint,
+                "AWS_ENDPOINT_URL_CLOUDWATCH_LOGS": self.logs_endpoint}
 
     def interceptor(self) -> str | None:
         """The function the live gateway invokes on a request, or None. A gateway whose role
@@ -232,6 +241,29 @@ class Aws:
                     "</ResponseMetadata></PutRolePolicyResponse>").encode(), "text/xml")
 
         return Iam
+
+    # ── CloudWatch Logs ───────────────────────────────────────────────────────────
+
+    def _logs(self) -> type[_Handler]:
+        aws = self
+
+        class Logs(_Handler):
+            def do_POST(self) -> None:  # noqa: N802
+                self.body()
+                operation = str(self.headers.get("X-Amz-Target") or "").rpartition(".")[2]
+                with aws._lock:
+                    held = list(aws.deliveries)
+                answers = {
+                    "DescribeDeliverySources": {"deliverySources": [s for s, _ in held]},
+                    "DescribeDeliveries": {"deliveries": [d for _, d in held]}}
+                if operation not in answers:
+                    return self.answer(400, json.dumps({
+                        "__type": "UnknownOperationException",
+                        "message": "not stood in for"}).encode(), "application/x-amz-json-1.1")
+                self.answer(200, json.dumps(answers[operation]).encode(),
+                            "application/x-amz-json-1.1")
+
+        return Logs
 
     # ── the AgentCore control plane ───────────────────────────────────────────────
 

@@ -15,7 +15,7 @@ import strands
 from strands.hooks import AfterInvocationEvent, HookProvider
 from strands.session import S3SessionManager
 
-from app.schemas.agent import AgentSpec, KnowledgeBaseRef, MemoryConfig
+from app.schemas.agent import AgentSpec, MemoryConfig
 from app.services import opensearch_http as core
 from app.templates.strands_agent import render_main_py
 from tests.memory_fakes import FakeEmbedder, FakeOpenSearch, FakeS3, FakeSQS
@@ -53,8 +53,7 @@ def _load(spec, tmp_path, monkeypatch, stem):
     # the real factories, for the tests that exercise the client wiring itself
     fakes["real"] = {
         name: getattr(m, name)
-        for name in ("_memory_s3", "_memory_sqs", "_memory_opensearch", "_memory_embedder",
-                     "_kb_opensearch", "_kb_embedder")
+        for name in ("_memory_s3", "_memory_sqs", "_memory_opensearch", "_memory_embedder")
         if hasattr(m, name)
     }
     monkeypatch.setattr(m, "_memory_s3", lambda: fakes["s3"])
@@ -555,51 +554,10 @@ def test_safe_ids_keep_memory_on(mod, monkeypatch):
 
 
 def test_opensearch_clients_take_endpoint_and_region_from_the_environment(mod, monkeypatch):
-    monkeypatch.setenv("LAUNCHPAD_KB_OS_ENDPOINT", "https://search-kb.example/")
     mod._MEMORY_CLIENTS.pop("os", None)
-    mod._MEMORY_CLIENTS.pop("kb_os", None)
     mem = mod._fakes["real"]["_memory_opensearch"]()
     assert isinstance(mem, mod.OpenSearchHttp)
     assert mem.endpoint == "search-mem.example" and mem.region == "cn-northwest-1"
     assert mem.service == "es"
-    kb = mod._fakes["real"]["_kb_opensearch"]()
-    assert isinstance(kb, mod.OpenSearchHttp)
-    assert kb.endpoint == "search-kb.example" and kb.region == "cn-northwest-1"
-    # the KB tools embed with the memory library's embedder (one credential path)
-    assert mod._fakes["real"]["_kb_embedder"]() is mod._fakes["emb"]
 
 
-def test_kb_tools_search_opensearch_with_titan(tmp_path, monkeypatch):
-    spec = SPEC.model_copy(update={
-        "knowledge_bases": [KnowledgeBaseRef(kb_id="KB111", name="Handbook", description="HR")],
-    })
-    for k, v in MEM_ENV.items():
-        monkeypatch.setenv(k, v)
-    monkeypatch.setenv("LAUNCHPAD_KB_OS_ENDPOINT", "search-mem.example")
-    code = render_main_py(spec)
-    assert "bedrock-agent-runtime" not in code and "agentic_retrieve_stream" not in code
-    m = _load(spec, tmp_path, monkeypatch, "kb_main")
-    monkeypatch.setattr(m, "_kb_opensearch", lambda: m._fakes["os"])
-    monkeypatch.setattr(m, "_kb_embedder", lambda: m._fakes["emb"])
-    idx = core.kb_index_name("KB111", "t1")
-    m._fakes["os"].ensure_index(idx, core.kb_index_body())
-    texts = ["Vacation policy: 20 days", "Expenses due Friday", "Vacation carry-over rules"]
-    for i, text in enumerate(texts):
-        m._fakes["os"].put_doc(idx, f"c{i}", {
-            "kb_id": "KB111", "ds_id": "DS", "doc_uri": f"s3://bkt/kb/KB111/DS/{i}.md",
-            "doc_name": f"{i}.md",
-            "chunk_index": 0, "text": text, "embedding": m._fakes["emb"].embed(text),
-            "metadata": {},
-        })
-    out = m.kb_search("vacation days")
-    assert out.startswith("[Handbook]") and "passage(s):" in out
-    assert "score=" in out and "source=0.md" in out and "s3://" not in out
-    assert m.kb_search("   ") == "kb_search needs a non-empty query."
-    assert m.kb_deep_search("   ") == "kb_search needs a non-empty query."  # one message (doc)
-    assert "is not mounted" in m.kb_search("x", "KB999")
-    deep = m.kb_deep_search("vacation days; carry-over rules")
-    assert deep.count("source=") >= 2
-    assert deep.count("source=0.md") == 1 and "s3://" not in deep  # de-duplicated
-    monkeypatch.setattr(m, "make_session_manager", lambda a, s: None)  # no real S3 here
-    assert [t.tool_name for t in m.build_agent("a", "s").tools][-2:] == ["kb_search",
-                                                                          "kb_deep_search"]

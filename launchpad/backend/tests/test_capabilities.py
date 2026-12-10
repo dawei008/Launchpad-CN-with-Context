@@ -6,7 +6,7 @@ import pytest
 def test_capabilities_lists_the_kept_features(client):
     body = client.get("/api/capabilities").json()
     assert body["features"] == [
-        "agents", "chat", "registry", "memory", "knowledge_bases",
+        "agents", "chat", "registry", "memory",
         "identity", "gateway", "observability", "workspaces", "users", "videos",
         "evaluation", "optimization", "policy",
     ]

@@ -131,12 +131,10 @@ CASES: list[tuple[str, dict[str, Any], dict[str, Any] | None, int, str, dict[str
        {**READY, "artifacts_bucket": None},
        409, "workspace.resource_missing", {"resource": "artifacts_bucket"})
       for m in ("harness", "zip_runtime", "byoc")],
-    # a bogus knowledge_bases[].kb_id would deploy ACTIVE and fail at the
-    # first search — the reference must name a knowledge base of this workspace
-    ("kb_unknown",
+    # knowledge bases are gone: a request that still names one is refused like an unknown key
+    ("knowledge_bases_refused",
      _spec(knowledge_bases=[{"kb_id": "KBNOSUCH01", "name": "ghost", "description": ""}]), None,
-     422, "agent.reference_missing", {"field": "knowledge_bases", "value": "KBNOSUCH01",
-                                      "kind": "knowledge_base"}),
+     422, "validation.invalid_request", {}),
     # harness_local.py "unrendered __LAUNCHPAD_ placeholder": the renderers' marker
     # inside member text would fail the job's first stage — schema-refused, naming the field
     ("reserved_placeholder_in_prompt",

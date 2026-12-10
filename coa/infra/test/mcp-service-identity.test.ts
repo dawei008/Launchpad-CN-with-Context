@@ -11,9 +11,7 @@ import { join } from "path";
 import * as cdk from "aws-cdk-lib";
 import { assertRuntimeInboundAuthConsistent } from "../lib/constructs/cn/entry";
 import { DeploymentSwitches } from "../lib/utils/deployment-switches";
-import {
-  resolveMcpServiceIdentities,
-} from "../lib/utils/mcp-service-identity";
+import { resolveMcpServiceIdentities } from "../lib/utils/mcp-service-identity";
 import {
   CHINA_REGION,
   computeUnits,
@@ -483,6 +481,12 @@ describe("the app with and without a service identity", () => {
       expect(
         Object.keys(env).filter((name) => /NAMESPACE/i.test(name)),
       ).toEqual([]);
+      // The table read for the names in the list of data domains (not a namespace).
+      expect(env.MCP_SERVICE_DATA_DOMAIN_NAMES_TABLE).toEqual({
+        Ref: expect.stringMatching(
+          /^SsmParameterValuecoanamespacenamespacestablename/,
+        ),
+      });
       expect(env.AWS_REGION).toEqual({ Ref: "AWS::Region" });
       // The runtime requests no token of its own: it is given neither the
       // name of the service client's secret nor the token endpoint.
@@ -734,6 +738,33 @@ describe("the app with and without a service identity", () => {
       );
       expect(invoke).toHaveLength(1);
       expect(flat(invoke[0].Resource)).not.toContain("runtime/*");
+      // The namespaces table: one GetItem, of a namespace's record, and of its
+      // three names only (the list of data domains). Nothing else on it.
+      const names = statements.filter((s) =>
+        flat(s.Resource).includes(
+          "SsmParameterValuecoanamespacenamespacestablename",
+        ),
+      );
+      expect(names).toEqual([
+        {
+          Action: "dynamodb:GetItem",
+          Effect: "Allow",
+          Resource: expect.anything(),
+          Condition: {
+            "ForAllValues:StringLike": { "dynamodb:LeadingKeys": ["NS#*"] },
+            "ForAllValues:StringEquals": {
+              "dynamodb:Attributes": [
+                "PK",
+                "SK",
+                "name",
+                "displayName",
+                "description",
+              ],
+            },
+            StringEqualsIfExists: { "dynamodb:Select": "SPECIFIC_ATTRIBUTES" },
+          },
+        },
+      ]);
     });
 
     it("creates the counter table with a TTL, and one egress rule to the entry for the token", () => {
@@ -845,14 +876,26 @@ describe("the app with and without a service identity", () => {
       // one of them and no reason the server does not write.
       const source = (...file: string[]) =>
         readFileSync(
-          join(__dirname, "..", "..", "packages", "mcp-server", "src", "coa_mcp", ...file),
+          join(
+            __dirname,
+            "..",
+            "..",
+            "packages",
+            "mcp-server",
+            "src",
+            "coa_mcp",
+            ...file,
+          ),
           "utf8",
         );
       const found = (text: string, pattern: RegExp) =>
         [...text.matchAll(pattern)].map((match) => match[1]);
       const REASONS = [
         ...new Set([
-          ...found(source("service_mode.py"), /ServiceRefusal\(\s*"([a-z_]+)"/g),
+          ...found(
+            source("service_mode.py"),
+            /ServiceRefusal\(\s*"([a-z_]+)"/g,
+          ),
           ...found(source("service_mode.py"), /"(rate_[a-z]+)"/g),
           ...found(source("end_user.py"), /identity_refusal\(\s*"([a-z_]+)"/g),
           ...found(source("end_user.py"), /"(user_token_[a-z]+)"/g),

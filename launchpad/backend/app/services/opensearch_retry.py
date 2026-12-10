@@ -16,7 +16,7 @@ does not go through this wrapper.)
 Two tiers: `DEFAULT_ATTEMPTS` (3) with the funnel's default 30 s read timeout for the
 bootstrap stages, where waiting ~93 s on a dead domain is acceptable, and
 `INTERACTIVE_ATTEMPTS` (2) × `INTERACTIVE_READ_TIMEOUT_SECONDS` (10 s) for the console's
-request-thread callers (`/api/memory`, `/api/knowledge-bases`), capping a dead or busy
+request-thread callers (`/api/memory`), capping a dead or busy
 domain at ~21 s (2 × 10 s + 1 s backoff) per request. `purge_agent_records` (teardown)
 keeps the 30 s read timeout with the 2-attempt budget: a `_delete_by_query` over an
 agent's records is not a poll and may legitimately run longer than a search.
@@ -56,7 +56,7 @@ DEFAULT_ATTEMPTS = 3
 # default budget and the default 30 s read timeout.
 INTERACTIVE_ATTEMPTS = 2
 # Read timeout (seconds) for the same request-thread callers. A console
-# poll — the KB detail's ingestion-job lookup, a memory record page — normally answers in
+# poll — a memory record page — normally answers in
 # < 0.5 s; one that is still unanswered after 10 s means the single t3.small node is
 # busy (bulk HNSW indexing + `_refresh` during an ingestion), and waiting the full 30 s
 # just holds the request thread. The bootstrap stages keep the funnel default

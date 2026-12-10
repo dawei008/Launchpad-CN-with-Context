@@ -55,7 +55,6 @@ from app.routers.chat import router as chat_router
 from app.routers.data_pages import router as data_pages_router
 from app.routers.governance import router as governance_router
 from app.routers.identity import router as identity_router
-from app.routers.knowledge import router as knowledge_router
 from app.routers.memory import router as memory_router
 from app.routers.memory_resources import router as memory_resources_router
 from app.routers.model_providers import router as model_providers_router
@@ -76,7 +75,7 @@ from app.services import (
     byoc_uploads,
     chat_turns,
     embedding_guard,
-    knowledge_backend,
+    kb_retirement,
     memory_backend,
     model_registry,
     model_roles,
@@ -86,7 +85,6 @@ from app.services import (
     registry_backend,
 )
 from app.services.attachment_body import AttachmentBodyCap
-from app.services.knowledge_selfhosted import SelfHostedKnowledgeBackend
 from app.services.memory_selfhosted import SelfHostedMemoryBackend
 from app.services.model_probe import ModelProbeHooks
 from app.services.policy_cedar import CedarEngine
@@ -316,12 +314,6 @@ def create_app(resume_jobs: bool = False) -> FastAPI:
         # answers 503 `memory.not_provisioned` per call rather than
         # hiding the module.
         memory_backend.set_backend(SelfHostedMemoryBackend())
-    if "knowledge_bases" in settings.features:
-        # Self-hosted Knowledge Bases: same substrate as Memory, one
-        # OpenSearch index per KB. Registered whenever the feature is on; a
-        # workspace without the substrate answers 503 `kb.not_provisioned` per
-        # call rather than hiding the module.
-        knowledge_backend.set_backend(SelfHostedKnowledgeBackend())
     # the embedding row may change only while every vector index is empty
     # (409 embedding.reindex_required otherwise), and the Settings page warns when an
     # installed preset's snapshot pins an older catalog than the ledger's.
@@ -355,7 +347,6 @@ def create_app(resume_jobs: bool = False) -> FastAPI:
     app.include_router(registry_router)
     app.include_router(system_agents_router)
     app.include_router(eval_plan_router)  # the "generate an evaluation plan" wizard
-    app.include_router(knowledge_router)  # managed knowledge bases + retrieval playground
     app.include_router(chat_router)
     app.include_router(memory_router)  # read-only short-/long-term memory console
     app.include_router(memory_resources_router)  # memory resource lifecycle (create/delete)
@@ -414,6 +405,9 @@ def create_app(resume_jobs: bool = False) -> FastAPI:
         install_shutdown_hook()
         # only a live request of THIS process can hold a turn claim
         chat_turns.clear_stale_turn_claims()
+        # an environment upgraded from a release with knowledge bases: their key leaves the
+        # stored specs before anything packages one, their storage goes in the background
+        kb_retirement.start()
         # snapshot #1 ("baseline") for live agents without a spec snapshot (upstream
         # #277), so the scorecards have a version to read; ledger-only, idempotent
         baselined = backfill_snapshot_baselines()

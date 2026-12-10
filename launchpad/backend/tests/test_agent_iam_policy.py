@@ -197,16 +197,18 @@ class TestModelCredential:
 
 
 class TestKnowledgeBases:
-    """Bedrock Knowledge Bases have no CN implementation: there are no direct retrieval
-    grants (the self-hosted backend is reached through the gateway)."""
+    """The console's knowledge bases are gone: a stored spec of an agent published while they
+    existed still names one, and it grants nothing — no retrieval statement, no index, no
+    workload token."""
 
-    def test_no_direct_retrieval_grant(self):
+    def test_a_stored_knowledge_base_grants_nothing(self):
         spec = _spec(knowledge_bases=[{"kb_id": "KBONE"}, {"kb_id": "KBTWO"}])
-        assert not {"ManagedKbRetrieval", "ManagedKbAgenticRetrieval"} & _sids(spec)
-
-    def test_kbs_imply_a_workload_token(self):
-        spec = _spec(knowledge_bases=[{"kb_id": "KBONE"}])
-        assert "AgentCoreWorkloadIdentity" in _sids(spec)
+        assert _sids(spec) == _sids(_spec())
+        assert not {"KnowledgeSearch", "ManagedKbRetrieval", "ManagedKbAgenticRetrieval",
+                    "AgentCoreWorkloadIdentity"} & _sids(spec)
+        mem = {s["Sid"] for s in agent_iam.policy_document(
+            _spec(knowledge_bases=[{"kb_id": "KB1"}]), MEM_CTX)["Statement"]}
+        assert "KnowledgeSearch" not in mem
 
 
 class TestMemorySubstrate:
@@ -237,13 +239,9 @@ class TestMemorySubstrate:
         assert set(by["MemorySearch"]["Action"]) == {
             "es:ESHttpGet", "es:ESHttpPost", "es:ESHttpPut", "es:ESHttpHead",
         }
-        assert "KnowledgeSearch" not in by  # no KB mounted
 
-    def test_a_pinned_store_scopes_the_prefix_and_kbs_get_their_own_index(self):
-        spec = _spec(
-            memory={"short_term": True, "memory_id": "team_notes-abcd1234"},
-            knowledge_bases=[{"kb_id": "KB1"}, {"kb_id": "kbTwo"}],
-        )
+    def test_a_pinned_store_scopes_the_prefix(self):
+        spec = _spec(memory={"short_term": True, "memory_id": "team_notes-abcd1234"})
         by = {s["Sid"]: s for s in agent_iam.policy_document(spec, MEM_CTX)["Statement"]}
         assert by["MemorySnapshotObjects"]["Resource"] == [
             CTX.arn("s3", "bkt/memory/team_notes-abcd1234/*", region="", account="")
@@ -251,23 +249,10 @@ class TestMemorySubstrate:
         assert by["MemorySnapshotList"]["Condition"]["StringLike"]["s3:prefix"] == [
             "memory/team_notes-abcd1234/*"
         ]
-        assert by["KnowledgeSearch"]["Resource"] == [
-            f"{MEM_CTX.memory_domain_arn}/launchpad-t1-kb-kb1/*",
-            f"{MEM_CTX.memory_domain_arn}/launchpad-t1-kb-kbtwo/*",
-        ]
-        assert by["KnowledgeSearch"]["Action"] == ["es:ESHttpGet", "es:ESHttpPost"]
-
-    def test_knowledge_search_needs_no_memory(self):
-        spec = _spec(memory={"short_term": False, "long_term": False},
-                     knowledge_bases=[{"kb_id": "KB1"}])
-        sids = {s["Sid"] for s in agent_iam.policy_document(spec, MEM_CTX)["Statement"]}
-        assert "KnowledgeSearch" in sids
-        assert not {s for s in sids if s.startswith("Memory")}
 
     def test_without_a_substrate_no_memory_statement_appears(self):
-        sids = _sids(_spec(memory={"short_term": True, "long_term": True},
-                           knowledge_bases=[{"kb_id": "KB1"}]))
-        assert not {s for s in sids if s.startswith("Memory") or s == "KnowledgeSearch"}
+        sids = _sids(_spec(memory={"short_term": True, "long_term": True}))
+        assert not {s for s in sids if s.startswith("Memory")}
 
     def test_memory_off_gets_no_memory_statement_even_with_a_substrate(self):
         spec = _spec(memory={"short_term": False, "long_term": False})
@@ -292,13 +277,12 @@ class TestMemorySubstrate:
             memory_queue_arn=cn.arn("sqs", "launchpad-memory-extract"),
             memory_domain_arn=cn.arn("es", "domain/lp-memory"),
         )
-        spec = _spec(memory={"short_term": True, "long_term": True},
-                     knowledge_bases=[{"kb_id": "KB1"}])
+        spec = _spec(memory={"short_term": True, "long_term": True})
         by = {s["Sid"]: s for s in agent_iam.policy_document(spec, cn)["Statement"]}
         assert by["MemorySnapshotObjects"]["Resource"] == [
             "arn:aws-cn:s3:::b/memory/launchpad_memory-ws1/*"
         ]
-        for sid in ("MemoryExtractionQueue", "MemorySearch", "KnowledgeSearch"):
+        for sid in ("MemoryExtractionQueue", "MemorySearch"):
             assert all(r.startswith("arn:aws-cn:") for r in by[sid]["Resource"]), sid
 
     def test_role_context_reads_the_substrate_from_the_resource_map(self):

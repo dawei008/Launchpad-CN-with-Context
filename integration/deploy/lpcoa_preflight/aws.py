@@ -28,7 +28,8 @@ READ_ONLY_OPERATIONS: dict[str, frozenset[str]] = {
     ),  # fmt: skip
     "ecs": frozenset({"DescribeServices"}),
     "service-quotas": frozenset({"GetServiceQuota"}),
-    "logs": frozenset({"DescribeResourcePolicies", "DescribeLogGroups"}),
+    # DescribeDeliverySources、DescribeDeliveries：日志投递的配置（哪个资源、哪种日志、投到哪）；不返回任何一行日志
+    "logs": frozenset({"DescribeResourcePolicies", "DescribeLogGroups", "DescribeDeliverySources", "DescribeDeliveries"}),
     # 只有元数据（名字、类型、修改时间）；GetParameter 一类不在清单里
     "ssm": frozenset({"DescribeParameters", "DescribeInstanceInformation"}),
     # 只有元数据；GetSecretValue 不在清单里

@@ -59,10 +59,11 @@ def _rpc(
     if method == "tools/call":
         from app.services import coa_delegation
 
-        # a console user trying a COA tool calls it as themselves (the user's access token
-        # and `agentId: "hub"`, docs/cn/interfaces/coa-delegation.md); every other tool gets
-        # nothing. Where the gateway has an interceptor the token is sealed into the hub's
-        # principal token below and nothing is put into `_meta` here (amendment 18)
+        # a console user trying a COA tool calls it as themselves (`agentId: "hub"`,
+        # docs/cn/interfaces/coa-delegation.md): the person's token is sealed into the hub's
+        # principal token below, for the gateway's interceptor, and nothing is put into
+        # `_meta` here (amendment 18). On a gateway without its interceptor `_meta` gets the
+        # caller reference with its reason — never a token. Every other tool gets nothing
         delegation = coa_delegation.for_hub_call(str(params.get("name") or ""), principal,
                                                  workspace=workspace)
         if delegation is not None and delegation.meta():
