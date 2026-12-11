@@ -23,7 +23,7 @@ import {
 const DIR = mkdtempSync(join(tmpdir(), "coa-mcp-proxy-trust-"));
 process.env.SCL_CACHE_DIR = join(DIR, "cache");
 
-const { http, loadCaFile, setTrustedCa, trustedCa } = await import("../src/trust.js");
+const { caOptions, http, ignoreTlsSwitch, loadCaFile, setTrustedCa, trustedCa } = await import("../src/trust.js");
 const { discoverEndpoints, refreshToken, loadCache } = await import("../src/auth.js");
 const { buildProxyArgs } = await import("../src/index.js");
 const { resolveConfig } = await import("../src/config.js");
@@ -128,6 +128,46 @@ describe("http without an extra CA", () => {
   });
 });
 
+// Set to 0 it turns verification off for every TLS connection that does not say otherwise.
+describe("NODE_TLS_REJECT_UNAUTHORIZED=0", () => {
+  const withSwitch = async (body: () => Promise<void>) => {
+    const saved = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+    vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
+    try {
+      await body();
+    } finally {
+      if (saved === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+      else process.env.NODE_TLS_REJECT_UNAUTHORIZED = saved;
+    }
+  };
+
+  it("is removed at start, after which the sign-in requests without a CA file verify again", async () => {
+    await withSwitch(async () => {
+      expect(ignoreTlsSwitch()).toBe(true);
+      expect(process.env.NODE_TLS_REJECT_UNAUTHORIZED).toBeUndefined();
+      await expect(http(`${origin}/idp/realms/coa/.well-known/openid-configuration`)).rejects.toThrow();
+      expect(received).toHaveLength(0);
+    });
+    expect(ignoreTlsSwitch({})).toBe(false);
+  });
+
+  it("does not switch verification off for the sign-in requests with a CA file: another CA's server is refused", async () => {
+    await withSwitch(async () => {
+      setTrustedCa(otherCa.certificatePem);
+      await expect(http(`${origin}/idp/realms/coa/.well-known/openid-configuration`)).rejects.toThrow();
+      expect(received).toHaveLength(0);
+    });
+  });
+
+  it("is overruled in the options of every request the proxy makes itself", () => {
+    expect(caOptions()).toEqual({ rejectUnauthorized: true });
+    setTrustedCa(ca.certificatePem);
+    expect(caOptions().rejectUnauthorized).toBe(true);
+    expect(caOptions().ca).toContain(ca.certificatePem);
+  });
+});
+
 describe("http with the CA file", () => {
   it("reaches the server and reads JSON", async () => {
     setTrustedCa(loadCaFile(CA_FILE));
@@ -211,29 +251,9 @@ describe("the login flow through an entry with a private CA", () => {
   });
 });
 
-describe("the bridge process", () => {
-  it("is given the CA file to verify against, placed before the URL", () => {
-    const url = "https://203.0.113.10:8443/agentcore/mcp/";
-    expect(buildProxyArgs(url, CA_FILE)).toEqual([
-      "mcp-proxy==0.13.3",
-      "--transport", "streamablehttp",
-      "--verify-ssl", CA_FILE,
-      url,
-    ]);
-  });
-
-  it("is never told to skip verification, with or without a CA file", () => {
-    for (const args of [buildProxyArgs("https://x/"), buildProxyArgs("https://x/", CA_FILE)]) {
-      expect(args).not.toContain("--no-verify-ssl");
-      expect(args).not.toContain("false");
-    }
-    expect(buildProxyArgs("https://x/")).not.toContain("--verify-ssl");
-  });
-});
-
 describe("a CA file can never switch verification off", () => {
   it.each(["off", "false", "0", "no", "OFF", "False"])(
-    "SCL_CA_FILE=%s is a file of that name, passed on as an absolute path",
+    "SCL_CA_FILE=%s is a file of that name, read as a certificate file and nothing else",
     async (name) => {
       Object.assign(process.env, {
         SCL_CLIENT_ID: "coa-web",
@@ -244,18 +264,17 @@ describe("a CA file can never switch verification off", () => {
       try {
         const { caFile } = await resolveConfig();
         expect(caFile).toBe(join(process.cwd(), name));
-        const args = buildProxyArgs("https://203.0.113.10:8443/agentcore/mcp/", caFile);
-        const value = args[args.indexOf("--verify-ssl") + 1];
-        expect(value.startsWith("/")).toBe(true);
-        expect(["off", "false", "0", "no"]).not.toContain(value.toLowerCase());
+        // No such file here: the word is a file name that cannot be read, never a switch.
+        expect(() => loadCaFile(caFile as string)).toThrow(new RegExp(`cannot read .*${name}`));
       } finally {
-        for (const key of ["SCL_CLIENT_ID", "SCL_ISSUER", "SCL_RUNTIME_URL"]) delete process.env[key];
+        for (const key of ["SCL_CLIENT_ID", "SCL_ISSUER", "SCL_RUNTIME_URL", "SCL_CA_FILE"]) delete process.env[key];
       }
     },
   );
 
-  it.each(["off", "false", "ca.pem", "./ca.pem"])("the bridge arguments refuse a relative value (%s)", (value) => {
-    expect(() => buildProxyArgs("https://x/", value)).toThrow(/absolute path/);
+  it("the bridge gets no certificate option at all: it speaks plain HTTP to the forwarder on the loopback address", () => {
+    const args = buildProxyArgs("http://127.0.0.1:41234/");
+    for (const word of ["--verify-ssl", "--no-verify-ssl", "false", CA_FILE]) expect(args).not.toContain(word);
   });
 });
 

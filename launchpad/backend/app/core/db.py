@@ -35,6 +35,7 @@ WORKSPACE_SCOPED_TABLES = (
     "chat_turn_events",  # per-turn event log of the Chat playground
     "replay_sessions",  # the sessions a replay sent its turns in, and who started it
     "api_credentials",  # a person's /v1 access credential, confirmed for one environment
+    "channels",  # a chat channel in front of one Agent of the environment
     "jobs",
     "agent_name_claims",
     # --- the "generate an evaluation plan" wizard: one generation per Agent, its reviewed
@@ -102,6 +103,28 @@ _REGISTRY_FTS_TRIGGERS = (
     "DELETE FROM registry_records_fts WHERE record_id = old.id; "
     "INSERT INTO registry_records_fts(record_id, name, description, search_text) "
     "VALUES (new.id, new.name, new.description, new.search_text); END",
+)
+# ── a chat channel's binding record is append-only ───────────────────────────────────
+# `channel_binding_events` says who was bound to which sender, when, and when and why it
+# ended (`docs/cn/interfaces/channels.md` §5). The ledger itself refuses to change or
+# delete a row, whoever asks: an ORM `db.delete(row)`, an assignment to a row that was
+# read, an insert that replaces, a statement in a script outside `app/`. The triggers name
+# no column (SQLite refuses to drop a column a trigger references, see above).
+CHANNEL_RECORD_TRIGGERS = (
+    "CREATE TRIGGER IF NOT EXISTS channel_binding_events_no_update BEFORE UPDATE ON "
+    "channel_binding_events BEGIN "
+    "SELECT RAISE(ABORT, 'channel_binding_events is append-only'); END",
+    "CREATE TRIGGER IF NOT EXISTS channel_binding_events_no_delete BEFORE DELETE ON "
+    "channel_binding_events BEGIN "
+    "SELECT RAISE(ABORT, 'channel_binding_events is append-only'); END",
+    # `REPLACE INTO` / `INSERT OR REPLACE` deletes the row in its way and inserts another,
+    # and SQLite fires no delete trigger for that (only with recursive triggers on, a
+    # setting of the connection). So an insert over a row that exists is refused itself.
+    # An ordinary insert — with or without an id — is not in any row's way.
+    "CREATE TRIGGER IF NOT EXISTS channel_binding_events_no_replace BEFORE INSERT ON "
+    "channel_binding_events WHEN EXISTS "
+    "(SELECT 1 FROM channel_binding_events WHERE rowid = NEW.rowid) BEGIN "
+    "SELECT RAISE(ABORT, 'channel_binding_events is append-only'); END",
 )
 _REGISTRY_FTS_BACKFILL = (
     "INSERT INTO registry_records_fts(record_id, name, description, search_text) "
@@ -253,6 +276,10 @@ def _migrate(bind) -> None:
     added_columns: tuple[tuple[str, str, str], ...] = (
         ("models", "documents",
          "ALTER TABLE models ADD COLUMN documents BOOLEAN NOT NULL DEFAULT 0"),
+        ("policy_gateway_attachments", "data_key_arn",
+         "ALTER TABLE policy_gateway_attachments ADD COLUMN data_key_arn VARCHAR(256)"),
+        ("policy_gateway_attachments", "data_key_at",
+         "ALTER TABLE policy_gateway_attachments ADD COLUMN data_key_at DATETIME"),
     )
     inspector = inspect(bind)
     for table, column, ddl in added_columns:
@@ -280,6 +307,20 @@ def _migrate(bind) -> None:
     _migrate_resource_creators_index(bind)
     # --- end creators ---
     _migrate_a2a_record_creators(bind)  # after the creator columns exist
+    _migrate_channel_record_triggers(bind)
+
+
+def _migrate_channel_record_triggers(bind) -> None:
+    """The triggers that make `channel_binding_events` append-only. Made with every
+    start (idempotent): a ledger whose table was created by a release without them gets
+    them here."""
+    from sqlalchemy import inspect, text
+
+    if "channel_binding_events" not in set(inspect(bind).get_table_names()):
+        return
+    with bind.begin() as conn:
+        for ddl in CHANNEL_RECORD_TRIGGERS:
+            conn.execute(text(ddl))
 
 
 # Every table that records its creator (`app.services.creators`): the two columns are

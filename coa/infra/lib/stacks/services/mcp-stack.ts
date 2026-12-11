@@ -8,6 +8,7 @@ import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as iam from "aws-cdk-lib/aws-iam";
+import * as kms from "aws-cdk-lib/aws-kms";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as ssm from "aws-cdk-lib/aws-ssm";
@@ -47,14 +48,18 @@ import {
 } from "../../constructs/cn/idp";
 import {
   McpServiceIdentity,
+  McpServiceUserTokenKey,
   MCP_SERVICE_IDENTITIES_KEY,
   MCP_SERVICE_RATE_TABLE,
+  MCP_SERVICE_USER_TOKEN_KEYS_ENV,
+  MCP_SERVICE_USER_TOKEN_USE,
   mcpServiceParameterPrefix,
   resolveMcpServiceIdentities,
 } from "../../utils/mcp-service-identity";
 import { partitionOf } from "../../utils/partition";
 import { AGENTCORE_PLATFORM_VERSION_PROPS } from "../../utils/deployment-switches";
 import { imageAssetSource } from "../../utils/image-build-sources";
+import { registerServeCallers } from "../../utils/serve-callers";
 
 export interface McpStackProps extends cdk.StackProps {
   /** VPC for AgentCore Runtime network interfaces. */
@@ -137,6 +142,36 @@ export function hasAgentAccessFunction(
 /** Longest runtime name AgentCore accepts. */
 const RUNTIME_NAME_MAX_LENGTH = 48;
 /** Refusals in five minutes that raise the refusal alarm. */
+/**
+ * The administration of a user-token key, action by action (the list of the
+ * console host's signing key, plus the rotation of a symmetric key). No use of
+ * the key is among them.
+ */
+const USER_TOKEN_KEY_ADMINISTRATION = [
+  "kms:DescribeKey",
+  "kms:GetKeyPolicy",
+  "kms:PutKeyPolicy",
+  "kms:ListKeyPolicies",
+  "kms:GetKeyRotationStatus",
+  "kms:EnableKeyRotation",
+  "kms:DisableKeyRotation",
+  "kms:RotateKeyOnDemand",
+  "kms:ListKeyRotations",
+  "kms:ListResourceTags",
+  "kms:ListGrants",
+  "kms:RevokeGrant",
+  "kms:EnableKey",
+  "kms:DisableKey",
+  "kms:UpdateKeyDescription",
+  "kms:TagResource",
+  "kms:UntagResource",
+  "kms:CreateAlias",
+  "kms:UpdateAlias",
+  "kms:DeleteAlias",
+  "kms:ScheduleKeyDeletion",
+  "kms:CancelKeyDeletion",
+];
+
 const SERVICE_REFUSALS_ALARM_THRESHOLD = 20;
 
 /**
@@ -148,6 +183,8 @@ const SERVICE_REFUSALS_ALARM_THRESHOLD = 20;
  */
 export class McpStack extends SCLStack {
   public readonly agentRuntimeArn: string;
+  /** The roles of this stack's service runtimes: each forwards to the serve runtime. */
+  private readonly serviceRuntimeRoleArns: string[] = [];
 
   constructor(scope: Construct, id: string, props: McpStackProps) {
     super(scope, id, props);
@@ -423,6 +460,11 @@ export class McpStack extends SCLStack {
     });
 
     this.agentRuntimeArn = runtime.agentRuntimeArn;
+    // This runtime invokes the serve runtime: its role is recorded as a
+    // caller, for that runtime's resource policy.
+    registerServeCallers(this, "ServeCallersMcp", "mcp", [
+      runtime.role!.roleArn,
+    ]);
 
     // ── Service runtimes (mcp_service_identities; none by default) ─────
     // A second runtime per configured service identity: same image, service
@@ -546,6 +588,14 @@ export class McpStack extends SCLStack {
       if (hasAgentAccessFunction(serviceIdentities)) {
         this.addAgentAccessFunction(serviceIdentities[0], rateTable, props);
       }
+      // ... and so does every service runtime. A parameter of their own:
+      // configuring an identity changes nothing that was there before.
+      registerServeCallers(
+        this,
+        "ServeCallersMcpService",
+        "mcp-service",
+        this.serviceRuntimeRoleArns,
+      );
     }
 
     // ── Outputs ───────────────────────────────────────────────────────
@@ -812,6 +862,7 @@ export class McpStack extends SCLStack {
     for (const statement of shared.readStatements) {
       runtime.addToRolePolicy(statement);
     }
+    this.serviceRuntimeRoleArns.push(runtime.role!.roleArn);
     // The two parameters it reads: the ARN of the runtime deployed for this
     // identity, and the entry's CA certificate (public) for the token
     // request. (The MCP server reads no other parameter; the user-facing
@@ -942,19 +993,20 @@ export class McpStack extends SCLStack {
       // What the metric counts: every audit line with outcome "refused",
       // whatever its reason (docs/cn/interfaces/mcp-service-identity.md §5;
       // what to check for each is in its §4). Not all of them are the
-      // caller's doing: the text names every reason in three groups, and the
-      // third group is outages, which refuse every call.
+      // caller's doing: the text names every reason, in groups, and the last
+      // group is outages, which refuse every call. CloudWatch gives a
+      // description 1024 characters, so the groups are named in a word.
       alarmDescription:
         `Service identity ${identity.name}: ${SERVICE_REFUSALS_ALARM_THRESHOLD} or more tool calls were refused in five minutes. ` +
-        "The reason is on each mcp_service_call line of the runtime's log; what to check: the interface document, section 4. " +
-        "What the caller sent or may do: namespace_not_pinned, namespace_required, option_not_allowed, undeclared_argument, " +
-        "invalid_argument (a list_metrics page token), rate_minute, rate_day, busy, " +
-        "cm_denied on some calls (serve denied the request); the user of the call: user_token_missing (the call names no user), " +
-        "no_grant, action_denied; the user token it sent: user_token_malformed, user_token_invalid, " +
-        "user_token_expired, user_token_audience, user_token_claims, user_inactive, caller_ref_mismatch. " +
-        "Endpoint state: disabled, policy_unverified, no_namespace_pin, bad_namespace_pin. " +
-        "Outages, not the caller's doing: cm_denied on every call (serve cannot evaluate its authorization policies), " +
-        "limiter_unavailable (the counter table is unreachable), user_check_unavailable (it cannot confirm a user).",
+        "See the mcp_service_call lines of the runtime's log and the interface document, section 4. " +
+        "Caller: namespace_not_pinned, namespace_required, option_not_allowed, undeclared_argument, invalid_argument, " +
+        "rate_minute, rate_day, busy, cm_denied on some calls. User: user_token_missing, no_grant, action_denied. " +
+        "Token: user_token_malformed, user_token_invalid, user_token_expired, user_token_audience, user_token_claims, " +
+        "user_inactive, caller_ref_mismatch, user_token_not_sealed, user_token_sealed_malformed, user_token_sealed_expired, " +
+        "user_token_sealed_binding, user_token_sealed_invalid. State: disabled, policy_unverified, no_namespace_pin, " +
+        "bad_namespace_pin. Outages, not the caller's doing: cm_denied on every call (serve cannot evaluate its " +
+        "authorization policies), limiter_unavailable (the counter table), user_check_unavailable (it cannot confirm a user), " +
+        "user_token_sealed_unavailable (it cannot have a sealed token decrypted).",
       metric: refusals,
       threshold: SERVICE_REFUSALS_ALARM_THRESHOLD,
       evaluationPeriods: 1,
@@ -1021,6 +1073,13 @@ export class McpStack extends SCLStack {
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
 
+    // ── The key a user's token is sealed under ──────────────────────────
+    if (identity.userTokenKey) {
+      this.addUserTokenKey(id, identity, identity.userTokenKey, runtime, {
+        parameterName: `${parameterPrefix}/user-token-key-arn`,
+      });
+    }
+
     // ── What the operator script and the runtime itself read ───────────
     new ssm.StringParameter(this, `${id}RuntimeArnParam`, {
       parameterName: runtimeArnParameter,
@@ -1044,6 +1103,96 @@ export class McpStack extends SCLStack {
     new cdk.CfnOutput(this, `${id}RuntimeId`, {
       value: runtime.agentRuntimeId,
       description: `MCP service runtime id (${identity.name}): a new id means a replaced runtime without a resource policy - run cn_service_runtime_policy.py put and verify, then enable`,
+    });
+  }
+
+  /**
+   * The KMS key of ONE service identity: the calling console encrypts a user's
+   * access token under it before the token leaves the console, and this
+   * identity's runtime - nobody else - has KMS decrypt it
+   * (`coa_mcp.sealed_token`; docs/cn/interfaces/mcp-service-identity.md §3a).
+   *
+   * The key policy is the whole of who may use the key. The account is given
+   * the administration of the key action by action and nothing else: no
+   * wildcard, no `kms:Decrypt`, `kms:Encrypt`, `kms:ReEncrypt*`,
+   * `kms:GenerateDataKey*` or `kms:CreateGrant` - so no IAM policy
+   * (AdministratorAccess included) can decrypt with it or hand out a grant;
+   * whoever wants to has to rewrite this policy, which CloudTrail records.
+   *
+   * - Decrypt: this runtime's execution role, named. Only for the one use.
+   * - Encrypt: the account, on the condition that the caller is the console
+   *   host's role. Not the role named as a principal: the two products' stacks
+   *   are deployed side by side and KMS refuses a policy that names a role
+   *   which does not exist yet, and a rebuilt host is a new role of the same
+   *   name. So the role needs its own IAM statement too (Launchpad's host
+   *   template), limited by the alias made here.
+   *
+   * Deleted with the stack (KMS's shortest waiting period): a sealed token
+   * lives fifteen minutes, nothing has to be decrypted later.
+   */
+  private addUserTokenKey(
+    id: string,
+    identity: McpServiceIdentity,
+    settings: McpServiceUserTokenKey,
+    runtime: bedrockagentcore.Runtime,
+    names: { parameterName: string },
+  ): void {
+    const account = `arn:${partitionOf(this)}:iam::${this.account}:root`;
+    const forThisUse = {
+      "kms:EncryptionContext:lp:use": MCP_SERVICE_USER_TOKEN_USE,
+    };
+    const key = new kms.CfnKey(this, `${id}UserTokenKey`, {
+      description: `MCP service runtime ${identity.name}: a user's access token is encrypted for it by the calling console`,
+      keySpec: "SYMMETRIC_DEFAULT",
+      keyUsage: "ENCRYPT_DECRYPT",
+      enableKeyRotation: true,
+      pendingWindowInDays: 7,
+      keyPolicy: {
+        Version: "2012-10-17",
+        Statement: [
+          {
+            Sid: "AccountAdministersTheKey",
+            Effect: "Allow",
+            Principal: { AWS: account },
+            Action: USER_TOKEN_KEY_ADMINISTRATION,
+            Resource: "*",
+          },
+          {
+            Sid: "TheServiceRuntimeDecrypts",
+            Effect: "Allow",
+            Principal: { AWS: runtime.role!.roleArn },
+            Action: "kms:Decrypt",
+            Resource: "*",
+            Condition: { StringEquals: forThisUse },
+          },
+          {
+            Sid: "TheConsoleHostEncrypts",
+            Effect: "Allow",
+            Principal: { AWS: account },
+            Action: "kms:Encrypt",
+            Resource: "*",
+            Condition: {
+              ArnEquals: { "aws:PrincipalArn": settings.sealerRoleArn },
+              StringEquals: forThisUse,
+            },
+          },
+        ],
+      },
+    });
+    new kms.CfnAlias(this, `${id}UserTokenKeyAlias`, {
+      aliasName: settings.alias,
+      targetKeyId: key.attrKeyId,
+    });
+    // The runtime is told its key by ARN (it names the key in every request and
+    // takes no other); set here because the key's policy needs the runtime's role.
+    (runtime.node.defaultChild as cdk.CfnResource).addPropertyOverride(
+      `EnvironmentVariables.${MCP_SERVICE_USER_TOKEN_KEYS_ENV}`,
+      key.attrArn,
+    );
+    new ssm.StringParameter(this, `${id}UserTokenKeyArnParam`, {
+      parameterName: names.parameterName,
+      stringValue: key.attrArn,
+      description: `ARN of the key a user's token is sealed under for the MCP service runtime ${identity.name}: what the calling console encrypts with`,
     });
   }
 }

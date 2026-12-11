@@ -147,7 +147,8 @@ def test_the_attach_step_readies_a_gateway_without_an_engine_and_then_attaches(
     assert _ledger_attached() and _seals()
     with SessionLocal() as db:
         assert coa_gateway_identity.status(db, GW_A) == {
-            "target": "coa", "interceptor_attached": True, "path": "sealed"}
+            "target": "coa", "interceptor_attached": True, "path": "sealed",
+            "sealed_for_data_service": False}
     # nothing of a key in what the step prints
     assert store.objects[key_object].hex() not in "\n".join(lines) + repr(report)
     # again: the same key, no second update of the gateway
@@ -191,7 +192,8 @@ def test_the_attach_step_refuses_while_the_platform_switch_is_off(seams, monkeyp
 def test_the_console_is_told_which_way_a_persons_token_travels(seams):
     with SessionLocal() as db:
         assert coa_gateway_identity.status(db, GW_A) == {
-            "target": "coa", "interceptor_attached": False, "path": "none"}
+            "target": "coa", "interceptor_attached": False, "path": "none",
+            "sealed_for_data_service": False}
     _attach(apply=True)
     with SessionLocal() as db:
         assert coa_gateway_identity.status(db, GW_A)["path"] == "sealed"
@@ -510,6 +512,7 @@ def test_the_gateway_view_says_when_the_interceptor_is_still_to_be_attached(
     # no COA target on the gateway: nothing to attach an interceptor for
     assert _data_identity() == {"target": "coa", "interceptor_attached": False,
                                 "path": "none", "has_target": False,
+                                "sealed_for_data_service": False,
                                 "target_problem": None, "needs_attach": False}
     _with_coa_target(control, monkeypatch)
     # … and from here on the view also says whether AgentCore records the gateway's requests
@@ -517,10 +520,12 @@ def test_the_gateway_view_says_when_the_interceptor_is_still_to_be_attached(
                                        "destination_types": []}}
     assert _data_identity() == {"target": "coa", "interceptor_attached": False,
                                 "path": "none", "has_target": True,
+                                "sealed_for_data_service": False,
                                 "target_problem": None, "needs_attach": True} | unrecorded
     _attach(apply=True)
     assert _data_identity() == {"target": "coa", "interceptor_attached": True,
                                 "path": "sealed", "has_target": True,
+                                "sealed_for_data_service": False,
                                 "target_problem": None, "needs_attach": False} | unrecorded
     # the view inside a list makes no call for it
     with SessionLocal() as db:

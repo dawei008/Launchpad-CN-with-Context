@@ -2,7 +2,10 @@
 
 * The user's COA access token: the provider's answer inside ``services/coa_delegation``,
   and from there SEALED inside the turn's principal token. In the clear it leaves the hub
-  nowhere — not in the Runtime request either (the gateway's interceptor opens it).
+  nowhere — not in the Runtime request either (the gateway's interceptor opens it). Where
+  the gateway has the data service's key it leaves the hub once more, as the plaintext of
+  one ``kms:Encrypt`` (``services/coa_data_seal``; ``test_data_seal_leaks.py`` walks that) —
+  so the bytes that request carries are searched for here too, in every spelling.
 * The principal token — which holds that sealed token and, for its lifetime, lets the
   agent's role read data as the person: the one slot of the turn's ``InvokeAgentRuntime``
   request body (``launchpad.principal``; a renewal's ``launchpad.renew.principal``).
@@ -113,6 +116,7 @@ def needles(provider, principals: list[str] = ()) -> dict[str, str]:
         # provider signs with one key (the kept ID token has it too) and names nobody
         found |= {f"user token {n}": token, f"user token {n}'s claims": token.split(".")[1],
                   f"user token {n}'s signature": token.split(".")[2]}
+        found |= packed_forms(token, f"user token {n}")
     for n, token in enumerate(provider.refresh_tokens()):
         found[f"refresh token {n}"] = token
     for n, token in enumerate(principals):
@@ -123,6 +127,20 @@ def needles(provider, principals: list[str] = ()) -> dict[str, str]:
         if sealed:
             found[f"principal token {n}'s sealed value"] = sealed
     return found
+
+
+def packed_forms(token: str, what: str) -> dict[str, str]:
+    """The token as the hub hands it to KMS (``codec.packed_token``: header and claims
+    deflated, the signature as bytes) in the spellings a log line or a traced request would
+    give those bytes. A JWT's own segments are not in any of them — a search for the
+    segments alone passes over a line that holds the whole plaintext."""
+    import base64
+
+    packed = codec.packed_token(token)
+    return {f"{what}, packed, base64": base64.b64encode(packed).decode(),
+            f"{what}, packed, base64url": codec.b64url(packed),
+            f"{what}, packed, hex": packed.hex(),
+            f"{what}, packed, as Python prints bytes": repr(packed)[2:-1]}
 
 
 def assert_absent(provider, principals: list[str] = (), **haystacks: str) -> None:
@@ -339,6 +357,8 @@ LOG_CALLS = {"debug", "info", "warning", "error", "exception", "critical", "log"
 GUARDED = {
     "services/coa_delegation.py": None,  # every function
     "services/coa_seal.py": None,
+    # the token's plaintext goes to KMS from here, and KMS's ciphertext comes back
+    "services/coa_data_seal.py": None,
     "services/oidc.py": {"refresh_access_token", "_token_post", "exchange_code"},
     "templates/principal_carrier.py.tmpl": None,
     # the functions through whose hands the principal token, the sealed value or the
@@ -371,6 +391,7 @@ GUARDED = {
 }
 # names that hold a credential in ONE module only (elsewhere they are ordinary words)
 SECRET_NAMES_IN = {
+    "services/coa_data_seal.py": {"plaintext", "blob", "answer", "bound", "head", "exc"},
     "policy/interceptor/core.py": {"user_token", "sealed", "verified", "claims", "event",
                                    "reference", "caller"},
     "policy/interceptor/handler.py": {"event", "out"},

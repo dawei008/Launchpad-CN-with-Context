@@ -27,6 +27,7 @@ from botocore.exceptions import ClientError
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
+from scripts.deploy_cn_host_state import stack_or_none  # noqa: E402
 from scripts.env_guard import require_env_name, require_stack_name  # noqa: E402
 
 from scripts import deploy_cn_host_state as host_state  # noqa: E402
@@ -647,16 +648,6 @@ def verify_checkout(commit: str, repo: Path = REPO) -> None:
             f"Operator checkout is not clean ({len(dirty)} changed or untracked path(s), "
             f"first: {dirty[0].strip()}); deploy from a fresh checkout of the release"
         )
-
-
-def stack_or_none(cfn, name: str):
-    try:
-        return cfn.describe_stacks(StackName=name)["Stacks"][0]
-    except ClientError as exc:
-        error = exc.response["Error"]
-        if error["Code"] == "ValidationError" and "does not exist" in error["Message"]:
-            return None
-        raise
 
 
 def wait_stack(cfn, name: str) -> dict:

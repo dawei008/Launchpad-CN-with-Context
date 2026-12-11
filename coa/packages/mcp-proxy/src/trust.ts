@@ -46,11 +46,35 @@ export function trustedCa(): string | undefined {
   return trustedCaPem;
 }
 
+/**
+ * TLS options for a request of this process's own: verification on, and the extra CA in addition to the public
+ * roots when one is trusted. `rejectUnauthorized` is written out so that NODE_TLS_REJECT_UNAUTHORIZED=0 in the
+ * environment cannot turn verification off for the request.
+ */
+export function caOptions(): { rejectUnauthorized: true; ca?: string[] } {
+  return trustedCaPem === undefined
+    ? { rejectUnauthorized: true }
+    : { rejectUnauthorized: true, ca: [...rootCertificates, trustedCaPem] };
+}
+
+/**
+ * Remove NODE_TLS_REJECT_UNAUTHORIZED from this process's environment. Set to 0 it turns certificate verification
+ * off for every TLS connection that does not say otherwise, the global `fetch` of the sign-in requests included.
+ * Node reads it at each connection, so after this nothing here connects without verifying. Returns whether it was
+ * set.
+ */
+export function ignoreTlsSwitch(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.NODE_TLS_REJECT_UNAUTHORIZED === undefined) return false;
+  delete env.NODE_TLS_REJECT_UNAUTHORIZED;
+  return true;
+}
+
 /** The subset of the Fetch API's request options the proxy uses. */
 export interface HttpInit {
   method?: string;
   headers?: Record<string, string>;
   body?: URLSearchParams | string;
+  signal?: AbortSignal;
 }
 
 /** The subset of the Fetch API's `Response` the proxy uses. */
@@ -75,9 +99,11 @@ function requestWithCa(url: URL, ca: string, init: HttpInit): Promise<HttpRespon
           ...init.headers,
           ...(body === undefined ? {} : { "Content-Length": Buffer.byteLength(body).toString() }),
         },
-        // Public roots plus the given CA. Verification stays on: `rejectUnauthorized` is never set to false.
+        // Public roots plus the given CA, verified whatever NODE_TLS_REJECT_UNAUTHORIZED says.
         ca: [...rootCertificates, ca],
+        rejectUnauthorized: true,
         timeout: REQUEST_TIMEOUT_MS,
+        ...(init.signal === undefined ? {} : { signal: init.signal }),
       },
       (res) => {
         const chunks: Buffer[] = [];

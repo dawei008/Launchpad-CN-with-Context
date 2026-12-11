@@ -94,6 +94,7 @@ Context key `mcp_service_identities` (`SCL_MCP_SERVICE_IDENTITIES` for the deplo
 | `idleSessionTimeoutSeconds`, `maxLifetimeSeconds` | optional, 60–28800; defaults 60 and 3600; the lifetime not below the idle timeout |
 | `dailyCallsAlarmThreshold` | optional; tool calls in a day that raise the identity's volume alarm; default 1000 |
 | `allowedModes` | optional list; default `["standard"]` |
+| `userTokenSealerRoleArn`, `userTokenKeyAlias` | optional, both or neither. The IAM role of the calling console's host (one role ARN of the deployment's partition, as for `callerRoleArn`) and the alias (`alias/<name>`, not one of AWS's own) of the key a user's token is sealed under for this runtime (§3a, "A token sealed for this runtime"). Absent: the stack makes no key and the runtime opens no sealed token. Two identities may not name the same alias: a key is one identity's |
 | anything else | refused (a misspelt limit must not leave the default in place unnoticed) |
 
 It rests on IAM inbound authentication of the runtimes and on the self-hosted identity provider, which every deployment has.
@@ -319,8 +320,26 @@ user already.
   valid user token is carried out as that user. A tool call without a user token is refused.
 - **The namespace pin is the first check of what a call asks for.** Every tool call starts by reading the
   control item (§2b): not enabled, not verified, or without a pin, and the call is refused whatever it asks
-  for. Then the pin: a namespace that is not pinned is refused before any argument is looked at and before any
+  for. Then the pin: a namespace ID that is not pinned is refused before any argument is looked at and before any
   grant is looked up. The pin narrows; the grant still decides. Serve does not know the pin.
+- **Only a call that carries a pinned namespace ID reads data.** A tool policy on the gateway reads a call's
+  arguments, so a rule on `namespaceId` must see the ID of the data domain that is read. A call with no
+  `namespaceId`, or with any value that is not shaped like a namespace ID (the control plane makes them as
+  UUIDs; a data domain's name is lowercase letters, digits and hyphens), reads nothing, whether one namespace
+  is pinned or several. It passes the counters and the user token like any other call. Then the tool asks
+  what `list_data_domains` asks, which of the open data domains this user may view, and answers, not fails,
+  with `{namespaceRequired: true, dataDomains, hint}`: the entries `list_data_domains` would answer, possibly
+  none. When the value is, as a whole, the name of exactly one of those entries (its own record's, or the one
+  recorded at a console opening), the answer adds `matchedNamespaceId` (that entry's ID) and `matchedBy:
+  "name"`; failing that, when it is the display name of exactly one of them, `matchedBy: "displayName"`. The
+  name comes first: it is unique and fixed when the data domain is made, and a display name is free text its
+  owner may change. Only the entries of this user's own list are looked at, so a name of an open data domain
+  this user may not view and a name of nothing get the same answer: trying names tells nobody which data
+  domains exist. Its audit line is `ok` with reason `namespace_choice`, `namespace` `null` and
+  `namespace_requested` the value the call gave (§5). The calling model repeats the call with an ID, and the
+  user sees no failed call. An endpoint built without a way to ask the grant resolver (no deployed endpoint
+  is) refuses such calls as the pin always did (`namespace_required`, `namespace_not_pinned`) and uses the one
+  pinned namespace for a call without a value.
 - **A seventh tool, `list_data_domains`.** It takes no argument and reads no data: it answers the
   namespaces that are open to agents **and** that the verified user of the call may view (the real grant
   resolver, asked per open namespace), each with its `namespaceId` and the name, display name and description
@@ -335,7 +354,9 @@ user already.
   `namespaceId` that is not the ID of an open data domain (`namespace_not_pinned`) does not say
   "that data domain is not open to agents": a calling model would tell its user so when
   the user has no grant, because a user without a grant is listed nothing and the model then passes the
-  data domain's name. There are two sentences. A value that is the recorded name of an open data domain
+  data domain's name. There are two sentences. On a deployed endpoint a name never reaches this refusal (it is
+  answered with the list, above), so it hears the second one only for a UUID that is not pinned; the first is
+  said by an endpoint without the grant resolver. A value that is the recorded name of an open data domain
   is told to be a name, and that the data domain is open and, if `list_data_domains` does not list it, not
   granted to this user. Any other value is told to be no ID of an open data domain, and that a data domain
   missing from the list is either not open to agents (its owner or a platform administrator opens it) or
@@ -503,8 +524,12 @@ counters. Still all before the token is looked at.)
 | `aud` itself names `coa-mcp-delegated` (a `client_id` claim does not stand in for it); `azp` is `launchpad-web` | `user_token_audience` |
 | `iat` and `exp` are whole numbers at most 900 s apart; `sub` and `email` are there | `user_token_claims` |
 | `coa/caller-ref.userSub` equals the token's `sub` | `caller_ref_mismatch` |
+| *(a sealed token only)* the digest of the token's `sub` is the one the token was sealed under | `user_token_sealed_binding` |
 | The identity provider's `userinfo` answers 200 for this token and this `sub` (below) | 401: `user_inactive`; anything else: `user_check_unavailable` |
 | The realm's keys can be fetched | `user_check_unavailable` |
+
+The key holds the token as it is, or — from 1.0.11 — sealed for this runtime; a sealed one is opened first
+("A token sealed for this runtime", below), and what comes out goes through every row of the table.
 
 **Nothing becomes a call of the service principal**: not a call without a token, not a token that fails
 a check. The stock tools' own helpers refuse a second time. They resolve the grant for the verified user only,
@@ -566,6 +591,85 @@ audit line (`principal`, `end_user`, `namespace`, `reason`) and in the resolver'
 (`grant_lookup_empty`, `cedar_access_denied`). A grant that could not be read at all — not a refusal — is
 answered "The grant for this call could not be read; try again later", without a code, and stays `error` on
 the line. No message, log line or audit line contains a token or a part of one.
+
+**A token sealed for this runtime (1.0.11).** The token above is a bearer token, and between the calling
+console and this runtime it passes places that can record a request: the gateway's application log and this
+runtime's own, where an operator has AgentCore deliver them (measured: both hold the request with the
+token). So the calling console encrypts the token before it leaves the console's process, under a KMS key
+that only this runtime's role can decrypt with, and what arrives in `coa/user-token` is an *envelope*:
+
+```
+lpe1 . base64url(json(context)) . base64url(KMS CiphertextBlob)
+```
+
+`context` is the KMS encryption context the token was encrypted under — authenticated by KMS (a context that
+differs in one character does not decrypt), not secret, written to CloudTrail with every use, and so without a
+token or a person's identifier in it:
+
+| Key | Value | What this runtime compares it with |
+|---|---|---|
+| `lp:use` | `coa-user-token/1` | the fixed value; the key's policy allows no other use either |
+| `lp:agt` | the agent the envelope was made for | `coa/caller-ref.agentId`, which the calling gateway's interceptor writes |
+| `lp:sub` | a digest of the user's subject (SHA-256, the first 16 bytes) | the digest of the verified token's `sub` |
+| `lp:jti` | the calling console's own token the envelope was made for | nothing; it is on the key service's record |
+| `lp:exp` | when that token ends, unix seconds | the clock, with the 30 s of tolerance a token's own `exp` gets |
+
+Opening one (`coa_mcp/sealed_token.py`), in this order; the first that fails refuses the call:
+
+| Check | Refusal (`reason` on the audit line; the code the caller reads) |
+|---|---|
+| Three segments, canonical base64url, a context of exactly the five keys in its one spelling (keys sorted, no space), printable ASCII values, `lp:exp` of 1 to 12 ASCII digits | `user_token_sealed_malformed` (`token_malformed`) |
+| `lp:use` is this use | `user_token_sealed_malformed` (`token_malformed`) |
+| `lp:exp` has not passed | `user_token_sealed_expired` (`token_expired`) |
+| `lp:agt` is the agent `coa/caller-ref` names (a reference that names none is refused too) | `user_token_sealed_binding` (`caller_ref_mismatch`) |
+| KMS decrypts it under that context with a key of this runtime's configuration | not this key's ciphertext, or another context: `user_token_sealed_invalid` (`token_invalid`). KMS cannot be asked, the key is disabled, this role may not use it, no key is configured: `user_token_sealed_unavailable` (`unavailable`) |
+| What comes out unpacks to a token | `user_token_sealed_invalid` (`token_invalid`) |
+
+The first four cost no request to KMS. Then the table of step 5 applies to the token, and last the digest
+of its `sub` is compared with `lp:sub`. What this is built on, each with a test:
+
+- **The key is named.** KMS reads the key off a symmetric ciphertext when a `Decrypt` names none, and
+  decrypts with any key the caller may use (measured). The runtime decrypts with the keys of
+  `MCP_SERVICE_USER_TOKEN_KEYS` only — key ARNs, never an alias: an alias can be pointed at another key —,
+  names the key in every request and does not take an answer that names another one.
+- **Nothing that was decrypted is kept.** Every call asks KMS: a key that is disabled refuses the next call.
+  The confirmation with `userinfo` is still remembered per token, by its digest.
+- **Sealing vouches for nothing.** The checks of the envelope come on top of the token's own; none replaces
+  one. In particular the agent in `lp:agt` is compared with a label the calling side wrote: it keeps a
+  call's audit line from naming another agent than the one the console sealed for, and decides nothing else.
+- **Nothing of it is logged**: no envelope, context value, plaintext or text of a KMS error — the reason,
+  and for a failed request the error code (`sealed_token_decrypt_failed`).
+
+**The key** is the MCP stack's, one per service identity that names `userTokenSealerRoleArn`
+(`<Service>UserTokenKey`, symmetric, rotated by KMS, deleted with the stack after KMS's seven days). Its
+policy is the whole of who may use it; the runtime's role has no KMS statement of its own:
+
+| Statement | Principal | Actions |
+|---|---|---|
+| `AccountAdministersTheKey` | the account | the administration of the key, action by action (describe, key policy, rotation, tags, aliases, enable / disable, deletion). No wildcard, and none of `kms:Encrypt`, `kms:Decrypt`, `kms:ReEncrypt*`, `kms:GenerateDataKey*`, `kms:CreateGrant`: no IAM policy — an administrator's included — can decrypt with the key or hand out a grant |
+| `TheServiceRuntimeDecrypts` | this identity's runtime role, named | `kms:Decrypt`, only with `lp:use` in the context |
+| `TheConsoleHostEncrypts` | the account, on the condition that the caller's ARN is `userTokenSealerRoleArn` | `kms:Encrypt`, only with `lp:use` in the context. The role is in a condition and not named as a principal because the console's stacks are deployed beside this one — KMS refuses a policy that names a role which does not exist — and a rebuilt host is a new role of the same name; so the role needs an IAM statement of its own as well (the console's host template), limited to keys that carry `userTokenKeyAlias` |
+
+Whoever wants the plaintext of a sealed token without being this runtime has to do one of these, each of
+which CloudTrail records: rewrite the key policy (`kms:PutKeyPolicy`); change the trust policy of the
+runtime's role; or run code as that role without changing either — a runtime created with the role
+(`iam:PassRole` on it) or this runtime given another image (`UpdateAgentRuntime`). The key's ARN is in
+`<ssm prefix>/mcp/service/<name>/user-token-key-arn` for the console's deployment to read.
+
+**Which form is taken** is the control item's `userTokenForm`, read at every call like the pin:
+
+| `userTokenForm` | A clear token | A sealed token |
+|---|---|---|
+| the attribute is absent (an environment not switched yet), or it is the string `either` | verified as before | opened |
+| anything else — `sealed`, another spelling of it, another type | refused unread: `user_token_not_sealed` (the caller reads `token_malformed`) | opened |
+
+A slip of the hand in the item therefore refuses calls; it never quietly keeps clear tokens accepted. Only an
+operator writes the attribute (`cn_service_runtime_policy.py token-form --form sealed | either`, which reads
+it back; `--check-only` for a gate): the runtime's role may write the four counter attributes of its item
+and nothing else, the function that opens data domains has no such attribute in its list, and no action of
+the initializer touches it. What reads `sealed` in an upgrade and what the two directions of a rollback are:
+the console's interface document `coa-delegation.md`, §7. A value that starts like an envelope is never
+tried as a clear token.
 
 **A long turn and its tokens.** The console's back end hands a running turn a fresh token three minutes
 before the old one expires, so calls of one `caller_turn` can arrive with different tokens. Nothing here
@@ -851,6 +955,10 @@ in the service runtime's log group (`/aws/bedrock-agentcore/runtimes/<runtime id
 | `user_token_expired` | turns that outlast their token, or a console clock that is off | the console's owner: the token is taken at the start of a turn and lives 15 minutes; 30 s of tolerance |
 | `user_token_malformed`, `user_token_invalid`, `user_token_audience`, `user_token_claims`, `caller_ref_mismatch` | the calling side sends something that is not a user's delegation: another kind of token, a token of another client or realm, a token under another user's reference. A burst right after a deployment of either side is a contract mismatch; otherwise it is worth a question | the console's owner, with the `caller_agent_id` and `caller_session_id` of the lines. Check also that the login client still issues 900 s tokens with the audience (`idp.md` §2a): a changed client shows as `user_token_claims` or `user_token_audience` on every call |
 | `user_inactive` | calls for users who were disabled or signed out while a turn was running | usually nothing |
+| `user_token_not_sealed` on **every** call | the control item takes sealed tokens only and the calling console sends clear ones: it was taken back to a release before 1.0.11, or it holds no key for this gateway (never recorded, or forgotten on purpose) | `cn_service_runtime_policy.py show` (the line "user token form"); the console's `attach-interceptor.sh --check`. Until the console seals again: `token-form --form either` |
+| `user_token_sealed_unavailable` on **every** call | an outage on the runtime's own side: KMS cannot be reached from its subnets, the key is disabled or scheduled for deletion, the runtime's role is not the one the key policy names (a replaced role), or `MCP_SERVICE_USER_TOKEN_KEYS` is not set | the service runtime's log: `sealed_token_decrypt_failed` with KMS's error code, or `sealed_token_no_key_configured`; the key's state and policy |
+| `user_token_sealed_invalid` on **every** call | the console encrypts under another key than this runtime's: the key was replaced on one side only | the key ARN the console recorded (`attach-interceptor.sh --check`) against `<ssm prefix>/mcp/service/<name>/user-token-key-arn` |
+| `user_token_sealed_expired`, `user_token_sealed_binding`, `user_token_sealed_malformed` | a few: turns that outlast their credential, a console clock that is off. Many: the calling side is not this release's console, or somebody presents envelopes of their own making | the console's owner; the audit lines' `caller_agent_id` |
 | `user_check_unavailable` on **every** call that carries a user token | an outage on the runtime's own side: the realm's keys (the key-only listener) or `userinfo` through the entry cannot be reached | the service runtime's log: `end_user_token_unverifiable` (keys) or `end_user_check_failed` (`userinfo`, with the status or the error's type); the identity provider; the entry |
 | `limiter_unavailable` on **every** call | an outage on the runtime's own side, not the caller: the counter table cannot be reached | the service runtime's log for `service_call_gate_unavailable`; the table |
 | *(not this alarm)* `outcome=error`, `reason=ValueError` on **all six** tools | the Roles table is unreadable or empty for everyone. The MCP runtime reads it itself, uncached, before every tool, so the grant cannot be decided and serve is never called. **No alarm counts `error` lines** | the Roles table and the MCP runtime's log (`cedar_gate_no_roles_table`, the grant resolver's errors). Found only by looking: the refusals alarm stays quiet |
@@ -903,9 +1011,14 @@ runtime has been deployed yet), `not-configured`, `not-found`.
 
 One JSON line per tool call on a service runtime, event `mcp_service_call`: `tool`, `namespace`, `principal`
 (always the service identity's: whose channel and whose limits), `outcome` (`ok`, `refused`, `error`),
-`reason`, `duration_ms`, `result_chars`, `mcp_session_id`, `runtime_session_id`, `request_id`; and
+`reason` (on an `ok` line `null`, or `namespace_choice`: the call carried no pinned namespace ID and was
+answered with the data domains to choose from, §3), `namespace_requested` (on a line whose `namespace` is
+`null` because no namespace was decided from the call's value: that value, printable characters only, at
+most 128; else `null`), `duration_ms`, `result_chars`, `mcp_session_id`,
+`runtime_session_id`, `request_id`; and
 `identity` (`user`: for whom the call was carried out),
-`end_user` (the verified subject) and `end_user_email` — all three `null` on a line written before that is
+`end_user` (the verified subject), `end_user_email` and `user_token_form` (`sealed`: the token arrived
+sealed for this runtime; `clear`: as it is) — all four `null` on a line written before that is
 decided (pin, allow-list, gate), when the call carried no token (`reason` `user_token_missing`) and when the
 token was refused, because an unverified token names nobody — and the calling side's own labels
 `caller_agent_id`, `caller_session_id`, `caller_turn`, and `caller_entry` (which entrance of the
@@ -982,7 +1095,8 @@ connection that could not be made. An `error` event without a status (what serve
 when an exception escapes serve's entrypoint) is a failure, `CM 502: Context Manager failed while
 answering`, not a result with the exception's text in it.
 
-Refusal reasons: `namespace_not_pinned`, `namespace_required`, `option_not_allowed`, `undeclared_argument`,
+Refusal reasons: `namespace_not_pinned`, `namespace_required` (only on an endpoint built without the grant
+resolver; no deployed endpoint answers it since 1.0.11), `option_not_allowed`, `undeclared_argument`,
 `busy`, `disabled`, `policy_unverified`, with the pin in the control item `no_namespace_pin` and
 `bad_namespace_pin` (§2b; on these two and on `disabled` / `policy_unverified` the line's `namespace` is what
 the caller asked for, or null: the call was refused before the pin could say which namespace it is for), `rate_minute`, `rate_day`, `limiter_unavailable`;
@@ -991,7 +1105,9 @@ a grant whose policies deny the tool's action); `cm_denied` (serve answered 403:
 request **or could not decide it** — see below) and
 `invalid_argument` (`list_metrics`: the metric service rejected a request parameter — for this caller, the
 `nextToken`); `user_token_malformed`, `user_token_invalid`, `user_token_expired`, `user_token_audience`,
-`user_token_claims`, `caller_ref_mismatch`, `user_inactive`, `user_check_unavailable` (§3a). The refusals
+`user_token_claims`, `caller_ref_mismatch`, `user_inactive`, `user_check_unavailable`, and for a token
+sealed for this runtime `user_token_not_sealed`, `user_token_sealed_malformed`, `user_token_sealed_expired`,
+`user_token_sealed_binding`, `user_token_sealed_invalid`, `user_token_sealed_unavailable` (§3a). The refusals
 metric counts every one of them.
 An `error` line carries the exception's type only (`timeout` for the bounded wait); the detail is in the stock
 tool's own log line.

@@ -2574,7 +2574,6 @@ def accept_run_recommendation(
     with the recommended prompt (a NEW version of the agent; DEFAULT
     follows it). Same guards and async deploy job as ``POST /agents/{id}/redeploy``;
     the acceptance is recorded on the recommendation (once)."""
-    from app.evaluation.generated_prompt import strip_generated_prompt
     from app.routers.agents import republish_agent
     from app.routers.auth import require_identity
 
@@ -2599,9 +2598,7 @@ def accept_run_recommendation(
         prompt = reviewed
     previous_version = agent.version
     current = AgentSpec(**(agent.spec or {}))
-    # the recommendation revised the LIVE prompt, which may still carry the knowledge-base
-    # section a 1.0.9 deployer appended — keep only the operator-owned part
-    spec = current.model_copy(update={"system_prompt": strip_generated_prompt(prompt)})
+    spec = current.model_copy(update={"system_prompt": prompt})
     spec = AgentSpec(**spec.model_dump())
     # every spec re-publish passes the owner-or-admin gate (403 agent.forbidden)
     accepting = require_identity(request)
@@ -2651,7 +2648,6 @@ def revise_run_recommendation(
     ``recommendation edited``."""
     from sqlalchemy import update as sa_update
 
-    from app.evaluation.generated_prompt import strip_generated_prompt
     from app.routers.agents import republish_agent
     from app.routers.auth import require_identity
 
@@ -2695,7 +2691,7 @@ def revise_run_recommendation(
             status_code=409,
         )
     current = AgentSpec(**(agent.spec or {}))
-    spec = current.model_copy(update={"system_prompt": strip_generated_prompt(reviewed)})
+    spec = current.model_copy(update={"system_prompt": reviewed})
     spec = AgentSpec(**spec.model_dump())
     editing = require_identity(request)
     result = republish_agent(

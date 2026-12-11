@@ -1,0 +1,96 @@
+# The Feishu channel process (launchpad/channels/feishu). Installed by
+# scripts/install_feishu_channel.sh; contract launchpad/docs/cn/interfaces/channels.md §8,
+# deploy.md §16. infra/tests/test_feishu_channel_unit.py reads this file line by line.
+#
+# What this unit is for, beyond starting the process: the process parses what a chat
+# platform sends it, with a third-party SDK. Taking it over must not be taking the host
+# over. So it runs as its own user, is handed its two secrets by systemd and nothing else,
+# cannot reach the instance metadata service (the host's role) or any private address,
+# and sees neither the console's ledger nor its settings.
+[Unit]
+Description=Launchpad Feishu channel (a bot that answers as the person who asked)
+Documentation=file:///opt/launchpad-feishu/README.md
+After=network-online.target launchpad-backend.service launchpad-feishu-secret.service
+Wants=network-online.target
+# the application secret is fetched by root, in its own unit, before this one starts;
+# restarting that unit (a rotated secret) restarts this one
+Requires=launchpad-feishu-secret.service
+PartOf=launchpad-feishu-secret.service
+
+[Service]
+User=launchpad-feishu
+Group=launchpad-feishu
+WorkingDirectory=/opt/launchpad-feishu/app
+# not secret: the application id, the organization, the Agent, the back end's loopback address
+EnvironmentFile=/etc/launchpad-feishu/channel.env
+# the two secrets: readable by this unit's processes only, in memory, for as long as it runs
+LoadCredential=app-secret:/run/launchpad-feishu-secret/app-secret
+LoadCredential=channel-key:/etc/launchpad-feishu/channel-key
+ExecStart=/opt/launchpad-feishu/venv/bin/python -m feishu_channel
+Restart=always
+RestartSec=5
+StateDirectory=launchpad-feishu
+StateDirectoryMode=0700
+UMask=0077
+
+# ── the network: the public Internet (the chat platform) and this host's loopback (the
+# back end, the resolver's stub). Not the instance metadata service, not the VPC.
+IPAddressAllow=localhost
+IPAddressDeny=169.254.0.0/16
+IPAddressDeny=10.0.0.0/8
+IPAddressDeny=172.16.0.0/12
+IPAddressDeny=192.168.0.0/16
+IPAddressDeny=100.64.0.0/10
+IPAddressDeny=fe80::/10
+IPAddressDeny=fc00::/7
+IPAddressDeny=fd00:ec2::/32
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# It is meant to open no port. Enforced by a BPF program systemd loads (systemd 250 and
+# later, built with the BPF framework). Ubuntu's systemd is built without it
+# (`systemctl --version` shows -BPF_FRAMEWORK): there the line is accepted and does nothing,
+# and the process can listen on loopback; probe-isolation.sh tries and says which it is.
+SocketBindDeny=any
+
+# ── the file system: read-only, without /home (the checkout, the ledger, the session
+# secret), the console's settings, the data volume and the policy engine's keys
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=/etc/launchpad
+InaccessiblePaths=-/var/lib/launchpad-state
+InaccessiblePaths=-/etc/launchpad-policy-engine
+InaccessiblePaths=-/opt/launchpad-policy-engine
+InaccessiblePaths=-/run/launchpad-feishu-secret
+# The system bus and snapd's sockets. Any local user reaches them and what is privileged
+# there is polkit's to refuse, so they are not a way up — but nothing here needs them.
+# (AF_UNIX itself stays: the event loop's own socket pair is one.)
+InaccessiblePaths=-/run/dbus/system_bus_socket
+InaccessiblePaths=-/run/snapd.socket
+InaccessiblePaths=-/run/snapd-snap.socket
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+
+# ── privileges: none, and no way to get any
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+MemoryMax=512M
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target

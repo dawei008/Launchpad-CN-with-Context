@@ -11,7 +11,7 @@ import logging
 import re
 import unicodedata
 from abc import ABC, abstractmethod
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 
 from coa_common import sql_ident
 from coa_common.bedrock_metrics import CostTracker
@@ -98,6 +98,28 @@ def r2rml_column_name_supported(name: str) -> bool:
     representation is verified end to end, omit these column references.
     """
     return '"' not in name
+
+
+def r2rml_column_check(logger: logging.Logger) -> Callable[[str, str], bool]:
+    """A ``(table, column) -> supported`` check for one mapping build.
+
+    An unsupported column (:func:`r2rml_column_name_supported`) is logged on ``logger`` once per table and column.
+    """
+    warned: set[tuple[str, str]] = set()
+
+    def column_is_supported(table_name: str, column_name: str) -> bool:
+        if r2rml_column_name_supported(column_name):
+            return True
+        warning_key = (table_name, column_name)
+        if warning_key not in warned:
+            warned.add(warning_key)
+            logger.warning(
+                "r2rml_column_skipped_embedded_quote",
+                extra={"table": table_name, "column": column_name},
+            )
+        return False
+
+    return column_is_supported
 
 
 # SQL → XSD datatype mapping (shared across strategies)
@@ -1426,19 +1448,7 @@ class InductionStrategy(ABC):
         g.bind("ind", ns)
         g.bind("xsd", XSD)
 
-        warned_unsupported_columns: set[tuple[str, str]] = set()
-
-        def _column_is_supported(table_name: str, column_name: str) -> bool:
-            if r2rml_column_name_supported(column_name):
-                return True
-            warning_key = (table_name, column_name)
-            if warning_key not in warned_unsupported_columns:
-                warned_unsupported_columns.add(warning_key)
-                log.warning(
-                    "r2rml_column_skipped_embedded_quote",
-                    extra={"table": table_name, "column": column_name},
-                )
-            return False
+        _column_is_supported = r2rml_column_check(log)
 
         def _primary_key_columns(table: CatalogTable) -> list[str]:
             for tc in table.tableConstraints or []:

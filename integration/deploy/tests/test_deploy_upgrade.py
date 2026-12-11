@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import pathlib
+import time
 from typing import Any
 
 import deploy_fakes
@@ -173,6 +175,69 @@ def test_a_failed_stage_stops_everything_and_prints_the_lower_tools_own_output(u
     assert account.record()["state"] == "upgrading"
 
 
+def test_the_serve_runtime_gets_its_policy_after_the_second_stage_and_before_the_console(
+    upgrade: Any, account: Any, release: Any, work: pathlib.Path
+) -> None:
+    """每次升级都重放一遍：阶段二可能换掉 serve 的 runtime（策略跟着没了），也可能多记一个调用方。放行谁不在命令行上：
+    脚本从这一版的栈写进参数库的调用方里读。验证证明别人被拒；调用方照常读得到，由排在后面的冒烟和做完关口的那一条证明。"""
+    account.seed_inputs(_deployed(release))
+    code, out, err = upgrade()
+    assert code == 0, out + err
+    journal = account.journal()
+    serve = [index for index, row in enumerate(journal) if row["tool"] == "cn_serve_runtime_policy.py"]
+    assert [journal[index]["argv"] for index in serve] == [
+        [command, "--region", fakes.REGION, "--resource-prefix", "coa3", "--env", "v3"] for command in ("put", "verify", "show")
+    ]
+    second = max(index for index, row in enumerate(journal) if row["tool"] == "deploy.sh")
+    console = min(index for index, row in enumerate(journal) if row["tool"] == "host-update.sh")
+    assert second < serve[0] and serve[-1] < console
+    steps = _steps(work, release)
+    assert [steps[name]["status"] for name in ("serve-policy-put", "serve-policy-verify", "serve-policy-show")] == ["passed"] * 3
+
+
+def test_the_upgrade_waits_a_minute_between_putting_serves_policy_and_verifying_it(account: Any, release: Any, work: pathlib.Path) -> None:
+    """The Deny takes a while to apply: a verify sent at once would find nobody refused. The wait is the command's
+    own (65 seconds unless told otherwise; every other test here runs with none)."""
+    from lpcoa_deploy import cli as deploy_cli  # noqa: PLC0415
+
+    account.seed_inputs(_deployed(release))
+    slept: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        time.sleep(min(seconds, 0.01))
+
+    out = io.StringIO()
+    code = deploy_cli.main(
+        ["upgrade", *LOCATION, "--tag", release.tag, "--work", str(work), "--profile", "operator", "--confirm", f"{deploy_fakes.TARGET_VERSION}:coa-diff-read"],
+        stdout=out, stderr=io.StringIO(), clients_for=account.clients_for, repo=release.repo,
+        sleep=sleep, poll_seconds=0.05, channel_sleep=lambda seconds: time.sleep(0.01), settle_seconds=65.0, **account.layouts(),
+    )  # fmt: skip
+    assert code == 0, out.getvalue()
+    waits = [seconds for seconds in slept if seconds > 30]
+    assert len(waits) == 1 and 55 < waits[0] <= 65
+    assert "放了资源策略之后至少等一分钟再验证" in out.getvalue()
+    journal = account.journal()
+    put, verify = (next(i for i, row in enumerate(journal) if row["tool"] == "cn_serve_runtime_policy.py" and row["argv"][0] == c) for c in ("put", "verify"))
+    assert put < verify
+
+
+def test_a_serve_policy_that_did_not_verify_is_verified_again_and_not_put_again(
+    upgrade: Any, account: Any, release: Any, work: pathlib.Path
+) -> None:
+    account.seed_inputs(_deployed(release))
+    account.set_rules({"tool": "cn_serve_runtime_policy.py", "starts": ["verify"], "exit": 1})
+    code, out, _ = upgrade()
+    assert code == 1 and "步 serve-policy-verify" in out
+    assert not account.ran("host-update.sh") and not account.ran("cn_serve_runtime_policy.py", "show")
+    account.set_rules()
+    code, out, _ = upgrade()
+    assert code == 0, out
+    assert len(account.ran("cn_serve_runtime_policy.py", "put")) == 1
+    assert len(account.ran("cn_serve_runtime_policy.py", "verify")) == 2
+    assert _steps(work, release)["serve-policy-verify"]["attempts"] == 2
+
+
 def test_a_rerun_skips_what_passed_and_takes_up_at_the_failed_step(upgrade: Any, account: Any, release: Any, work: pathlib.Path) -> None:
     account.seed_inputs(_deployed(release))
     account.set_rules({"tool": "deploy.sh", "match": ["--phase", "2"], "exit": 17})
@@ -213,6 +278,9 @@ def test_a_rerun_skips_what_passed_and_takes_up_at_the_failed_step(upgrade: Any,
         ({"tool": "lpcoa-preflight", "starts": ["post", "4b"], "exit": 1}, "console-before", "buildhost.py"),
         ({"tool": "coa-wiring", "starts": ["precheck"], "exit": 1}, "wiring-precheck", "__nothing__"),
         ({"tool": "coa-wiring", "starts": ["check-namespaces"], "exit": 1}, "service-pin-check", "host-update.sh"),
+        # serve 的资源策略放不上、或者别人没有被拒：停在控制台主机更新之前
+        ({"tool": "cn_serve_runtime_policy.py", "starts": ["put"], "exit": 1}, "serve-policy-put", "host-update.sh"),
+        ({"tool": "cn_serve_runtime_policy.py", "starts": ["verify"], "exit": 1}, "serve-policy-verify", "host-update.sh"),
     ],
 )
 def test_any_failed_check_or_step_stops_before_the_next_change(upgrade: Any, account: Any, release: Any, work: pathlib.Path, rule: dict, step: str, untouched: str) -> None:
@@ -625,8 +693,11 @@ def test_the_upgrade_attaches_the_gateway_interceptor_after_the_console_is_updat
     attach = account.ran("attach-interceptor.sh")
     root = attach[0]["argv"][1]
     runtime = _deployed(release)["LPCOA_SERVICE_RUNTIME_ARN"]
+    # 演练和挂接都带着数据服务的那把钥（读自参数库，mcp 栈建钥时写的）；核对要求台账里记着它
+    key = ["--coa-user-token-key", fakes.USER_TOKEN_KEY]
     assert [row["argv"] for row in attach] == [
-        ["--root", root], ["--root", root, "--apply"], ["--root", root, "--check", "--coa-runtime-arn", runtime]]
+        ["--root", root, *key], ["--root", root, "--apply", *key],
+        ["--root", root, "--check", "--coa-runtime-arn", runtime, "--require-data-key", *key]]
     assert root.endswith("/launchpad")
     # 部署输入里没有测试账户：经密封路真的读一次这一步不做，并且说了缺什么
     assert not account.ran("coa-wiring", "smoke-user-token")
@@ -658,6 +729,91 @@ def test_a_failed_interceptor_step_stops_the_upgrade_where_it_is(
         assert not account.ran("attach-interceptor.sh", not_run)
     assert not account.ran("coa-wiring", "precheck") and not account.ran("buildhost.py", "stop")
     assert "升级完成" not in out
+
+
+@pytest.mark.parametrize(
+    ("parameter", "said"),
+    [
+        (None, "参数库里读不到 /coa3/mcp/service/launchpad/user-token-key-arn"),
+        ({"Value": "alias/launchpad-coa-user-token-v3", "Type": "String"}, "不是一把 KMS 钥的 ARN"),
+        ({"Value": fakes.USER_TOKEN_KEY, "Type": "SecureString"}, "不是一把 KMS 钥的 ARN"),
+        ({"Value": "", "Type": "String"}, "不是一把 KMS 钥的 ARN"),
+    ],
+)
+def test_without_the_data_services_key_nothing_is_attached(
+    upgrade: Any, account: Any, release: Any, work: pathlib.Path, parameter: dict[str, str] | None, said: str
+) -> None:
+    """没有钥的挂接等于继续密封明文令牌：读不到钥（阶段二没有建它，部署输入的服务身份里缺那两项），升级停在演练那一步，
+    控制台主机上的挂接脚本一次也没有跑，并且说了缺的是什么。"""
+    account.seed_inputs(_deployed(release))
+    name = "/coa3/mcp/service/launchpad/user-token-key-arn"
+    if parameter is None:
+        del account.public_parameters[name]
+    else:
+        account.public_parameters[name] = parameter
+    code, out, _ = upgrade()
+    assert code == 1 and "步 interceptor-plan" in out and said in out and "没有去挂接" in out
+    assert not account.ran("attach-interceptor.sh") and not account.ran("cn_service_runtime_policy.py")
+    assert "升级完成" not in out and account.record()["state"] != "done"
+    if parameter is None:
+        assert "userTokenSealerRoleArn" in out and "1.0.11 的升级清单" in out
+    # 钥在了，同一条命令接着做完
+    account.public_parameters[name] = {"Value": fakes.USER_TOKEN_KEY, "Type": "String"}
+    code, out, _ = upgrade()
+    assert code == 0, out
+    assert len(account.ran("attach-interceptor.sh")) == 3
+
+
+def test_the_data_service_takes_sealed_tokens_only_once_the_console_seals(
+    upgrade: Any, account: Any, release: Any, work: pathlib.Path
+) -> None:
+    """控制项的翻转是升级命令自己的一步，排在挂接、核对、快照比对之后，做完关口和升级记录之前：
+    控制台确实在加密了，专用服务才不再认明文。写一次，再只读核对一次。"""
+    account.seed_inputs(_deployed(release))
+    code, out, err = upgrade()
+    assert code == 0, out + err
+    journal = account.journal()
+    form = [index for index, row in enumerate(journal) if row["tool"] == "cn_service_runtime_policy.py"]
+    wanted = ["token-form", "--form", "sealed", "--name", "launchpad", "--region", fakes.REGION, "--resource-prefix", "coa3", "--env", "v3"]
+    assert [journal[index]["argv"] for index in form] == [wanted, [*wanted[:3], "--check-only", *wanted[3:]]]
+    attached = max(index for index, row in enumerate(journal) if row["tool"] == "attach-interceptor.sh")
+    compared = max(index for index, row in enumerate(journal) if row["tool"] == "lpcoa-preflight" and row["argv"][:1] == ["compare"])
+    stopped = min(index for index, row in enumerate(journal) if row["tool"] == "buildhost.py" and row["argv"][:1] == ["stop"])
+    assert attached < compared < form[0] < form[1] < stopped
+    from lpcoa_deploy import upgrade as upgrade_module  # noqa: PLC0415
+
+    ids = [spec.id for spec in upgrade_module.SPECS]
+    assert ids[ids.index("user-token-form") - 1 : ids.index("user-token-form") + 3] == ["snapshot-after", "user-token-form", "gate-finish", "record"]
+    assert _steps(work, release)["user-token-form"]["status"] == "passed"
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        {"tool": "cn_service_runtime_policy.py", "starts": ["token-form", "--form", "sealed", "--name"], "exit": 1},  # 写不进去
+        {"tool": "cn_service_runtime_policy.py", "match": ["--check-only"], "exit": 1},  # 写了，读回来不是 sealed
+    ],
+)
+def test_a_flip_that_failed_or_did_not_read_back_stops_before_the_upgrade_is_recorded(
+    upgrade: Any, account: Any, release: Any, work: pathlib.Path, rule: dict[str, Any]
+) -> None:
+    account.seed_inputs(_deployed(release))
+    account.set_rules(rule)
+    code, out, _ = upgrade()
+    assert code == 1 and "步 user-token-form" in out and "升级完成" not in out
+    assert account.record()["state"] != "done" and not account.ran("buildhost.py", "stop")
+    account.set_rules()
+    assert upgrade()[0] == 0
+
+
+def test_an_environment_without_a_service_identity_has_no_form_to_flip(upgrade: Any, account: Any, release: Any, work: pathlib.Path) -> None:
+    values = _deployed(release)
+    del values["SCL_MCP_SERVICE_IDENTITIES"]
+    account.seed_inputs(values)
+    code, out, err = upgrade()
+    assert code == 0, out + err
+    assert not account.ran("cn_service_runtime_policy.py") and not account.ran("attach-interceptor.sh")
+    assert "user-token-form" not in _steps(work, release)  # 和挂接的几步一样：没有服务身份，这一步不在这次升级里
 
 
 SEALED_SMOKE_INPUTS = {"LPCOA_SMOKE_USER_LOGIN": "smoke-reader", "LPCOA_SMOKE_USER_PASSWORD_PARAMETER": "lpcoa-smoke-reader-password-v3"}

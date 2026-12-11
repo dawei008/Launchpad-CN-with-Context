@@ -10,7 +10,7 @@
 | 权限 | 见下面的[账户和权限](#账户和权限) |
 | 账户里要先有的 | CDK 引导栈（CDKToolkit）和 OpenSearch 的服务关联角色，第 3 步核对。Bedrock AgentCore 在这个账户的宁夏区域能用，核对的命令在 [FAQ](faq.md#怎么确认-agentcore-在这个账户里能用) |
 | 配额 | 空出 4 个弹性 IP、1 个 VPC、1 条 CloudWatch Logs 资源策略，Lambda 的未预留并发不小于 20。装进已有的 VPC 时是 3 个弹性 IP，不占 VPC 的配额。新建 VPC 时，区域列出的第一个可用区里还要空出 1 个 NAT 网关的名额，每个可用区默认 5 个 |
-| VPC | 一套环境装在一个 VPC 里。部署新建一个；要装进已有的 VPC，第 4 步填它的 ID，对它的要求见 [FAQ](faq.md#装进已有的-vpc-要满足什么) |
+| VPC | 一套环境装在一个 VPC 里。部署新建一个；要装进已有的 VPC，第 4 步填它的 ID，对它的要求见 [FAQ](faq.md#装进已有的-vpc-要满足什么)，其中 KMS 接口端点那一行部署命令不替你核对 |
 | 模型网关 | OpenAI 兼容，地址是公网可达的 HTTPS 地址、以 /v1 结尾。地址不能是宁夏区域 API Gateway 公开接口的默认地址（`….execute-api.cn-northwest-1.amazonaws.com.cn`）：环境的 VPC 里这类名字都解析到只服务私有接口的端点，连不上，给它配自定义域名（[已知问题](release-notes.md)）。要它的地址、一把密钥、一个支持工具调用的对话模型的名字和一个向量模型的名字 |
 | 操作机 | 一台 x86_64 的 Ubuntu 24.04 机器，磁盘留 15 GB，部署期间一直开着。所有命令都在它上面敲。它要能从 GitHub 克隆这个仓库：公开的仓库不用登录；从一份没有公开的副本部署时，用在那份副本上有读权限的 GitHub 身份克隆 |
 | 网络 | 操作机直接访问公网，出口不按地址限制。它要访问 Ubuntu 的软件源、GitHub、PyPI、crates.io、astral.sh、sh.rustup.rs、awscli.amazonaws.com、checkip.amazonaws.com、download.pytorch.org 和 AWS 中国区的接口。用户的浏览器要能访问控制台和数据入口两个公网地址的 8443 端口，地址在第 7 步查 |
@@ -124,7 +124,7 @@ aws ssm put-parameter --profile lpcoa --region cn-northwest-1 \
 
 ## 6. 看计划，部署
 
-第一条只看方案，不连云，不改任何东西。新建 VPC 时它列出要建的 25 个栈和 79 步，装进已有的 VPC 时是 24 个栈，没有 `lpcoa-v3-vpc`；它给的时间是不出错 2 小时到 2 小时 15 分。第二条才部署，从它建地址栈起开始计费。它在后台跑，终端断了也不停。第三条看它的日志，按 Ctrl-C 退出看日志，部署不受影响。
+第一条只看方案，不连云，不改任何东西。新建 VPC 时它列出要建的 25 个栈和 83 步，装进已有的 VPC 时是 24 个栈，没有 `lpcoa-v3-vpc`；它给的时间是不出错 2 小时到 2 小时 15 分。第二条才部署，从它建地址栈起开始计费。它在后台跑，终端断了也不停。第三条看它的日志，按 Ctrl-C 退出看日志，部署不受影响。
 
 ```sh
 integration/deploy/lpcoa-deploy up --coa-prefix coa3 --env v3 --profile lpcoa \
@@ -134,7 +134,7 @@ nohup setsid integration/deploy/lpcoa-deploy up --coa-prefix coa3 --env v3 \
 tail -f ~/lpcoa/v3/up.log
 ```
 
-日志的最后一段以“两个产品都起来了”开头、前一行是 `[79/79] finish`，就是部署好了。最后一段以“停在第 N 步”开头时，见 FAQ 的[部署中途停下了怎么接着做](faq.md#部署中途停下了怎么接着做)。
+日志的最后一段以“两个产品都起来了”开头、前一行是 `[83/83] finish`，就是部署好了。最后一段以“停在第 N 步”开头时，见 FAQ 的[部署中途停下了怎么接着做](faq.md#部署中途停下了怎么接着做)。
 
 ## 7. 登录控制台，登记模型网关
 
@@ -153,8 +153,8 @@ integration/deploy/lpcoa-deploy inputs show --coa-prefix coa3 --env v3 --profile
 
 ## 验收
 
-1. 部署的日志以 `[79/79] finish` 和“两个产品都起来了”结束。导入 CA 证书之后，控制台和登录页都不告警。
+1. 部署的日志以 `[83/83] finish` 和“两个产品都起来了”结束。导入 CA 证书之后，控制台和登录页都不告警。
 2. 第一个管理员 admin 能登录，“配置中心”的“模型”里提供方是“可达”，“模型角色”页签里“Agent 默认模型”和“向量模型”有值，别的角色写着“跟随 Agent 默认”。
 3. 第 7 步的 Agent 答出了 42。
 
-三条都成立，安装就完成了。接下来的事在 FAQ 里：[让 Agent 查业务数据](faq.md#怎么让-agent-查业务数据)、[让 Agent 读文档](agent-documents.md)、[给别人开账户](faq.md#怎么给别人开账户)、[交给别人用之前验收什么](faq.md#交给别人用之前验收什么)、[平时要做什么](faq.md#平时要做什么)。
+三条都成立，安装就完成了。还有一件要在交给别人用之前做：确认提问人的数据令牌经加密的路走得通。部署时输入里没有测试账户和数据域，部署命令跳过了经拦截器读一次数的两步（`data-smoke`、`interceptor-smoke`，日志里写着留给人做），专用服务却已经只认加密的令牌。两种做法任选一种：照 FAQ 的[交给别人用之前验收什么](faq.md#交给别人用之前验收什么)第 4 条问一次数，再在数据服务的审计日志里看这一问的记录是 `user_token_form=sealed`；或者照[附录 A](appendix-a-variables.md) 填上“部署之后才有”的那三项，再敲一次同一条 `up`，这两步会做，日志里写着通过。

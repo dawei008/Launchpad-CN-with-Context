@@ -251,6 +251,40 @@ def test_coa_names_this_tool_derives_are_the_ones_the_stacks_use() -> None:
     assert f'REALM = "{steps.IDP_REALM}"' in _source("coa/idp/init/idp_init.py").splitlines()
 
 
+#: mcp-stack.ts 里 ``parameterName:`` 的几种写法：前两种是服务身份路径下的名字（下面逐个认出），
+#: ``${ssmPrefix}/…`` 不在这条路径下（mcp/runtime-arn 这些）。认不出的写法让测试红：新参数要先归到一边。
+_UNDER_SERVICE_PATH = (re.compile(r"`\$\{parameterPrefix\}/[^`]+`"), re.compile(r"runtimeArnParameter|names\.parameterName"))
+_ELSEWHERE = re.compile(r"`\$\{ssmPrefix\}/[^`]+`")
+
+
+def test_the_service_identity_parameters_are_the_ones_the_mcp_stack_writes(world: fakes.World) -> None:
+    """``post 5c`` 按名字认 ``/<前缀>/mcp/service/<身份名>/`` 下的参数：栈里加一个、改一个名字，这里先红。"""
+    mcp = _source("coa/infra/lib/stacks/services/mcp-stack.ts")
+    forms = re.findall(r"\bparameterName:\s*(?!\s|string\b)([^,\n]+?),?\s*$", mcp, flags=re.M)  # 不算类型注解
+    unknown = [form for form in forms if not any(p.fullmatch(form) for p in (*_UNDER_SERVICE_PATH, _ELSEWHERE))]
+    assert not unknown, f"mcp-stack.ts 里有认不出的参数名写法，先确定它在不在服务身份的路径下：{unknown}"
+    written = set(re.findall(r"`\$\{parameterPrefix\}/([^`]+)`", mcp))
+    assert written == {*steps.SERVICE_PARAMETERS, steps.USER_TOKEN_KEY_PARAMETER}
+    assert _has(r"\bconst parameterPrefix = `\$\{mcpServiceParameterPrefix\(this\)\}\$\{identity\.name\}`", mcp)
+    # 钥的 ARN 只在服务身份带着加密的两项时写；那两项有一项就建钥（预检照同一条判断）
+    guarded = re.search(r"if \(identity\.userTokenKey\) \{(.*?)\n    \}", mcp, flags=re.S)
+    assert guarded and f"${{parameterPrefix}}/{steps.USER_TOKEN_KEY_PARAMETER}" in guarded.group(1)
+    identity = _source("coa/infra/lib/utils/mcp-service-identity.ts")
+    assert _has(r'if \("userTokenSealerRoleArn" in entry \|\| "userTokenKeyAlias" in entry\)', identity)
+    # 本机的假账户里就是这一版的栈给假变量里的服务身份写下的那几个
+    run = steps.Run(reader=aws.Reader(region=fakes.REGION, clients=None, redactor=aws.Redactor()), names=NAMES)
+    path = f"{NAMES.service_parameter_path}/"
+    held = sorted(row["Name"].removeprefix(path) for row in world.parameters if row["Name"].startswith(path))
+    assert held == steps.service_parameters_wanted(run) == sorted(written)
+
+
+def test_the_service_identity_alarms_are_the_ones_the_mcp_stack_creates() -> None:
+    mcp = _source("coa/infra/lib/stacks/services/mcp-stack.ts")
+    created = re.findall(r"\balarmName:\s*this\.prefixed\(`mcp-svc-\$\{identity\.name\}-([a-z-]+)`\)", mcp)
+    assert len(re.findall(r"\balarmName:", mcp)) == len(created), "mcp-stack.ts 里有别的写法的告警名，先确定它带不带服务身份的前缀"
+    assert sorted(created) == list(steps.SERVICE_ALARMS)
+
+
 def _identity_outputs(**changes: str) -> dict[str, str]:
     origin = NAMES.get("LPCOA_ENTRY_ORIGIN")
     outputs = {

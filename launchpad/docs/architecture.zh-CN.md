@@ -254,8 +254,12 @@ Agent 行上的规格。灰度发布的晋升和回滚各写各的一行。
 附件在每个入口都是同一个约定：`attachments: [{name, media_type, data}]`。
 `services/attachments.py` 统一校验一次。台账只存文件名、类型和大小，不存内容。
 
+聊天软件里的机器人（飞书）是第三个入口，但不是另一条调用链：控制台主机上一个单独的进程连着
+聊天平台的长连接，带着发消息那个人的访问凭证在本机回环上调 `/v1`。这枚凭证由本人在控制台
+输入密码绑定一次。渠道密钥和这枚凭证缺一不可，只对那个发送人有效，只能调渠道登记的那一个 Agent。
+
 契约：[assistant-turns.md](cn/interfaces/assistant-turns.md)、
-[api-access.md](cn/interfaces/api-access.md)。
+[api-access.md](cn/interfaces/api-access.md)、[channels.md](cn/interfaces/channels.md)。
 
 ## 工具、网关和策略
 

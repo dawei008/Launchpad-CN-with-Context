@@ -114,6 +114,24 @@ def test_the_first_call_pairs_then_calls_as_the_person(lpapi, browser, provider,
     assert len(person.opened) == 1
 
 
+@pytest.mark.parametrize("machine", ["robotics-lab-3", "zhang-feishu-pc", "büro-pc"])
+def test_a_machine_name_the_console_does_not_take_is_left_out(lpapi, browser, provider, admin,
+                                                              program, tmp_path, monkeypatch,
+                                                              machine):
+    """A machine's name may read like a chat bot's, or hold letters the console does not
+    show (`services/channels.name_refusal`); the person cannot always change it, so the
+    helper pairs without it."""
+    ada = signed_in(browser, provider, admin)
+    monkeypatch.setattr(lpapi.socket, "gethostname", lambda: machine)
+    person = Person(browser, provider)
+    client, wire, _store = helper(lpapi, program, person, tmp_path)
+    assert client.call("GET", "/v1/me")["username"] == "ada"
+    asked = [request["path"] for request in wire.sent[:2]]
+    assert asked == ["/v1/auth/pairings", "/v1/auth/pairings"]
+    (row,) = credentials(ada.id)
+    assert row.name == "lpapi 1.0" and row.client_host is None
+
+
 def test_the_credential_is_kept_in_a_file_only_its_owner_can_read(lpapi, browser, provider, admin,
                                                                  program, tmp_path):
     signed_in(browser, provider, admin)

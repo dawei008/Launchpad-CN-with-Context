@@ -1543,7 +1543,7 @@ principal token, beside another subject or under another key id does not open. A
 principal token (`renewed_claims`) carries no `coa`; the hub trades a fresh COA token and
 seals it again for the new `jti`. With a 2048-bit RS256 token of a person in 2 / 10
 / 20 / 40 groups the whole principal token is 2,301 / 2,381 / 2,482 / 2,664 characters
-(limit `MAX_TOKEN_CHARS` 4096); one that would not fit is **not** carried another way — the
+(limit `MAX_TOKEN_CHARS` 4096, 6144 since amendment 20); one that would not fit is **not** carried another way — the
 claim says `token_too_large` and the call is refused with that reason.
 
 **The seal key.** One or two 32-byte objects per gateway under the bundle prefix
@@ -1697,3 +1697,171 @@ side), `test_turn.py` and `test_sealed_turn.py` (no interceptor: nothing traded,
 in both places; the ledger and the gateway disagreeing), `tests/policy_principal/
 test_eval_tokens.py` (the worker's one credential, and nothing of it in the worker's log or
 in another field of the request it sends).
+
+## Amendment 20 — the person's COA token is encrypted for the data service before it is sealed
+
+Since 1.0.11. The data service's side is `coa/docs/cn/interfaces/mcp-service-identity.md` §3a
+("A token sealed for this runtime"); the operations are `coa-delegation.md` §7.
+
+**Why.** Amendments 18 and 19 keep the token out of the runtime. They do not keep it out of
+what records a request after the interceptor wrote it: where an operator has AgentCore
+deliver the gateway's `APPLICATION_LOGS`, or the data service runtime's, each data call's
+request is in the log with the person's token in the clear (measured on the 1.0.10
+candidate). 1.0.10 recognises that state and refuses to attach. This amendment makes what
+is recorded there unusable.
+
+**What changes.** Where the attach step recorded the data service's KMS key for a gateway
+(`policy_gateway_attachments.data_key_arn`), the hub encrypts the token under that key and
+seals the result — the *envelope* — where it sealed the token (`services/coa_data_seal.py`,
+called from the one place a token is sealed, `coa_seal.sealed_claim`: a turn, a renewal, a
+replay's credential and the console's own tool call all pass it):
+
+```
+coa.v  =  seal( lpe1 . b64url(json(context)) . b64url(KMS CiphertextBlob) )
+context = { lp:use: coa-user-token/1, lp:agt: <agt>, lp:sub: <digest of coa.sub>,
+            lp:jti: <jti>, lp:exp: <exp> }          — the KMS encryption context
+plaintext = the token as `codec.packed_token` packs it, at most 4096 bytes
+```
+
+The claim's shape is unchanged (`{sub, k, v, ref}`), the gateway layer is unchanged (same
+key, same binding), and **the interceptor's decision code is unchanged**: it opens its layer
+and writes what it finds under `coa/user-token`. What it finds is the envelope, which only
+the data service's runtime role can have KMS decrypt. The envelope is three canonical
+base64url segments, so the gateway layer's packer stores the ciphertext as bytes.
+
+**The rules the hub keeps** (each has a test, below):
+
+| Rule | Why |
+|---|---|
+| The key is named by its ARN — the one the attach step recorded — and KMS's answer must name that key (`KeyId`); otherwise nothing is sealed | An alias can be pointed at another key by somebody who could not touch this one; the hub never resolves one |
+| KMS not answering, refusing, timing out, answering for another key or without a ciphertext: nothing is sealed, the claim is `{why: seal_unavailable}` and the interceptor refuses the data call with that reason. A token that packs to more than KMS takes is `token_too_large` | "The token cannot be sealed" is a refusal, never the clear token sealed instead |
+| A key recorded for a gateway stays: attaching again without the option, detaching and attaching leave it. Only `--forget-data-key --apply` clears it, and that is journalled (`coa.data_key.forgotten`) | A gateway that sealed for the data service once does not quietly go back |
+| `--forget-data-key` is refused while AgentCore delivers the application logs of the gateway or of the data service's runtime, as attaching is, and when that state cannot be read — unless the operator says they looked (`--application-logs-checked`, which counts only where the state could not be read and is journalled); the check compares the recorded key with the one it is given (`--coa-user-token-key`, the ARN the data service's stack names) | Going back to a clear token must not put it into a record; a hub that encrypts under another key than the data service's reads nothing, and that is found by the check, not by a person's question |
+| The key is the environment's: while ANY gateway of the hub has one recorded, a gateway without a key gets nothing sealed (`seal_unavailable`; the hub's log says `data_key_missing`) and the check reports it, asked to require the key or not. `--forget-data-key --apply` forgets the key on every row that holds one | The ledger also says "attached" when a policy engine is attached to a gateway in the console, which records no key: a gateway made anew and attached that way would have had the clear token sealed for it until the attach step ran |
+| The attach step probes the key before it changes anything (one `kms:Encrypt` of random bytes, for the real use, under a context whose expiry is 0) and records it BEFORE the ledger says attached | The first token sealed for the gateway is already encrypted for the data service; a key this host cannot use stops the step |
+| Nothing logs the token, the bytes handed to KMS, the ciphertext or the envelope; a failure is a line with the key's last characters and KMS's error code | The request of a KMS call holds the plaintext |
+
+**The host's permission.** The key is the data service's (COA's MCP stack). Its policy gives
+decryption to the data service's runtime role and lets the account's IAM policies give
+`kms:Encrypt` to this host's role alone; the host template's statement
+`EncryptUserTokensForTheDataService` is the other half: `kms:Encrypt` only, only with
+`lp:use` in the context, only on a key that carries `alias/launchpad-coa-user-token-<env>`.
+The alias bounds the statement and nothing else — the back end names the ARN. The role has
+no other KMS action: it cannot decrypt what it encrypted, make a data key or a grant, or
+move the alias (`infra/tests/test_host_role_escalation.py`).
+
+**The principal token is larger, and so is its limit.** KMS's ciphertext is 214 bytes
+longer than its plaintext (measured), which in the token is about 600 characters. Under the
+old limit that would have refused people in fewer groups than before, so `MAX_TOKEN_CHARS`
+is 6144 since this amendment (both copies of the codec — the interceptor verifies with the
+same constant and is published before the hub that mints with it — and `maxLength` of the
+job credential's schema; the evaluation worker does not read the schema, so it is not
+published again for this). The limit is still a limit: a person in more groups than fit is
+refused, `token_too_large`. Measured with the real codec, groups of 15 characters, a
+console turn with the smallest other claims a turn has:
+
+| | groups that fit |
+|---|---|
+| before (no envelope, 4096) | 85 |
+| the envelope under the old limit | 55 |
+| since this amendment (the envelope, 6144) | 155 |
+
+A real turn's other claims are longer and all three numbers smaller by the same amount (the
+first was estimated at about 50 on a deployed environment); their order is what the test
+pins. Sealing a token too large in the clear, or dropping some of its groups, is not done:
+the first puts it back into the logs, the second changes what the data service authorises by.
+
+**Which form the data service takes** is its own switch (`userTokenForm` of the service
+identity's control item, written by an operator: absent or `either` — a clear token is
+still verified; anything else — sealed only). The hub does not read it. During an upgrade
+the data service takes both; the upgrade's finish gate switches it to sealed only, and from
+then on a hub that seals the clear token (an older release, a forgotten key) reads no data
+and is told so.
+
+**Who is stopped, and who is not.** With a key recorded, whoever reads the gateway's or the
+data service runtime's application log, whoever holds the gateway's seal key and a
+principal token (the interceptor's role, a reader of the key prefix, a job's credential
+file plus the key), and whoever can change nothing but an agent's code, holds an envelope:
+it does not decrypt for them, and it does not reach the data service from them — a runtime
+may call the data service through the gateway only, the interceptor discards the keys a
+runtime writes, and where the interceptor fails (times out, raises, is throttled, cannot
+take the request, answers out of shape) the gateway refuses the call (measured on a
+deployed gateway for both kinds of target; AgentCore's documentation does not promise it,
+so it is measured again before every release).
+
+**Not stopped: replay.** It takes both of these.
+
+1. A request that reaches the data service as the gateway's role without this product's
+   interceptor in between:
+
+   | Operation | Needs |
+   |---|---|
+   | take the interceptor off the gateway, or change the gateway's target | `UpdateGateway` / `UpdateGatewayTarget` on this gateway |
+   | another gateway without an interceptor, with the same gateway role, its target the data service's runtime | `CreateGateway` and `iam:PassRole` on the gateway role (the runtime's resource policy knows the role, not the gateway) |
+   | change the interceptor function's code or configuration | `lambda:UpdateFunctionCode` / `UpdateFunctionConfiguration` on it |
+   | change the gateway bundle (`policy/gateway/…` in the artifacts bucket): another public key for principal tokens, another seal key | write access to that prefix |
+   | change the data service runtime's resource policy | `bedrock-agentcore:PutResourcePolicy` |
+   | change the gateway role's trust policy | IAM write access |
+
+2. A live envelope: an application-log delivery of the gateway or of the data service's
+   runtime, read; or the gateway's seal key and a principal token; or an interceptor
+   changed to keep what passes it.
+
+In this product those are an account administrator, the console host's role and whoever
+can run a command on the host, and the deployment identity (it runs commands on the host).
+Such a caller is taken for the person for the envelope's lifetime — at most 900 seconds
+from the mint, and 60 seconds after the person signed out or was disabled — with any tool
+and any arguments, any number of times. Another person, a later time or a rewritten expiry
+is refused. **Another agent is not a barrier for this caller**: `coa/caller-ref.agentId` is
+theirs to write, and copying the original passes; `lp:agt` keeps an audit line from naming
+another agent than the hub sealed for, and catches an interceptor that took one agent for
+another. Before this amendment the same callers held the clear token, which replays the
+same way and is also good elsewhere. The owner accepted this window (2026-12-10) on three
+conditions: this table, the gateway's refusal on a failing interceptor measured before every
+release, and the check after the attach still comparing the function's code and
+configuration.
+
+**An account administrator can still come by a clear token**, each way on CloudTrail:
+rewrite the key's policy (`kms:PutKeyPolicy`); change the trust policy of the data service's
+runtime role; or run code as that role without changing either — a runtime created with it
+(`iam:PassRole`) or the data service's runtime given another image (`UpdateAgentRuntime`).
+A fourth way goes through the hub instead: have it encrypt under a key of the
+administrator's own — move this environment's alias onto that key (`kms:UpdateAlias`; the
+host role's statement is bounded by the alias, not by the key) and record the key for the
+gateway (the attach step's `--coa-user-token-key`, journalled as `coa.data_key.recorded`,
+or the ledger row itself). It cannot be done quietly: the data service names its own key
+and refuses every such envelope (`user_token_sealed_invalid`), so from that moment nobody
+reads data through the gateway.
+Every decryption is on CloudTrail as well, with the context: which principal token, which agent.
+
+**What is not changed.** Amendments 17–19 hold as they are: no token, no call; a gateway
+without its interceptor reads no data (the envelope is inside the gateway's seal and nothing
+else opens that); what a runtime writes under the two keys is discarded; a sealed value
+opens only inside the principal token it was made for; only `agt` redeems. The principal
+token in an agent runtime's request payload is what it was — a credential only the agent's
+own role can redeem, with the person's name, role and session readable in its claims — and
+now holds no clear token for anybody who opens its seal. The attach step's refusal of a
+gateway whose application logs are delivered is not changed either: that log also holds
+each call's whole response, the data that was read.
+
+**An environment that upgrades.** The data service is updated first and takes both forms.
+The host stack is updated in place once (the statement above). The host's update publishes
+the interceptor with the new limit before the back end. The attach step is given the key's
+ARN and records it — from that moment the hub seals envelopes, without a restart. No agent
+is redeployed and the evaluation worker is not published again. The finish gate switches
+the data service to sealed only. Taking either side back: the data service first to
+`either`, then the hub; or the hub first told to forget the key, then the data service
+(`coa-delegation.md` §7).
+
+**Tests.** `tests/coa_delegation/test_data_seal.py` (the envelope opened the data service's
+way; every way KMS does not do it; an answer for another key; the key that stays; the
+probe; which keys may be recorded; the limit in both codecs and the schema; the groups
+that fit), `test_data_seal_leaks.py` and `test_guard.py` (the token, the bytes handed to
+KMS in every spelling, the ciphertext and the envelope in no log record, ledger row,
+answer or other field of the Runtime request; the static guard lists
+`services/coa_data_seal.py`), `tests/policy_principal/test_data_key_attach.py` (the attach
+step, the check, the command that forgets), `tests/test_attach_interceptor_script.py` (the
+host wrapper), `infra/tests/test_host_role_escalation.py` (the host's one KMS statement).
+End to end with both products' code, a real Keycloak and a key service on loopback:
+`tests/e2e/oidc-local/delegation.py`.
+

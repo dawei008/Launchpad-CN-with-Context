@@ -79,6 +79,14 @@ USER_JWKS_URI_ENV = "MCP_SERVICE_USER_JWKS_URI"
 USER_USERINFO_URL_ENV = "MCP_SERVICE_USER_USERINFO_URL"
 USER_AUDIENCE_ENV = "MCP_SERVICE_USER_AUDIENCE"
 USER_AUTHORIZED_PARTIES_ENV = "MCP_SERVICE_USER_AUTHORIZED_PARTIES"
+# The KMS key(s) a user's token sealed for this runtime is decrypted with (coa_mcp.sealed_token):
+# key ARNs, one - or two while a key is being replaced. Unset: no sealed token can be opened.
+USER_TOKEN_KEYS_ENV = "MCP_SERVICE_USER_TOKEN_KEYS"
+# The control item's attribute that says which form of a user's token is taken, and the one
+# value besides "no such attribute" under which a clear token is still verified.
+USER_TOKEN_FORM_ATTRIBUTE = "userTokenForm"
+USER_TOKEN_FORM_EITHER = "either"
+USER_TOKEN_FORM_SEALED = "sealed"
 
 DEFAULT_ALLOWED_MODES = ("standard",)
 DEFAULT_ALLOWED_STRATEGIES = ("nl_to_sql",)
@@ -173,6 +181,9 @@ NAMESPACE_NAMED_MESSAGE = (
 # shape.
 MAX_PINNED_NAMESPACES = 10
 _NAMESPACE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+# What the control plane makes a namespace ID as. A data domain's name is lowercase letters,
+# digits and hyphens: one of this shape is taken for an ID, never looked up as a name.
+_NAMESPACE_UUID = re.compile(r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}")
 _RUNTIME_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,47}")
 
 
@@ -219,6 +230,8 @@ class ServiceConfig:
     max_concurrent: int = DEFAULT_MAX_CONCURRENT
     cm_sessions: int = DEFAULT_CM_SESSIONS
     data_domain_names_table: str | None = None
+    # The KMS keys (ARNs) a sealed user token may be decrypted with; empty: none can be opened.
+    user_token_keys: tuple[str, ...] = ()
 
     @property
     def userinfo_url(self) -> str:
@@ -243,6 +256,8 @@ class ServiceControl:
     # record for the list of data domains only, used there when the namespace's own record
     # cannot be read (``NamespaceNames``); no call is decided by it.
     labels: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    # ``userTokenForm`` of the item as :func:`sealed_only` reads it: a clear user token is refused.
+    sealed_only: bool = False
 
 
 _LABEL_KEYS = {"name": 64, "displayName": 256, "description": 300}
@@ -250,6 +265,20 @@ _LABEL_KEYS = {"name": 64, "displayName": 256, "description": 300}
 
 # What the agent-access function writes as ``namespacesSetBy`` (coa_control_plane.agent_access.handler).
 _CONSOLE_WRITER = "console:"
+
+
+def sealed_only(control: Mapping[str, Any]) -> bool:
+    """Whether the control item takes a user's token only sealed for this runtime.
+
+    A clear token is still verified in exactly two cases: the item has no ``userTokenForm``
+    (an environment that has not been switched yet) or the attribute is the string
+    ``either``. Everything else - ``sealed``, another spelling of it, another type, an empty
+    string - is sealed only: a slip of the hand in the item refuses calls, where it would
+    otherwise quietly keep clear tokens accepted.
+    """
+    if USER_TOKEN_FORM_ATTRIBUTE not in control:
+        return False
+    return control[USER_TOKEN_FORM_ATTRIBUTE] != {"S": USER_TOKEN_FORM_EITHER}
 
 
 def _labels(control: Mapping[str, Any], namespaces: tuple[str, ...]) -> dict[str, dict[str, str]]:
@@ -317,6 +346,15 @@ def _required(env: Mapping[str, str], name: str) -> str:
     if not value:
         raise ValueError(f"{name} must be set in service mode")
     return value
+
+
+def _user_token_keys(env: Mapping[str, str]) -> tuple[str, ...]:
+    from .sealed_token import key_arns  # noqa: PLC0415 - sealed_token imports nothing of this module
+
+    try:
+        return key_arns(env.get(USER_TOKEN_KEYS_ENV) or "")
+    except ValueError as exc:
+        raise ValueError(f"{USER_TOKEN_KEYS_ENV}: {exc}") from None
 
 
 def load_service_config(env: Mapping[str, str] | None = None) -> ServiceConfig | None:
@@ -390,6 +428,7 @@ def load_service_config(env: Mapping[str, str] | None = None) -> ServiceConfig |
         max_concurrent=_positive_int(env, MAX_CONCURRENT_ENV, DEFAULT_MAX_CONCURRENT),
         cm_sessions=cm_sessions,
         data_domain_names_table=(env.get(DATA_DOMAIN_NAMES_TABLE_ENV) or "").strip() or None,
+        user_token_keys=_user_token_keys(env),
     )
 
 
@@ -404,20 +443,52 @@ def pinned_namespace(control: ServiceControl, requested: str | None) -> str:
     pinned is refused before any grant is looked up; the message does not list the pin.
     It says one more thing when the value is the recorded name of an open data domain:
     that it is a name, and that such a data domain is open.
+
+    An endpoint that can list the data domains of a call's user starts with
+    :func:`namespace_to_choose` instead.
     """
     if requested is None or requested == "":
         if len(control.namespaces) != 1:
             raise ServiceRefusal("namespace_required", NAMESPACE_REQUIRED_MESSAGE)
         return control.namespaces[0]
     if requested not in control.namespaces:
-        # Same reason code either way: nothing that counts or alarms on it changes.
-        named = any(
-            requested in (label.get("name"), label.get("displayName"))
-            for namespace, label in control.labels.items()
-            if namespace in control.namespaces
-        )
-        raise ServiceRefusal("namespace_not_pinned", NAMESPACE_NAMED_MESSAGE if named else NAMESPACE_NOT_OPEN_MESSAGE)
+        raise not_pinned(control, requested)
     return requested
+
+
+def not_pinned(control: ServiceControl, requested: str) -> ServiceRefusal:
+    """The refusal of a value that is no pinned namespace ID, said as :func:`pinned_namespace` says it."""
+    # Same reason code either way: nothing that counts or alarms on it changes.
+    named = is_open_domain_name(control, requested)
+    return ServiceRefusal("namespace_not_pinned", NAMESPACE_NAMED_MESSAGE if named else NAMESPACE_NOT_OPEN_MESSAGE)
+
+
+def is_open_domain_name(control: ServiceControl, value: str) -> bool:
+    """Whether ``value`` is the name or display name recorded at the opening of a data domain that is open."""
+    return any(
+        value in (label.get("name"), label.get("displayName"))
+        for namespace, label in control.labels.items()
+        if namespace in control.namespaces
+    )
+
+
+def namespace_to_choose(control: ServiceControl, requested: str | None) -> str | None:
+    """The namespace ID this call reads; ``None`` when it reads nothing and is answered with a choice; or a refusal.
+
+    The first check of what a call asks for, on an endpoint that can list the data domains of
+    a call's user. Only a pinned namespace ID is read, so that whatever judges a call by its
+    arguments (a tool policy on the gateway) sees the ID of the data domain it reads. A value
+    shaped like a namespace ID (the control plane makes them as UUIDs) that is not pinned is
+    refused here, before any grant is looked up, with the sentence for a value that is no ID of
+    an open data domain whatever it names: before the token nothing tells a name from an ID.
+    Anything else - no value, whether one namespace is pinned or several, or a data domain's
+    name - is ``None``: the tool answers with the data domains the verified user may view.
+    """
+    if requested in control.namespaces:
+        return requested
+    if requested and _NAMESPACE_UUID.fullmatch(requested):
+        raise ServiceRefusal("namespace_not_pinned", NAMESPACE_NOT_OPEN_MESSAGE)
+    return None
 
 
 def bounded_limit(config: ServiceConfig, name: str, value: int | None) -> int:
@@ -756,6 +827,7 @@ class CallGate:
             labels=_labels(control, namespaces),
             calls_per_minute=self._limit(control, "callsPerMinute", self._config.calls_per_minute),
             calls_per_day=self._limit(control, "callsPerDay", self._config.calls_per_day),
+            sealed_only=sealed_only(control),
         )
 
     def admit(self, control: ServiceControl, now: float | None = None) -> None:

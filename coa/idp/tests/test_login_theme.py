@@ -47,6 +47,32 @@ def test_the_brand_line_is_constant_markup_and_nothing_else():
     assert re.fullmatch(r'(<span class="lp-brand-[a-z]+">[^<>&"\']+</span>){3}', idp_init.REALM_BRAND_HTML)
 
 
+def _has_chinese(text: str) -> bool:
+    return any("\u4e00" <= char <= "\u9fff" for char in text)
+
+
+def test_an_english_page_says_its_tab_title_and_brand_line_in_english():
+    """Keycloak prints the realm's one display name into the tab's title ("Sign in to {0}") and
+    into the header (displayNameHtml through "loginTitleHtml"): an English page read
+    "Sign in to 统一登录". The realm's English texts say both in English instead."""
+    english = idp_init.PAGE_FRAME["en"]
+    assert set(english) == {"loginTitle", "loginTitleHtml"}
+    assert not any(_has_chinese(text) for text in english.values()), english
+    assert english["loginTitle"] == "Sign in · Launchpad-CN with Context"
+    # the same three spans as the Chinese line, the theme styles them alike
+    assert re.fullmatch(r'(<span class="lp-brand-[a-z]+">[^<>&"\']+</span>){3}', english["loginTitleHtml"])
+    assert re.findall(r'class="([^"]+)"', english["loginTitleHtml"]) == re.findall(
+        r'class="([^"]+)"', idp_init.REALM_BRAND_HTML
+    )
+    # the Chinese page keeps the realm's display names in its header, and gets a title of the same shape
+    assert idp_init.PAGE_FRAME["zh-CN"] == {"loginTitle": "登录 · Launchpad-CN with Context"}
+
+
+def test_the_english_brand_tag_is_the_console_s():
+    console = json.loads((FRONTEND_LOCALES / "en" / "common.json").read_text(encoding="utf-8"))["v2"]
+    assert f'<span class="lp-brand-tag">{console["brandRegion"]}</span>' in idp_init.PAGE_FRAME["en"]["loginTitleHtml"]
+
+
 def test_the_image_copies_the_theme_the_realm_names():
     dockerfile = (KEYCLOAK / "Dockerfile").read_text(encoding="utf-8")
     assert f"COPY themes/{idp_init.LOGIN_THEME} /opt/keycloak/themes/{idp_init.LOGIN_THEME}\n" in dockerfile

@@ -1,5 +1,6 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
+# Modified from the upstream original. See NOTICE at the repository root.
 
 """Create Metric Lambda handler.
 
@@ -15,7 +16,6 @@ from typing import Any
 
 import boto3
 import structlog
-from coa_common.constants import EVENT_SOURCE_PREFIX
 from coa_common.idempotency import idempotent
 from coa_common.logging import setup_logging
 from coa_common.response import api_response, get_caller_identity
@@ -25,6 +25,7 @@ from coa_control_plane_server.models.create_metric_request_content import (
 from pydantic import ValidationError
 
 from coa_metrics.api.contract import check_metric_label, normalize_label_member
+from coa_metrics.api.events import publish_metric_event
 from coa_metrics.api.validation_errors import format_validation_error
 from coa_metrics.constants import VALID_SQL_DIALECTS, invalid_dialect_message
 from coa_metrics.lookups import LOOKUP_NOT_PROVIDED, LookupArgument
@@ -292,23 +293,14 @@ def _metric_to_dict(metric: MetricDefinition) -> dict[str, Any]:
 
 def _emit_event(namespace: str, metric: MetricDefinition, action: str) -> None:
     """Emit an EventBridge event for metric lifecycle changes."""
-    bus_name = os.environ.get("EVENTBRIDGE_BUS_NAME", "default")
-    _get_eventbridge().put_events(
-        Entries=[
-            {
-                "Source": f"{EVENT_SOURCE_PREFIX}.metric-service",
-                "DetailType": f"{EVENT_SOURCE_PREFIX}.metric.published",
-                "Detail": json.dumps(
-                    {
-                        "action": action,
-                        "namespace": namespace,
-                        "metricName": metric.name,
-                        "dataSourceId": metric.data_source_id,
-                        "sourceTable": metric.source_table,
-                    }
-                ),
-                "EventBusName": bus_name,
-            }
-        ]
+    publish_metric_event(
+        _get_eventbridge(),
+        {
+            "action": action,
+            "namespace": namespace,
+            "metricName": metric.name,
+            "dataSourceId": metric.data_source_id,
+            "sourceTable": metric.source_table,
+        },
     )
     logger.info("EventBridge event emitted", action=action, namespace=namespace, name=metric.name)

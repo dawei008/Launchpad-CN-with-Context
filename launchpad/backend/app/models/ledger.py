@@ -991,3 +991,93 @@ class AgentNameClaim(Base):
     @staticmethod
     def key_for(workspace_id: str, name: str) -> str:
         return f"{workspace_id}:{name}"
+
+
+class Channel(Base):
+    """A chat channel in front of ONE Agent of one environment (``services/channels.py``):
+    a bot in a chat application (Feishu) answers with that Agent as the person who asked.
+    An administrator registers it; the channel's own process holds the channel key (its
+    SHA-256 is here). The key stands for the channel, never for a person: alone it opens
+    a binding request and collects a confirmed one, and invokes nothing."""
+
+    __tablename__ = "channels"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    kind: Mapped[str] = mapped_column(String(16))  # feishu
+    workspace_id: Mapped[str] = mapped_column(String(32), index=True)
+    agent_id: Mapped[str] = mapped_column(String(64), index=True)
+    name: Mapped[str] = mapped_column(String(64))  # what the binding page calls it
+    # the chat application's id of the bot, and the organization whose members may write
+    # to it. A sender is `<app_id>:<tenant_key>:<sender id>`; nothing is opened, collected
+    # or invoked for a sender of another application or organization. The organization is
+    # set by an operator (`channels.set_tenant`); until then the channel binds nobody.
+    app_id: Mapped[str] = mapped_column(String(64))
+    tenant_key: Mapped[str | None] = mapped_column(String(64), default=None)
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)  # sha256
+    status: Mapped[str] = mapped_column(String(16), default="active")  # active | ended
+    created_by: Mapped[str | None] = mapped_column(String(64), default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ChannelPairing(Base):
+    """What a channel said when it opened a binding request (the ``api_pairings`` row of
+    the same id, ``origin = channel``): which channel, and for which sender of the chat
+    application. Carries the number the confirming person is shown after the password and
+    sends back in that chat, and how many wrong numbers were handed in."""
+
+    __tablename__ = "channel_pairings"
+
+    pairing_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    channel_id: Mapped[str] = mapped_column(String(32), index=True)
+    subject: Mapped[str] = mapped_column(String(200))  # <app>:<organization>:<sender id>
+    echo: Mapped[str | None] = mapped_column(String(16), default=None)
+    echo_misses: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ChannelBinding(Base):
+    """The access credential (``api_credentials.id``) an account confirmed for one sender
+    of one channel. A credential with a row here works only together with that channel's
+    key, for that sender, on that channel's Agent. One sender holds one binding of a
+    channel, and one account is bound to one sender of a channel: a new confirmation ends
+    the earlier ones. The row goes with its credential (``users.forget_kept``); what
+    stays is ``channel_binding_events``."""
+
+    __tablename__ = "channel_bindings"
+    __table_args__ = (
+        UniqueConstraint("channel_id", "subject", name="uq_channel_binding_sender"),
+        UniqueConstraint("channel_id", "user_id", name="uq_channel_binding_account"),
+    )
+
+    credential_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    channel_id: Mapped[str] = mapped_column(String(32), index=True)
+    subject: Mapped[str] = mapped_column(String(200), index=True)
+    user_id: Mapped[str] = mapped_column(String(32), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ChannelBindingEvent(Base):
+    """The record of who was bound to whom: one row when an account is bound to a sender
+    of a channel, one when that binding ends, with why. Append-only: no code updates or
+    deletes a row, and it outlives the credential, the channel and the account, so that
+    "which sender held this account's access last week" can be answered afterwards.
+    Deliberately without a ``workspace_id`` column (``environment`` instead): it is not
+    deleted with an environment (``core.db.WORKSPACE_SCOPED_TABLES``)."""
+
+    __tablename__ = "channel_binding_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+    event: Mapped[str] = mapped_column(String(16))  # bound | ended
+    # ended: one of the fixed words the code gives (`expired`, `signed_out`,
+    # `channel_ended`, …) — never text from outside
+    why: Mapped[str | None] = mapped_column(String(48), default=None)
+    channel_id: Mapped[str] = mapped_column(String(32), index=True)
+    channel_kind: Mapped[str] = mapped_column(String(16))
+    channel_name: Mapped[str] = mapped_column(String(64))
+    environment: Mapped[str] = mapped_column(String(32))
+    agent_id: Mapped[str] = mapped_column(String(64))
+    subject: Mapped[str] = mapped_column(String(200), index=True)  # the WHOLE sender id
+    user_id: Mapped[str] = mapped_column(String(32), index=True)
+    username: Mapped[str] = mapped_column(String(64))
+    credential_id: Mapped[str] = mapped_column(String(32), index=True)

@@ -164,8 +164,8 @@ def _token_chars(claims: dict, provider: str, signer) -> int:
 @pytest.mark.parametrize(("groups", "ceiling"), [(2, 2700), (10, 2800), (20, 2900), (40, 3100)])
 def test_the_principal_token_holds_a_person_in_many_groups(signer, groups, ceiling):
     """Measured:
-    with the token's text sealed as it is, ten groups already pass the 4096 limit. Packed,
-    forty groups leave a quarter of the limit free."""
+    with the token's text sealed as it is, ten groups already passed the 4096 characters the
+    limit was until 1.0.11. Packed, forty groups leave half of today's limit free."""
     chars = _token_chars(_claims(), provider_token(groups), signer)
     assert chars <= ceiling < codec.MAX_TOKEN_CHARS, chars
 
@@ -177,13 +177,18 @@ def test_the_largest_principal_token_with_the_largest_usual_user_token_still_fit
 
 
 def test_sealing_the_text_as_it_is_would_not_fit(signer):
-    """Why the token is packed: the same person, sealed without packing."""
-    claims = _claims()
-    provider = provider_token(10)
-    unpacked = len(provider) + 28  # nonce + tag
-    # base64 of the sealed bytes, inside claims that are base64-encoded again
-    assert len(codec.encode_token(claims, kid=str(uuid.uuid4()), signer=signer.sign_digest)) \
-        + (unpacked * 4 // 3) * 4 // 3 > codec.MAX_TOKEN_CHARS
+    """Why the token is packed: the same person, sealed without packing. Ten groups passed
+    the 4096 characters the limit was until 1.0.11; under today's limit — with the token
+    encrypted for the data service first, a ciphertext 214 bytes longer — forty do."""
+    rest = len(codec.encode_token(_claims(), kid=str(uuid.uuid4()), signer=signer.sign_digest))
+
+    def unpacked(groups: int, envelope: int = 0) -> int:
+        sealed = len(provider_token(groups)) + envelope + 28  # nonce + tag
+        # base64 of the sealed bytes, inside claims that are base64-encoded again
+        return rest + (sealed * 4 // 3) * 4 // 3
+
+    assert unpacked(10) > 4096
+    assert unpacked(40, envelope=214) > codec.MAX_TOKEN_CHARS
 
 
 # ── the two bounds, each on its own (with one test for both,

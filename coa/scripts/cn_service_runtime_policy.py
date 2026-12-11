@@ -2,7 +2,8 @@
 # Copyright 2026 dawei008
 # SPDX-License-Identifier: Apache-2.0
 
-"""Put, verify, show or remove the resource policy of an MCP *service runtime*.
+"""Put, verify, show or remove the resource policy of an MCP *service runtime*, and say
+which form of a user's token it takes.
 
 Why a script: who may invoke a service runtime is decided by an AgentCore resource
 policy, and the CloudFormation type for it (``AWS::BedrockAgentCore::ResourcePolicy``) is
@@ -14,6 +15,8 @@ replaced the runtime (docs/cn/interfaces/mcp-service-identity.md, section 4).
     cn_service_runtime_policy.py verify --name launchpad --region cn-northwest-1 --resource-prefix <prefix> --env <env>
     cn_service_runtime_policy.py show   --name launchpad --region cn-northwest-1 --resource-prefix <prefix> --env <env>
     cn_service_runtime_policy.py remove --name launchpad --region cn-northwest-1 --resource-prefix <prefix> --env <env>
+    cn_service_runtime_policy.py token-form --form sealed --name launchpad --region cn-northwest-1 \
+        --resource-prefix <prefix> --env <env>
 
 Every command names its deployment: ``--resource-prefix`` and ``--env`` have no default,
 and a frozen live environment is refused (``platform/guard/frozen-environments.json``). A
@@ -41,6 +44,14 @@ refuse every call.
             ``set-service-identity-namespaces`` action.
 ``remove``  withdraws the verification first (the runtime then refuses every tool call),
             then deletes both policies.
+``token-form``  writes ``userTokenForm`` of the control item and reads it back. ``--form
+            sealed``: from the next call on the runtime takes a user's token only sealed for
+            it (``coa_mcp.sealed_token``) and refuses a clear one - the last step of an
+            upgrade, once the calling console seals. ``--form either``: it verifies a
+            clear token as well, as every release before 1.0.11 did - the step BEFORE the
+            calling console is taken back to such a release. The runtime reads the item
+            at every call: nothing is deployed, nothing restarts. ``--check-only`` writes
+            nothing and fails unless the item says exactly ``--form``.
 
 The runtime, the caller role and the principal are read from the SSM parameters the MCP
 stack writes (``/<resource prefix>/mcp/service/<name>/…``), never from the command line, so the
@@ -422,6 +433,7 @@ def show(target: Target, control: Any, dynamodb: Any, say: Callable[[str], None]
     say(f"control item: enabled={item.get('enabled', {}).get('BOOL')} verifiedRuntimeArn={verified}")
     if verified != target.runtime_arn:
         say("the verified runtime is not the deployed one: the runtime refuses every tool call until `verify` passes")
+    say(f"user token form: {_token_form_text(item)}")
     pin = item.get("namespaces")
     if pin is None:
         say(
@@ -454,9 +466,77 @@ def remove(target: Target, control: Any, dynamodb: Any, say: Callable[[str], Non
             say(f"no policy on {resource}")
 
 
+# ``userTokenForm`` of the control item (coa_mcp.service_mode): the runtime verifies a clear
+# token only when the attribute is absent or is exactly this word; anything else is sealed only.
+TOKEN_FORM_ATTRIBUTE = "userTokenForm"
+TOKEN_FORM_AT_ATTRIBUTE = "userTokenFormSetAt"
+TOKEN_FORMS = ("sealed", "either")
+
+
+def _token_form_text(item: dict[str, Any]) -> str:
+    """What the runtime makes of the item's ``userTokenForm``, in words."""
+    if TOKEN_FORM_ATTRIBUTE not in item:
+        return "not set: a clear user token is still verified (as before 1.0.11), a sealed one is opened"
+    value = item[TOKEN_FORM_ATTRIBUTE]
+    if value == {"S": "either"}:
+        return "either: a clear user token is still verified, a sealed one is opened"
+    if value == {"S": "sealed"}:
+        return "sealed: only a user token sealed for this runtime is taken"
+    return "NOT one of the two words (the attribute was edited): the runtime reads it as sealed only"
+
+
+def token_form(target: Target, dynamodb: Any, say: Callable[[str], None], *, form: str, check_only: bool) -> None:
+    """Write which form of a user's token the runtime takes, and read it back; or only compare."""
+    if form not in TOKEN_FORMS:
+        raise PolicyError(f"--form must be one of: {', '.join(TOKEN_FORMS)}")
+
+    def read() -> dict[str, Any]:
+        item = dynamodb.get_item(TableName=target.table, Key=_control_key(target), ConsistentRead=True).get("Item")
+        if item is None:
+            raise PolicyError(
+                "the service identity has no control item (the runtime refuses every tool call): "
+                "verify and enable it first"
+            )
+        return dict(item)
+
+    before = read()
+    say(f"user token form before: {_token_form_text(before)}")
+    wanted = {"S": form}
+    if check_only:
+        if before.get(TOKEN_FORM_ATTRIBUTE) != wanted:
+            raise PolicyError(f"the control item does not say userTokenForm = {form}")
+        say(f"check only: the control item says userTokenForm = {form}; nothing was written")
+        return
+    if before.get(TOKEN_FORM_ATTRIBUTE) != wanted:
+        dynamodb.update_item(
+            TableName=target.table,
+            Key=_control_key(target),
+            # the item, and nothing but these two attributes of it: the switch, the
+            # verification, the pin and the limits stay as they are
+            ConditionExpression="attribute_exists(#pk)",
+            UpdateExpression="SET #form = :form, #at = :at",
+            ExpressionAttributeNames={"#pk": "pk", "#form": TOKEN_FORM_ATTRIBUTE, "#at": TOKEN_FORM_AT_ATTRIBUTE},
+            ExpressionAttributeValues={":form": wanted, ":at": {"N": str(int(time.time()))}},
+        )
+    after = read()
+    if after.get(TOKEN_FORM_ATTRIBUTE) != wanted:
+        raise PolicyError(f"userTokenForm was written but the control item does not read back as {form}")
+    say(f"user token form now: {_token_form_text(after)}")
+    if form == "sealed":
+        say(
+            "from the next call on, a call whose user token is not sealed for this runtime is refused "
+            "(user_token_not_sealed): the calling console must be sealing."
+        )
+    else:
+        say("a clear user token is verified again: where AgentCore records requests, it records that token.")
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=("put", "verify", "show", "remove"))
+    parser.add_argument("command", choices=("put", "verify", "show", "remove", "token-form"))
+    parser.add_argument(
+        "--form", choices=TOKEN_FORMS, help="token-form: which form of a user's token the runtime takes"
+    )
     parser.add_argument("--name", required=True, help="the service identity's name")
     parser.add_argument("--region", required=True)
     parser.add_argument("--resource-prefix", help="the deployment's resource prefix (required, no default)")
@@ -513,6 +593,10 @@ def main(argv: list[str] | None = None, *, session_factory: Callable[..., Any] |
             show(target, control, session.client("dynamodb"), say)
         elif args.command == "remove":
             remove(target, control, session.client("dynamodb"), say)
+        elif args.command == "token-form":
+            if args.form is None:
+                raise PolicyError("token-form needs --form sealed or --form either")
+            token_form(target, session.client("dynamodb"), say, form=args.form, check_only=args.check_only)
         else:
             sts = session.client("sts")
             probes: dict[str, Any] = {}

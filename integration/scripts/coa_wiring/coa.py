@@ -25,6 +25,8 @@ NO_USER_AUDIT_REASON = "user_token_missing"
 NOT_PINNED_TEXT = "does not serve the requested namespace"
 #: 开放的数据域多于一个、调用又没有点名数据域时的拒绝（专用服务先看这一项，后看身份）。
 NAMESPACE_REQUIRED_TEXT = "namespaceId is required"
+#: 1.0.11 起，同样的调用在验过身份之后不再被拒，答的是一份可选的数据域清单（工具结果不是错误）：带着这个键。
+NAMESPACE_CHOICE_TEXT = '"namespaceRequired": true'
 #: 控制项里没有开放任何数据域（或那一项不是一组数据域 ID）时，每一次调用得到的拒绝。
 NO_PIN_TEXT = "This service endpoint serves no namespace"
 NO_PIN_AUDIT_REASON = "no_namespace_pin"

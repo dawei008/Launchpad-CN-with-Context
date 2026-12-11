@@ -269,12 +269,12 @@ class World:
             return refuse("bad_namespace_pin", coa.NO_PIN_TEXT)
         if not served:
             return refuse("no_namespace_pin", coa.NO_PIN_TEXT)
+        choose = False
         if tool == LIST_TOOL:
             pass  # 列出数据域的工具不带数据域参数：过了“有没有开放的”就往下走
         elif namespace is None:
-            if len(served) != 1:
-                return refuse("namespace_required", "namespaceId is required")
-            namespace = served[0]
+            # 1.0.11 的专用服务只在带着数据域 ID 时读数据：没带的，验过身份之后回可选的清单（下面）。
+            choose = True
         elif namespace not in served:
             return refuse("namespace_not_pinned", "This service endpoint does not serve the requested namespace")
         if tool == "query" and arguments.get("mode") not in (None, "standard"):
@@ -300,6 +300,14 @@ class World:
                 identity = "user"
             elif not self.downgrades_invalid_tokens:
                 return refuse(*problem)
+        def choice(granted: bool) -> tuple[str, bool]:
+            # 什么都不读，回这个调用方能查的开放数据域（不是错误），只能查一个时也一样。
+            visible = [n for n in [NAMESPACE] if n in served] if granted else []
+            self._audit(tool, "ok", "namespace_choice", identity, ref, None)
+            return json.dumps({"namespaceRequired": True, "dataDomains": [{"namespaceId": n} for n in visible]}, indent=2), False
+
+        if choose and identity == "user":
+            return choice(self.user_granted)
         if identity == "user":
             # 这个用户的授权只在 NAMESPACE 上；别的数据域（包括不存在的）上他什么都没有
             if not self.user_granted or (namespace != NAMESPACE and tool != LIST_TOOL):
@@ -312,6 +320,8 @@ class World:
             )
         else:
             identity = "service"
+            if choose:
+                return choice(self.granted)
             # 授权是数据域所有者给的，只在 NAMESPACE 上；别的数据域上服务主体什么都没有。
             if not self.granted or (namespace != NAMESPACE and tool != LIST_TOOL):
                 return refuse(
@@ -356,14 +366,18 @@ class World:
 
     # ---- Launchpad 控制台 ----
 
-    def console_http(self, method: str, url: str, headers: dict[str, str], body: bytes | None) -> tuple[int, list[tuple[str, str]], str]:
+    def console_http(
+        self, method: str, url: str, headers: dict[str, str], body: bytes | None, timeout: float | None = None
+    ) -> tuple[int, list[tuple[str, str]], str]:
         path = url.removeprefix(CONSOLE_URL)
         document = json.loads(body) if body else None
         self.console_requests.append((method, path, headers, document))
         if path == "/api/auth/login":
             if document != {"username": "local-admin", "password": self.console_password}:
                 return 401, [], json.dumps({"code": "auth.invalid_credentials"})
-            return 200, [("Set-Cookie", "launchpad_session=signed-session; HttpOnly; Path=/; SameSite=lax")], json.dumps({"ok": True})
+            # 照真后端发：名字和路径取自 auth.py（Path=/api：发到 / 的请求不带它）
+            name, path = product_source.session_cookie()
+            return 200, [("Set-Cookie", f"{name}=signed-session; HttpOnly; Secure; Path={path}; SameSite=lax")], json.dumps({"ok": True})
         if headers.get("Cookie") != "launchpad_session=signed-session" or headers.get("X-Workspace") != WORKSPACE:
             return 401, [], json.dumps({"code": "auth.required"})
         if method == "GET" and path == "/api/registry/import-gateway/preview":

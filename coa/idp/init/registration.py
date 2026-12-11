@@ -826,9 +826,13 @@ def drop_stale_flow(admin: Any, realm: str, names: tuple[str, str], bound: str) 
             _delete_flow(admin, realm, alias)
 
 
-def ensure_messages(admin: Any, realm: str) -> None:
-    """The texts of the form and of the two notices, in both languages of the console."""
-    for locale, texts in MESSAGES.items():
+def ensure_messages(admin: Any, realm: str, frame: dict[str, dict[str, str]] | None = None) -> None:
+    """Write the texts of the form, the two notices and the page's frame, in both languages.
+
+    *frame* is the tab's title and the header per language (idp_init.PAGE_FRAME).
+    """
+    for locale, own in MESSAGES.items():
+        texts = {**own, **(frame or {}).get(locale, {})}
         _s, _h, held = admin.request("GET", f"/{realm}/localization/{locale}")
         if any((held or {}).get(key) != text for key, text in texts.items()):
             admin.request("POST", f"/{realm}/localization/{locale}", texts)
@@ -851,7 +855,7 @@ def disable_profile_verification(admin: Any, realm: str) -> None:
             )
 
 
-def install_gate(admin: Any, realm: str) -> dict[str, Any]:
+def install_gate(admin: Any, realm: str, frame: dict[str, dict[str, str]] | None = None) -> dict[str, Any]:
     """Put the role, the texts and the two flows in place and bind the flows. Safe to run repeatedly.
 
     Order matters. The accounts that exist are given the role **before** the sign-in flow that
@@ -866,7 +870,7 @@ def install_gate(admin: Any, realm: str) -> dict[str, Any]:
     migration but a mark that had gone missing, and the operator should know why.
     """
     ensure_approved_role(admin, realm)
-    ensure_messages(admin, realm)
+    ensure_messages(admin, realm, frame)
     disable_profile_verification(admin, realm)
     _s, _h, representation = admin.request("GET", f"/{realm}")
     bound_browser = str((representation or {}).get("browserFlow") or "")

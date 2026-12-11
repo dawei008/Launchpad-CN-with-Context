@@ -166,8 +166,6 @@ _FAILURE_HELPER = re.compile(
 _MASKING = {"mask", "masked", "clip", "clip_tail", "shorten"}
 # (file, function, field) -> why the cut text is not failure text of this process
 _NOT_FAILURE_TEXT = {
-    ("evaluation/generated_prompt.py", "strip_generated_prompt", "tail"):
-        "the rest of a prompt after a marker",
     ("evaluation/pipelines.py", "_clip", "return"):
         "what was said in a conversation, on its way into a dataset",
     ("evaluation/plan/prompts.py", "_clip", "return"): "the plan's own content, for a prompt",

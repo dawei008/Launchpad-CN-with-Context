@@ -713,8 +713,8 @@ describe("ServeStack - deep-reasoning budget variables", () => {
   });
 
   it("sets no pre-rename AGENTIC_* budget variables", () => {
-    // Both spellings present would be ambiguous: config.py prefers the new name,
-    // so a stale AGENTIC_* would look effective while being ignored.
+    // config.py reads the DEEP_REASONING_* names only, so a stale AGENTIC_*
+    // would look effective while being ignored.
     const runtimes = createStack().findResources(
       "AWS::BedrockAgentCore::Runtime",
     );
@@ -1213,19 +1213,19 @@ describe("SERVE_CODE_DEFAULTS equals the fallbacks in the serve code", () => {
     ],
     DEEP_REASONING_SUFFICIENCY_MIN_CONFIDENCE: [
       "config.py",
-      '"DEEP_REASONING_SUFFICIENCY_MIN_CONFIDENCE", 0.0, 0.0, 1.0, legacy_alias=False',
+      '_parse_float_in_range( "DEEP_REASONING_SUFFICIENCY_MIN_CONFIDENCE", 0.0, 0.0, 1.0 )',
     ],
     DEEP_REASONING_PROGRESS_SIMILARITY_THRESHOLD: [
       "config.py",
-      '"DEEP_REASONING_PROGRESS_SIMILARITY_THRESHOLD", 0.0, 0.0, 1.0, legacy_alias=False',
+      '_parse_float_in_range( "DEEP_REASONING_PROGRESS_SIMILARITY_THRESHOLD", 0.0, 0.0, 1.0 )',
     ],
     DEEP_REASONING_STABILITY_STEPS: [
       "config.py",
-      '_parse_int_in_range("DEEP_REASONING_STABILITY_STEPS", 2, 1, 20, legacy_alias=False)',
+      '_parse_int_in_range("DEEP_REASONING_STABILITY_STEPS", 2, 1, 20)',
     ],
     DEEP_REASONING_STOP_TELEMETRY: [
       "config.py",
-      '_parse_bool("DEEP_REASONING_STOP_TELEMETRY", False, legacy_alias=False)',
+      '_parse_bool("DEEP_REASONING_STOP_TELEMETRY", False)',
     ],
   };
 

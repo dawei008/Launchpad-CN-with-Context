@@ -51,6 +51,8 @@ from app.routers.auth import OPEN_CONSOLE_REMEDY, auth_middleware
 from app.routers.auth import enabled as auth_enabled
 from app.routers.auth import router as auth_router
 from app.routers.capabilities import router as capabilities_router
+from app.routers.channels import public_router as channels_public_router
+from app.routers.channels import router as channels_router
 from app.routers.chat import router as chat_router
 from app.routers.data_pages import router as data_pages_router
 from app.routers.governance import router as governance_router
@@ -379,6 +381,8 @@ def create_app(resume_jobs: bool = False) -> FastAPI:
     app.include_router(model_roles_router)  # model roles (GET for members, admin writes)
     app.include_router(api_access_router)  # a person's /v1 access credentials (console side)
     app.include_router(api_access_public_router)  # … and a program's pairing (/v1/auth)
+    app.include_router(channels_router)  # binding an account to a chat channel's sender
+    app.include_router(channels_public_router)  # … and the channel process's side
     app.include_router(public_router)
     if resume_jobs:
         # Unified sign-in: the periodic check that an account the identity provider no

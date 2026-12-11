@@ -80,6 +80,16 @@ if [ -d "$ROOT/infra" ]; then
   (cd "$ROOT/infra" && "$VIA" --now uv run pytest -q); result $? "infra pytest"
 fi
 
+# The chat channel's process is a project of its own (its dependencies never enter the
+# back end's environment).
+if [ -d "$ROOT/channels/feishu" ]; then
+  section "channels/feishu · ruff"
+  (cd "$ROOT/channels/feishu" && uv run ruff check .); result $? "feishu channel ruff"
+
+  section "channels/feishu · pytest"
+  (cd "$ROOT/channels/feishu" && "$VIA" --now uv run pytest -q); result $? "feishu channel pytest"
+fi
+
 # A template-grammar error (`Fn::Equals` against a bare number) reaches
 # CloudFormation unless something local catches it — the static YAML tests parse the
 # template, they do not validate it. cfn-lint runs from uv's tool cache, so after its

@@ -7,6 +7,11 @@ token on a call of the COA target.
     cd backend && uv run python scripts/attach_policy_interceptor.py --apply         # attach
     cd backend && uv run python scripts/attach_policy_interceptor.py --detach --apply
     cd backend && uv run python scripts/attach_policy_interceptor.py --verify        # read-only
+    cd backend && uv run python scripts/attach_policy_interceptor.py --apply \
+        --coa-user-token-key <key ARN>
+    cd backend && uv run python scripts/attach_policy_interceptor.py --forget-data-key --apply
+    cd backend && uv run python scripts/attach_policy_interceptor.py --forget-data-key --apply \
+        --application-logs-checked
 
 **Attach** is the whole step a gateway needs, with or without a policy engine
 (``coa_gateway_identity.attach``), each part idempotent: the gateway's first seal key, the
@@ -32,6 +37,26 @@ delivers no application logs for the gateway or the data service's runtime — s
 delivery records every data call's request with the asking person's token in it. A state
 that cannot be read is printed as ``NOT CONFIRMED`` and is not a finding. Attach refuses
 the same delivery.
+
+**The data service's key** (``--coa-user-token-key``, contract amendment 20): the ARN of
+the KMS key the data service decrypts with. Attach probes it — one ``kms:Encrypt`` of
+random bytes, whose answer must name that very key — and records it for the gateway before
+the ledger says "attached"; from then on a person's COA token is encrypted for the data
+service before it is sealed for the gateway, and what the interceptor carries, and what
+AgentCore may record of the request, is ciphertext. An ARN only: an alias can be pointed at
+another key. Attaching again without the option keeps the recorded key; a key that does
+not answer stops the step before anything is changed. ``--verify`` probes the recorded key
+(a finding when it does not answer) and, with ``--require-data-key``, counts "no key
+recorded" as a finding too — what an installation's and an upgrade's check pass.
+``--forget-data-key`` is the one way back to sealing the clear token (for an operator about
+to take the data service back to a release that opens no envelope): a dry run unless
+``--apply``, journalled, and never a side effect of anything else. It forgets the key for
+the environment — on every row of the ledger that holds one: while any gateway has a key
+recorded, the hub seals nothing for a gateway without one. It is refused while AgentCore
+delivers the application logs (they would record the clear token again), and when that
+cannot be read: ``--application-logs-checked`` is the operator's word that they looked
+themselves and nothing is delivered. It counts only where the state could not be read —
+never against a delivery that was — and goes into the output and the journal.
 
 **Detach** takes the function out of the request path and clears the ledger: from then on
 no person's COA token is sent at all — every agent's data call is refused by COA with the
@@ -100,12 +125,43 @@ def main(argv: list[str] | None = None) -> int:
                     help="read-only: is the sealed path whole? exit 1 on a finding")
     ap.add_argument("--coa-runtime-arn", default=None,
                     help="with --verify: the data service's runtime the target must point at")
+    ap.add_argument("--coa-user-token-key", default=None,
+                    help="attach: the ARN of the data service's KMS key; probed, then recorded "
+                         "for the gateway")
+    ap.add_argument("--require-data-key", action="store_true",
+                    help="with --verify: no data-service key recorded is a finding")
+    ap.add_argument("--forget-data-key", action="store_true",
+                    help="clear the data-service key of this gateway and of every other row "
+                         "of the ledger that holds one (dry run unless --apply)")
+    ap.add_argument("--application-logs-checked", action="store_true",
+                    help="with --forget-data-key, where the application logs' state cannot "
+                         "be read: you looked yourself and nothing is delivered")
     ap.add_argument("--function-arn", help="default: the policy-interceptor stage's function")
     args = ap.parse_args(argv)
     if args.coa_runtime_arn is not None and not args.coa_runtime_arn.strip():
         # an empty value would silently mean "do not compare the exact runtime"
         print("refused: --coa-runtime-arn is empty — name the runtime, or leave the option "
               "out", file=sys.stderr)
+        return 2
+    if args.coa_user_token_key is not None and not args.coa_user_token_key.strip():
+        # an empty value would silently mean "record no key"
+        print("refused: --coa-user-token-key is empty — name the key's ARN, or leave the "
+              "option out", file=sys.stderr)
+        return 2
+    if args.coa_user_token_key is not None and (args.detach or args.forget_data_key):
+        print("refused: --coa-user-token-key goes with attaching (a dry run or --apply) "
+              "or with --verify (the recorded key must be this one)", file=sys.stderr)
+        return 2
+    if args.require_data_key and not args.verify:
+        print("refused: --require-data-key goes with --verify", file=sys.stderr)
+        return 2
+    if args.forget_data_key and (args.detach or args.verify):
+        print("refused: --forget-data-key is a step of its own (a dry run, or with --apply)",
+              file=sys.stderr)
+        return 2
+    if args.application_logs_checked and not args.forget_data_key:
+        print("refused: --application-logs-checked goes with --forget-data-key",
+              file=sys.stderr)
         return 2
     from app.core.config import get_settings
     from app.services.workspace import default_workspace_context
@@ -127,9 +183,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.apply or args.detach:
             print("refused: --verify reads only; give it alone", file=sys.stderr)
             return 2
-        return _verify(gateway_id, args.coa_runtime_arn or "")
+        return _verify(gateway_id, args.coa_runtime_arn or "",
+                       expected_data_key=args.coa_user_token_key,
+                       require_data_key=args.require_data_key)
+    if args.forget_data_key:
+        return _forget_data_key(gateway_id, apply=args.apply,
+                                logs_checked=args.application_logs_checked)
     if not args.detach:
-        return _attach(gateway_id, function_arn, apply=args.apply)
+        return _attach(gateway_id, function_arn, apply=args.apply,
+                       data_key=(args.coa_user_token_key or "").strip() or None)
     try:
         report = gb.set_interceptor(control, gateway_id, function_arn, attach=False,
                                     apply=args.apply,
@@ -141,7 +203,28 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def _verify(gateway_id: str, runtime_arn: str) -> int:
+def _forget_data_key(gateway_id: str, *, apply: bool, logs_checked: bool = False) -> int:
+    """Clear the data service's key recorded for the gateway
+    (``coa_gateway_identity.forget_data_key``)."""
+    from app.core.db import DEFAULT_WORKSPACE_ID, SessionLocal
+    from app.core.errors import AppError
+    from app.services import coa_gateway_identity
+
+    with SessionLocal() as db:
+        try:
+            report = coa_gateway_identity.forget_data_key(
+                db, DEFAULT_WORKSPACE_ID, gateway_id, apply=apply,
+                operator="attach_policy_interceptor", logs_checked=logs_checked,
+                log=lambda line: print(line, file=sys.stderr))
+        except AppError as exc:
+            print(f"FAILED: {exc.code}: {exc.message}", file=sys.stderr)
+            return 1
+    print(json.dumps(report, indent=2, default=str))
+    return 0
+
+
+def _verify(gateway_id: str, runtime_arn: str, *, require_data_key: bool = False,
+            expected_data_key: str | None = None) -> int:
     """Print what ``coa_gateway_identity.verify`` found; 1 when the sealed path is not whole."""
     from app.core.db import DEFAULT_WORKSPACE_ID, SessionLocal
     from app.core.errors import AppError
@@ -150,7 +233,9 @@ def _verify(gateway_id: str, runtime_arn: str) -> int:
     with SessionLocal() as db:
         try:
             report = coa_gateway_identity.verify(db, DEFAULT_WORKSPACE_ID, gateway_id,
-                                                 runtime_arn=runtime_arn)
+                                                 runtime_arn=runtime_arn,
+                                                 require_data_key=require_data_key,
+                                                 expected_data_key=expected_data_key)
         except AppError as exc:
             print(f"FAILED: {exc.code}: {exc.message}", file=sys.stderr)
             return 1
@@ -159,10 +244,13 @@ def _verify(gateway_id: str, runtime_arn: str) -> int:
         print(f"NOT WHOLE: {problem}", file=sys.stderr)
     for line in report["unconfirmed"]:
         print(f"NOT CONFIRMED: {line}", file=sys.stderr)
+    for line in report["unsealed"]:
+        print(f"NOT SEALED FOR THE DATA SERVICE: {line}", file=sys.stderr)
     return 0 if report["ok"] else 1
 
 
-def _attach(gateway_id: str, function_arn: str, *, apply: bool) -> int:
+def _attach(gateway_id: str, function_arn: str, *, apply: bool,
+            data_key: str | None = None) -> int:
     """Seal key, engine key, grant, bundle, ``UpdateGateway``, ledger — in that order."""
     from app.core.config import get_settings
     from app.core.db import DEFAULT_WORKSPACE_ID, SessionLocal
@@ -179,7 +267,7 @@ def _attach(gateway_id: str, function_arn: str, *, apply: bool) -> int:
         try:
             report = coa_gateway_identity.attach(
                 db, DEFAULT_WORKSPACE_ID, gateway_id, apply=apply,
-                operator="attach_policy_interceptor",
+                operator="attach_policy_interceptor", data_key=data_key,
                 log=lambda line: print(line, file=sys.stderr))
         except AppError as exc:
             print(f"FAILED: {exc.code}: {exc.message}", file=sys.stderr)

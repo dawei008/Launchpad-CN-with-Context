@@ -1,7 +1,7 @@
 # 仓库顶层的入口。各段的说明、顺序和结果汇总见 tools/check/gates.py 的开头，或 CONTRIBUTING.md 的"门禁"一节。
 #
 #   make verify            全部门禁，按固定顺序（发布前）
-#   make verify-light      轻的几段：敏感串扫描、版本号、tools / platform / integration 的测试（提交前）
+#   make verify-light      轻的几段：敏感串扫描、版本号、tools / platform / integration 的测试，数据服务验收脚本的测试（提交前）
 #   make <段>              单独一段：scan version tools platform integration
 #                          coa-setup coa-lint coa-test coa-infra-py coa-test-repo coa-synth lp-setup lp-verify
 #   make coa / launchpad   一个产品的全部段

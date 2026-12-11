@@ -14,7 +14,7 @@ import logging
 import re
 import secrets
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -524,7 +524,8 @@ def _forget(db: Session, rows: Sequence[OidcSession]) -> None:
 
 
 def forget_kept(db: Session, *, sign_ins: Sequence[OidcSession] = (),
-                credentials: Sequence[ApiCredential] = ()) -> None:
+                credentials: Sequence[ApiCredential] = (),
+                why: str | Mapping[str, str] | None = None) -> None:
     """Delete kept sign-ins — console sign-ins and `/v1` access credentials
     (`services/api_access.py`), each of which keeps a refresh token — and have their
     refresh tokens revoked at the provider (`services/token_revocation.py`): forgetting a
@@ -545,6 +546,12 @@ def forget_kept(db: Session, *, sign_ins: Sequence[OidcSession] = (),
     gone = [*sign_ins, *credentials]
     if not gone:
         return
+    if credentials:
+        # a credential confirmed for a chat channel: its binding goes with it and leaves
+        # a record of when and `why` (one reason, or one per credential id)
+        from app.services import channels  # lazy: it builds on this module
+
+        channels.credentials_ended(db, credentials, why)
     for row in gone:
         db.delete(row)
     db.flush()
@@ -585,7 +592,7 @@ def close_oidc_session(db: Session, handle: str | None) -> str | None:
     return id_token
 
 
-def end_sessions(db: Session, user: User) -> None:
+def end_sessions(db: Session, user: User, *, why: str = "sessions_ended") -> None:
     """End every console session of the account at once (staged; the caller commits).
 
     The session cookie carries the epoch it was issued under and `resolve_identity`
@@ -604,6 +611,7 @@ def end_sessions(db: Session, user: User) -> None:
         db,
         sign_ins=db.scalars(select(OidcSession).where(OidcSession.user_id == user.id)).all(),
         credentials=api_access.credentials_of(db, [user.id]),
+        why=why,  # what a chat channel's binding record says ended it
     )
 
 
@@ -630,7 +638,7 @@ def end_sessions_for_identity(
                 user = None
         if user is None:
             return None
-        end_sessions(db, user)
+        end_sessions(db, user, why="provider_logout")
         db.commit()
         return user
 
@@ -650,7 +658,7 @@ def disable_for_provider(db: Session, user: User, reason: str) -> bool:
         current = db.get(User, user.id)
         if current is None or current.status == STATUS_DISABLED:
             return False
-        end_sessions(db, current)
+        end_sessions(db, current, why="disabled_at_provider")
         current.status = STATUS_DISABLED
         db.commit()
     logger.warning(
@@ -837,7 +845,7 @@ def _apply_patch(
         if status != STATUS_ACTIVE and user.status == STATUS_ACTIVE:
             # a disabled account's cookies must not come back to life when it is
             # re-enabled later
-            end_sessions(db, user)
+            end_sessions(db, user, why="account_disabled")
         user.status = status
         # approving a pending account starts its validity window, unless the same
         # patch sets the expiry explicitly
@@ -1009,6 +1017,7 @@ def _delete_user(
         db,
         sign_ins=db.scalars(select(OidcSession).where(OidcSession.user_id == user.id)).all(),
         credentials=api_access.credentials_of(db, [user.id]),
+        why="account_deleted",
     )
     db.delete(user)
     db.commit()

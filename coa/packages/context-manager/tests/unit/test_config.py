@@ -80,15 +80,10 @@ class TestDeepReasoningBudgetConfig:
         assert config.deep_reasoning_synthesis_reserve_s == 8
 
     @patch.dict("os.environ", {"AGENTIC_SYNTHESIS_RESERVE_S": "12"})
-    def test_deprecated_agentic_env_var_still_honored(self):
-        """A deployment on the pre-rename env var name keeps its tuned value.
-
-        Fails if the ``AGENTIC_*`` fallback is dropped: the value would silently
-        revert to the 8s default rather than erroring, quietly changing the budget
-        a tuned deployment depends on.
-        """
+    def test_pre_rename_agentic_env_var_is_not_read(self):
+        """Only the DEEP_REASONING_* name is read; the pre-rename name is set nowhere."""
         config = load_config()
-        assert config.deep_reasoning_synthesis_reserve_s == 12
+        assert config.deep_reasoning_synthesis_reserve_s == 8
 
     @patch.dict(
         "os.environ",
@@ -250,7 +245,7 @@ class TestDeepReasoningStopSignalConfig:
         assert [w["name"] for w in warnings] == ["DEEP_REASONING_STOP_TELEMETRY"]
 
     def test_agentic_names_are_not_read(self, monkeypatch):
-        """The knobs postdate the AGENTIC_* -> DEEP_REASONING_* rename: no legacy alias."""
+        """The AGENTIC_* spellings of the stop-signal knobs are not read."""
         config, warnings = self._load(
             monkeypatch,
             AGENTIC_SUFFICIENCY_MIN_CONFIDENCE="0.5",
@@ -264,10 +259,10 @@ class TestDeepReasoningStopSignalConfig:
         assert config.deep_reasoning_stop_telemetry is False
         assert not [w for w in warnings if w.get("event") == "deprecated_env_var"]
 
-    def test_existing_knobs_keep_their_agentic_alias(self, monkeypatch):
+    def test_older_knobs_have_no_agentic_alias_either(self, monkeypatch):
         monkeypatch.delenv("DEEP_REASONING_MAX_NO_PROGRESS_STEPS", raising=False)
         config, _ = self._load(monkeypatch, AGENTIC_MAX_NO_PROGRESS_STEPS="4")
-        assert config.deep_reasoning_max_no_progress_steps == 4
+        assert config.deep_reasoning_max_no_progress_steps == 2
 
 
 @pytest.mark.unit

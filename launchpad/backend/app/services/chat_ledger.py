@@ -23,6 +23,7 @@ from app.services import creators
 
 SOURCE_CONSOLE = "console"
 SOURCE_PUBLIC_API = "public_api"
+SOURCE_FEISHU = "feishu"  # a turn through a chat channel (`services/channels.py`)
 
 
 # The deny card's facts a `policy` history row keeps (additive `policy` key on restore);

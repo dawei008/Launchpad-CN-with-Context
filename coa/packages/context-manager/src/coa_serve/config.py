@@ -94,8 +94,7 @@ class ServiceConfig:
     # but does inflate latency.
     deep_reasoning_max_no_progress_steps: int = 2
     # Deep-reasoning early-stop signals, all off by default (prompts, model calls
-    # and stop decisions then match a build without them). Read once at startup,
-    # from their DEEP_REASONING_* names only (no AGENTIC_* alias).
+    # and stop decisions then match a build without them). Read once at startup.
     # Sufficiency confidence (0.0-1.0): a "that is enough" stop needs the planner's
     # reported confidence to be at least this. 0.0 disables the bar.
     deep_reasoning_sufficiency_min_confidence: float = 0.0
@@ -128,48 +127,18 @@ class ServiceConfig:
     deep_reasoning_ontology_edge_mode: Literal["soft_prior", "strict"] = "soft_prior"
 
 
-def env_with_legacy_name(name: str, default: str = "") -> str:
-    """Read env var ``name``, honoring its deprecated ``AGENTIC`` spelling.
-
-    Two env families have a deprecated spelling that differs by one substring:
-
-    * Tier-3 execution mode — ``AGENTIC_*`` for ``DEEP_REASONING_*``
-    * Tier-2 NL→SQL agent   — ``SERVE_AGENTIC_*`` for ``SERVE_DEEP_REASONING_*``
-
-    Substituting ``DEEP_REASONING`` → ``AGENTIC`` covers both, since the ``SERVE_``
-    prefix is untouched. A deployment that sets a deprecated name keeps working (with
-    a warning) rather than silently reverting to the default — a silent revert would
-    quietly change budgets and timeouts a tuned deployment depends on. Shared with
-    :mod:`coa_serve.agents.sql_agent` so the deprecation policy lives in one place.
-    Remove this fallback once no deployment sets the deprecated names.
-    """
-    raw = os.environ.get(name, "")
-    if raw:
-        return raw
-    legacy = name.replace("DEEP_REASONING", "AGENTIC", 1)
-    if legacy != name:
-        raw = os.environ.get(legacy, "")
-        if raw:
-            logger.warning("deprecated_env_var", deprecated=legacy, use=name)
-            return raw
-    return default
+def read_env(name: str, default: str = "") -> str:
+    """Env var ``name``; ``default`` when it is unset or empty."""
+    return os.environ.get(name) or default
 
 
-def _read_env(name: str, *, legacy_alias: bool) -> str:
-    """Read env var ``name``; with ``legacy_alias`` also its deprecated ``AGENTIC`` spelling.
-
-    A setting that has no ``AGENTIC_*`` name passes ``legacy_alias=False``.
-    """
-    return env_with_legacy_name(name) if legacy_alias else os.environ.get(name, "")
-
-
-def _parse_int_in_range(name: str, default: int, low: int, high: int, *, legacy_alias: bool = True) -> int:
+def _parse_int_in_range(name: str, default: int, low: int, high: int) -> int:
     """Parse an int env var, falling back to ``default`` when absent/invalid/out-of-range.
 
     A malformed or out-of-range value logs a warning and returns ``default`` rather
     than raising, so a bad env var can never crash service startup.
     """
-    raw = _read_env(name, legacy_alias=legacy_alias)
+    raw = read_env(name)
     if not raw:
         return default
     try:
@@ -183,13 +152,13 @@ def _parse_int_in_range(name: str, default: int, low: int, high: int, *, legacy_
     return value
 
 
-def _parse_float_in_range(name: str, default: float, low: float, high: float, *, legacy_alias: bool = True) -> float:
+def _parse_float_in_range(name: str, default: float, low: float, high: float) -> float:
     """Parse a float env var, falling back to ``default`` when absent/invalid/out-of-range.
 
     A malformed or out-of-range value logs a warning and returns ``default`` rather
     than raising, so a bad env var can never crash service startup.
     """
-    raw = _read_env(name, legacy_alias=legacy_alias)
+    raw = read_env(name)
     if not raw:
         return default
     try:
@@ -207,13 +176,13 @@ _TRUE_VALUES = frozenset({"true", "1", "yes", "on"})
 _FALSE_VALUES = frozenset({"false", "0", "no", "off"})
 
 
-def _parse_bool(name: str, default: bool, *, legacy_alias: bool = True) -> bool:
+def _parse_bool(name: str, default: bool) -> bool:
     """Parse a boolean env var (``true/1/yes/on`` or ``false/0/no/off``, any case).
 
     Absent or empty gives ``default``. Any other value logs a warning and gives
     ``default`` rather than raising, so a bad env var can never crash startup.
     """
-    raw = _read_env(name, legacy_alias=legacy_alias).strip().lower()
+    raw = read_env(name).strip().lower()
     if not raw:
         return default
     if raw in _TRUE_VALUES:
@@ -253,14 +222,14 @@ def load_config() -> ServiceConfig:
     deep_reasoning_synthesis_reserve_s = _parse_int_in_range("DEEP_REASONING_SYNTHESIS_RESERVE_S", 8, 0, 120)
     deep_reasoning_max_no_progress_steps = _parse_int_in_range("DEEP_REASONING_MAX_NO_PROGRESS_STEPS", 2, 1, 20)
     deep_reasoning_sufficiency_min_confidence = _parse_float_in_range(
-        "DEEP_REASONING_SUFFICIENCY_MIN_CONFIDENCE", 0.0, 0.0, 1.0, legacy_alias=False
+        "DEEP_REASONING_SUFFICIENCY_MIN_CONFIDENCE", 0.0, 0.0, 1.0
     )
     deep_reasoning_progress_similarity_threshold = _parse_float_in_range(
-        "DEEP_REASONING_PROGRESS_SIMILARITY_THRESHOLD", 0.0, 0.0, 1.0, legacy_alias=False
+        "DEEP_REASONING_PROGRESS_SIMILARITY_THRESHOLD", 0.0, 0.0, 1.0
     )
-    deep_reasoning_stability_steps = _parse_int_in_range("DEEP_REASONING_STABILITY_STEPS", 2, 1, 20, legacy_alias=False)
-    deep_reasoning_stop_telemetry = _parse_bool("DEEP_REASONING_STOP_TELEMETRY", False, legacy_alias=False)
-    deep_reasoning_ontology_source = env_with_legacy_name("DEEP_REASONING_ONTOLOGY_SOURCE", "graph")
+    deep_reasoning_stability_steps = _parse_int_in_range("DEEP_REASONING_STABILITY_STEPS", 2, 1, 20)
+    deep_reasoning_stop_telemetry = _parse_bool("DEEP_REASONING_STOP_TELEMETRY", False)
+    deep_reasoning_ontology_source = read_env("DEEP_REASONING_ONTOLOGY_SOURCE", "graph")
     if deep_reasoning_ontology_source not in ("graph", "file"):
         logger.warning(
             "invalid_deep_reasoning_ontology_source",
@@ -268,7 +237,7 @@ def load_config() -> ServiceConfig:
             fallback="graph",
         )
         deep_reasoning_ontology_source = "graph"
-    deep_reasoning_ontology_file = env_with_legacy_name("DEEP_REASONING_ONTOLOGY_FILE", "")
+    deep_reasoning_ontology_file = read_env("DEEP_REASONING_ONTOLOGY_FILE", "")
     # A "file" source with no readable path is a misconfiguration (an empty path
     # makes rdflib parse the CWD → IsADirectoryError at invoke time). Fall back to
     # the graph source rather than ship a source that fails every lookup.
@@ -280,7 +249,7 @@ def load_config() -> ServiceConfig:
             path=deep_reasoning_ontology_file or "(unset)",
         )
         deep_reasoning_ontology_source = "graph"
-    deep_reasoning_ontology_edge_mode = env_with_legacy_name("DEEP_REASONING_ONTOLOGY_EDGE_MODE", "soft_prior")
+    deep_reasoning_ontology_edge_mode = read_env("DEEP_REASONING_ONTOLOGY_EDGE_MODE", "soft_prior")
     if deep_reasoning_ontology_edge_mode not in ("soft_prior", "strict"):
         logger.warning(
             "invalid_deep_reasoning_ontology_edge_mode",

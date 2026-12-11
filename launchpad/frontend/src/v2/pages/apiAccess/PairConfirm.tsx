@@ -182,6 +182,12 @@ export function PairConfirm({
             <br />
             {t("apiAccess.pair.warnBody", { days: days(pairing.credential_ttl_seconds) })}
           </Alert>
+          <Alert tone="info" testId="v2-api-pair-not-channel">
+            {t("apiAccess.pair.notChannel", { days: days(pairing.credential_ttl_seconds) })}{" "}
+            <LinkButton onClick={() => navigate(`${PAGE}?view=bind`)} testId="v2-api-pair-to-bind">
+              {t("apiAccess.pair.toBind")}
+            </LinkButton>
+          </Alert>
           <div className="v2-api-access-usercode" data-testid="v2-api-pair-usercode">
             {pairing.user_code}
           </div>

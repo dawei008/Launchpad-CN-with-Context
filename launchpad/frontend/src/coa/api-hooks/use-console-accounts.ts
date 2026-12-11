@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * The console's accounts by login name, for the members page.
+ * The console's accounts by login name, for the two pages that grant roles
+ * (the members page and a data domain's Permissions page).
  *
  * The data service grants a role to a *principal*: the address the identity
  * provider gave the account (`<login name>@<realm>.invalid` for an account
@@ -13,8 +14,9 @@
  * same way.
  *
  * Somebody who may not read the list (a platform administrator of the data
- * service who is not one of the console) gets `known: false`: the page then
- * asks for the principal itself and says where to find it.
+ * service, or a data domain's owner, who is not one of the console's
+ * administrators) gets `known: false`: the page then asks for the principal
+ * itself and says where to find it.
  */
 import { useQuery } from "@tanstack/react-query";
 
@@ -63,12 +65,14 @@ async function readDirectory(): Promise<Directory | null> {
   return null;
 }
 
-export function useConsoleAccounts(): ConsoleAccounts {
+/** `enabled: false` reads nothing (a page whose reader grants nothing). */
+export function useConsoleAccounts({ enabled = true } = {}): ConsoleAccounts {
   const { data, isLoading } = useQuery<Directory | null>({
     queryKey: ["console-accounts"],
     queryFn: readDirectory,
     retry: false,
     staleTime: 60_000,
+    enabled,
   });
   return {
     known: Boolean(data),

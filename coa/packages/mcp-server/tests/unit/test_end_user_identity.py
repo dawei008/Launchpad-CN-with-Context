@@ -609,7 +609,7 @@ class _RecordingVerifier:
         self._verifier = verifier
         self._journal = journal
 
-    def identify(self, meta: Any) -> Any:
+    def identify(self, meta: Any, *, sealed_only: bool = False) -> Any:
         self._journal.append("identify")
         return self._verifier.identify(meta)
 

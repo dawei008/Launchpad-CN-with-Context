@@ -884,12 +884,7 @@ export const TableDetail: React.FC = () => {
     }
   }
 
-  function handleSaveEdit(overrides: {
-    description: string;
-    synonyms: string[];
-    glossaryTerms: string[];
-    tags: string[];
-  }) {
+  function handleSaveEdit(overrides: MetadataOverrides) {
     if (!editing || !tableId) return;
     updateColumnMetaMutation.mutate(
       { columnName: editing.name!, overrides },
@@ -906,12 +901,7 @@ export const TableDetail: React.FC = () => {
     );
   }
 
-  function handleSaveTable(overrides: {
-    description: string;
-    synonyms: string[];
-    glossaryTerms: string[];
-    tags: string[];
-  }) {
+  function handleSaveTable(overrides: MetadataOverrides) {
     if (!tableId) return;
     updateTableMetaMutation.mutate(
       { overrides },
@@ -1308,8 +1298,12 @@ export const TableDetail: React.FC = () => {
       />
 
       {editing && (
-        <EditColumnModal
-          column={editing}
+        <MetadataModal
+          header={t("Edit column: {name}", { name: editing.name ?? "" })}
+          saveLabel={t("Save & approve")}
+          dataType={editing.dataType ?? ""}
+          businessMetadata={editing.businessMetadata}
+          synonymsPlaceholder={t("e.g. customer_id")}
           onDismiss={() => setEditing(null)}
           onSave={handleSaveEdit}
           loading={updateColumnMetaMutation.isPending}
@@ -1317,9 +1311,11 @@ export const TableDetail: React.FC = () => {
       )}
 
       {editingTable && (
-        <EditTableModal
+        <MetadataModal
+          header={t("Edit table: {name}", { name: data.name ?? "" })}
+          saveLabel={t("Save")}
           businessMetadata={data.businessMetadata}
-          tableName={data.name ?? ""}
+          synonymsPlaceholder={t("e.g. customers_table")}
           onDismiss={() => setEditingTable(false)}
           onSave={handleSaveTable}
           loading={updateTableMetaMutation.isPending}
@@ -1385,41 +1381,35 @@ function useTokenField(initial: string[]) {
   };
 }
 
-/** Synonyms field shared by the table and column editors. Pre-filled synonyms
- * may be AI-generated; Save replaces the whole list. */
-function SynonymsField({
+/** What the metadata editor saves; Save replaces each list as a whole. */
+interface MetadataOverrides {
+  description: string;
+  synonyms: string[];
+  glossaryTerms: string[];
+  tags: string[];
+}
+
+/** A list of terms typed one at a time: Enter adds one, a token's × removes it. */
+function TermsField({
+  label,
+  description,
   field,
   placeholder,
+  secondaryControl,
+  inputRef,
 }: {
+  label: string;
+  description: string;
   field: ReturnType<typeof useTokenField>;
   placeholder: string;
+  secondaryControl?: React.ReactNode;
+  inputRef?: React.Ref<InputProps.Ref>;
 }) {
-  // Move focus to the input: `Clear all` unmounts itself when it clears the list.
-  const { t } = useAppI18n();
-  const inputRef = useRef<InputProps.Ref>(null);
-  const handleClear = () => {
-    field.clear();
-    // Defer so the render that drops the button has settled before focus moves.
-    requestAnimationFrame(() => inputRef.current?.focus());
-  };
   return (
     <FormField
-      label={t("Synonyms")}
-      description={t(
-        "Press Enter to add. Pre-filled terms may be AI-generated; saving replaces the whole list.",
-      )}
-      secondaryControl={
-        field.items.length > 0 ? (
-          <Button
-            variant="link"
-            iconName="remove"
-            onClick={handleClear}
-            ariaLabel={t("Clear all synonyms")}
-          >
-            {t("Clear all")}
-          </Button>
-        ) : undefined
-      }
+      label={label}
+      description={description}
+      secondaryControl={secondaryControl}
     >
       <SpaceBetween size="xs">
         <Input
@@ -1440,42 +1430,54 @@ function SynonymsField({
   );
 }
 
-function EditTableModal({
-  businessMetadata,
-  tableName,
+/**
+ * The business metadata editor of the table and of a column. A column's shows
+ * its data type, read-only, above the description.
+ */
+function MetadataModal({
+  header,
+  saveLabel,
+  dataType,
+  businessMetadata: bm,
+  synonymsPlaceholder,
   onDismiss,
   onSave,
   loading,
 }: {
+  header: string;
+  saveLabel: string;
+  dataType?: string;
   businessMetadata?: {
     description?: string;
     synonyms?: string[];
     glossaryTerms?: string[];
     tags?: string[];
   };
-  tableName: string;
+  synonymsPlaceholder: string;
   onDismiss: () => void;
-  onSave: (overrides: {
-    description: string;
-    synonyms: string[];
-    glossaryTerms: string[];
-    tags: string[];
-  }) => void;
+  onSave: (overrides: MetadataOverrides) => void;
   loading: boolean;
 }) {
   const { t } = useAppI18n();
-  const bm = businessMetadata;
   const [description, setDescription] = useState(bm?.description ?? "");
   const synonyms = useTokenField(bm?.synonyms ?? []);
   const glossary = useTokenField(bm?.glossaryTerms ?? []);
   const tags = useTokenField(bm?.tags ?? []);
+  // Pre-filled synonyms may be AI-generated. `Clear all` unmounts itself when it
+  // clears the list, so focus moves to the input, once the render that drops
+  // the button has settled.
+  const synonymsInput = useRef<InputProps.Ref>(null);
+  const clearSynonyms = () => {
+    synonyms.clear();
+    requestAnimationFrame(() => synonymsInput.current?.focus());
+  };
 
   return (
     <Modal
       visible
       size="large"
       onDismiss={onDismiss}
-      header={t("Edit table: {name}", { name: tableName })}
+      header={header}
       footer={
         <Box float="right">
           <SpaceBetween direction="horizontal" size="xs">
@@ -1494,13 +1496,18 @@ function EditTableModal({
                 })
               }
             >
-              {t("Save")}
+              {saveLabel}
             </Button>
           </SpaceBetween>
         </Box>
       }
     >
       <SpaceBetween size="m">
+        {dataType !== undefined && (
+          <FormField label={t("Data type")}>
+            <Input value={dataType} disabled />
+          </FormField>
+        )}
         <FormField label={t("Description")}>
           <Textarea
             value={description}
@@ -1508,150 +1515,39 @@ function EditTableModal({
             rows={3}
           />
         </FormField>
-        <SynonymsField
+        <TermsField
+          label={t("Synonyms")}
+          description={t(
+            "Press Enter to add. Pre-filled terms may be AI-generated; saving replaces the whole list.",
+          )}
           field={synonyms}
-          placeholder={t("e.g. customers_table")}
+          placeholder={synonymsPlaceholder}
+          inputRef={synonymsInput}
+          secondaryControl={
+            synonyms.items.length > 0 ? (
+              <Button
+                variant="link"
+                iconName="remove"
+                onClick={clearSynonyms}
+                ariaLabel={t("Clear all synonyms")}
+              >
+                {t("Clear all")}
+              </Button>
+            ) : undefined
+          }
         />
-        <FormField
+        <TermsField
           label={t("Glossary terms")}
           description={t("Press Enter to add.")}
-        >
-          <SpaceBetween size="xs">
-            <Input
-              value={glossary.input}
-              onChange={({ detail }) => glossary.setInput(detail.value)}
-              onKeyDown={({ detail }) => {
-                if (isSubmitEnter(detail)) glossary.add();
-              }}
-              placeholder={t("e.g. Customer")}
-            />
-            <TokenGroup
-              items={glossary.items}
-              onDismiss={({ detail }) => glossary.remove(detail.itemIndex)}
-            />
-          </SpaceBetween>
-        </FormField>
-        <FormField label={t("Tags")} description={t("Press Enter to add.")}>
-          <SpaceBetween size="xs">
-            <Input
-              value={tags.input}
-              onChange={({ detail }) => tags.setInput(detail.value)}
-              onKeyDown={({ detail }) => {
-                if (isSubmitEnter(detail)) tags.add();
-              }}
-              placeholder={t("e.g. pii")}
-            />
-            <TokenGroup
-              items={tags.items}
-              onDismiss={({ detail }) => tags.remove(detail.itemIndex)}
-            />
-          </SpaceBetween>
-        </FormField>
-      </SpaceBetween>
-    </Modal>
-  );
-}
-
-function EditColumnModal({
-  column,
-  onDismiss,
-  onSave,
-  loading,
-}: {
-  column: ColumnMetadata;
-  onDismiss: () => void;
-  onSave: (overrides: {
-    description: string;
-    synonyms: string[];
-    glossaryTerms: string[];
-    tags: string[];
-  }) => void;
-  loading: boolean;
-}) {
-  const { t } = useAppI18n();
-  const bm = column.businessMetadata;
-  const [description, setDescription] = useState(bm?.description ?? "");
-  const synonyms = useTokenField(bm?.synonyms ?? []);
-  const glossary = useTokenField(bm?.glossaryTerms ?? []);
-  const tags = useTokenField(bm?.tags ?? []);
-
-  return (
-    <Modal
-      visible
-      size="large"
-      onDismiss={onDismiss}
-      header={t("Edit column: {name}", { name: column.name ?? "" })}
-      footer={
-        <Box float="right">
-          <SpaceBetween direction="horizontal" size="xs">
-            <Button variant="link" onClick={onDismiss}>
-              {t("Cancel")}
-            </Button>
-            <Button
-              variant="primary"
-              loading={loading}
-              onClick={() =>
-                onSave({
-                  description,
-                  synonyms: synonyms.values,
-                  glossaryTerms: glossary.values,
-                  tags: tags.values,
-                })
-              }
-            >
-              {t("Save & approve")}
-            </Button>
-          </SpaceBetween>
-        </Box>
-      }
-    >
-      <SpaceBetween size="m">
-        <FormField label={t("Data type")}>
-          <Input value={column.dataType ?? ""} disabled />
-        </FormField>
-        <FormField label={t("Description")}>
-          <Textarea
-            value={description}
-            onChange={({ detail }) => setDescription(detail.value)}
-            rows={3}
-          />
-        </FormField>
-        <SynonymsField field={synonyms} placeholder={t("e.g. customer_id")} />
-        <FormField
-          label={t("Glossary terms")}
+          field={glossary}
+          placeholder={t("e.g. Customer")}
+        />
+        <TermsField
+          label={t("Tags")}
           description={t("Press Enter to add.")}
-        >
-          <SpaceBetween size="xs">
-            <Input
-              value={glossary.input}
-              onChange={({ detail }) => glossary.setInput(detail.value)}
-              onKeyDown={({ detail }) => {
-                if (isSubmitEnter(detail)) glossary.add();
-              }}
-              placeholder={t("e.g. Customer")}
-            />
-            <TokenGroup
-              items={glossary.items}
-              onDismiss={({ detail }) => glossary.remove(detail.itemIndex)}
-            />
-          </SpaceBetween>
-        </FormField>
-        <FormField label={t("Tags")} description={t("Press Enter to add.")}>
-          <SpaceBetween size="xs">
-            <Input
-              value={tags.input}
-              onChange={({ detail }) => tags.setInput(detail.value)}
-              onKeyDown={({ detail }) => {
-                if (isSubmitEnter(detail)) tags.add();
-              }}
-              placeholder={t("e.g. pii")}
-            />
-            <TokenGroup
-              items={tags.items}
-              onDismiss={({ detail }) => tags.remove(detail.itemIndex)}
-            />
-          </SpaceBetween>
-        </FormField>
+          field={tags}
+          placeholder={t("e.g. pii")}
+        />
       </SpaceBetween>
     </Modal>
   );

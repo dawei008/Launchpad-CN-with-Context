@@ -834,6 +834,11 @@ Resources:
                     - HasModelKeyParameter
                     - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${ModelKeyParameter}"
                     - !Ref "AWS::NoValue"
+                  # The chat channel's application secret (docs/cn/interfaces/deploy.md §16):
+                  # a SecureString the environment's owner writes. Read by ROOT's unit on
+                  # the host, which hands it to the channel process — that process cannot
+                  # reach this role. Read only: it is in none of the write statements.
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/launchpad-feishu-${EnvName}-app-secret"
               - Sid: SsmWriteLaunchpadSecretParameters
                 # A model-provider API key typed in the console is
                 # written to its SSM SecureString BY THE CONSOLE HOST (PutParameter
@@ -850,6 +855,27 @@ Resources:
                   - ssm:AddTagsToResource
                 Resource:
                   - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/launchpad-*-${EnvName}-api-key"
+              - Sid: EncryptUserTokensForTheDataService
+                # Contract amendment 20: before the back end seals a person's COA token
+                # for the gateway it encrypts it under the data service's KMS key
+                # (backend/app/services/coa_data_seal.py), so that what the gateway and
+                # the data service's runtime may record of a request is ciphertext. That
+                # key is COA's (its MCP stack); its policy lets the account's IAM policies
+                # give kms:Encrypt to THIS role and to nobody else, and decryption to the
+                # data service's runtime role alone — so this statement is the other half
+                # of the grant, and it can be no more than that: Encrypt only, for the one
+                # use the key's policy names, on a key that carries this environment's
+                # alias (the back end names the key by the ARN the attach step recorded;
+                # the alias only bounds this statement). No kms:Decrypt, no data key, no
+                # grant: the host cannot read what it encrypted.
+                Effect: Allow
+                Action: kms:Encrypt
+                Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
+                Condition:
+                  StringEquals:
+                    "kms:EncryptionContext:lp:use": coa-user-token/1
+                  ForAnyValue:StringEquals:
+                    "kms:ResourceAliases": !Sub "alias/launchpad-coa-user-token-${EnvName}"
               - Sid: SsmReadCdkBootstrapVersion
                 # The CDK bootstrap stack publishes its version as
                 # `/cdk-bootstrap/<qualifier>/version`. The host READS it — the
@@ -883,6 +909,7 @@ Resources:
                     - HasModelKeyParameter
                     - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${ModelKeyParameter}"
                     - !Ref "AWS::NoValue"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/launchpad-feishu-${EnvName}-app-secret"
                   - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/cdk-bootstrap/*"
                   - !If
                     - UseUnifiedSignIn

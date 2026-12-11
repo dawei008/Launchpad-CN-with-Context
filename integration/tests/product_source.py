@@ -1,8 +1,9 @@
 """按源码取产品里的字面量和小函数，不导入产品的包。
 
 两个产品各有各的依赖，跑这些测试的解释器都没有；这里只执行源码里点名的顶层赋值和函数定义。
-用到的两处：两个产品的拒绝文字是不是同一句（``test_data_identity_refusal_words.py``），以及假网关在“挂着拦截器”
-时答的那个拒绝（``wiring_fakes.py``）——它就是拦截器自己的函数拼出来的，不是照着抄的一份。
+用到的三处：两个产品的拒绝文字是不是同一句（``test_data_identity_refusal_words.py``），假网关在“挂着拦截器”
+时答的那个拒绝（``wiring_fakes.py``）——它就是拦截器自己的函数拼出来的，不是照着抄的一份——以及假控制台发的
+会话 Cookie 的名字和路径（同一个文件）。
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from typing import Any
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 INTERCEPTOR = REPO / "launchpad" / "backend" / "app" / "policy" / "interceptor" / "core.py"
+AUTH = REPO / "launchpad" / "backend" / "app" / "routers" / "auth.py"
 
 
 def run(path: pathlib.Path, names: set[str], prefixes: tuple[str, ...] = (), functions: frozenset[str] = frozenset(),
@@ -40,6 +42,13 @@ def interceptor() -> dict[str, Any]:
     """拦截器拼拒绝文字和 JSON-RPC 错误的那几样（``COA_PEER = object()`` 也是 COA_ 开头的顶层赋值，照样执行）。"""
     return run(INTERCEPTOR, {"_NOT_AGAIN", "_COA_STATED", "_COA_REASON_OF", "JSONRPC_DENY_CODE", "DENY_PREFIX"}, prefixes=("COA_",),
                functions=frozenset({"coa_refusal_reason", "coa_refusal_text", "deny_error"}))
+
+
+@functools.cache
+def session_cookie() -> tuple[str, str]:
+    """控制台的会话 Cookie 的名字和路径（后端 ``auth.py`` 的 ``COOKIE_NAME``、``SESSION_COOKIE_PATH``）：替身照它发。"""
+    source = run(AUTH, {"COOKIE_NAME", "SESSION_COOKIE_PATH"})
+    return source["COOKIE_NAME"], source["SESSION_COOKIE_PATH"]
 
 
 def interceptor_denial(why: str, stated: Any = None, *, decision_id: str = "0123456789abcdef0123456789abcdef") -> dict[str, Any]:

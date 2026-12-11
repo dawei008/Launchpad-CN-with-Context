@@ -26,7 +26,7 @@ git status
 
 ## 3. 看计划
 
-这一条不连云，列出这次升级的 37 步和每一步要执行的命令。`v$(cat VERSION)` 会变成这份检出的版本号，不用改。
+这一条不连云，列出这次升级的 41 步和每一步要执行的命令。`v$(cat VERSION)` 会变成这份检出的版本号，不用改。
 
 ```sh
 integration/deploy/lpcoa-deploy upgrade --coa-prefix coa3 --env v3 \

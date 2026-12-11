@@ -68,6 +68,7 @@ import {
   resolveMcpServiceIdentities,
 } from "../../utils/mcp-service-identity";
 import { DELEGATED_AUDIENCE } from "../../constructs/cn/idp/oidc-settings";
+import { registerServeCallers } from "../../utils/serve-callers";
 
 /**
  * Query trace history: what the serve runtime logs about a record it did not
@@ -1411,6 +1412,10 @@ export class ServeStack extends SCLStack {
               `${runtime.agentRuntimeArn}/*`,
             ],
           }),
+        ]);
+        // ... and is recorded as a caller, for this runtime's resource policy.
+        registerServeCallers(this, "ServeCallersEntry", "entry", [
+          props.entryRole.roleArn,
         ]);
       }
 

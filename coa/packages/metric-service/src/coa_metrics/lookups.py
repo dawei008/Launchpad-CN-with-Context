@@ -18,6 +18,7 @@ from enum import Enum
 
 import structlog
 from coa_common.domain_models import ReviewStatus, Table
+from coa_common.graph_uris import graph_uri_base
 from coa_common.metadata_store.reader import (
     read_asset_names_for_datasource,
     read_table_for_asset,
@@ -446,14 +447,12 @@ class NeptuneOntologyLookup(OntologyLookup):
             RDF,
             _esc,
             _iri,
-            _resolve_graph_base,
             _sparql_query,
         )
 
         self._iri = _iri
         self._esc = _esc
         self._sparql_query = _sparql_query
-        self._resolve_graph_base = _resolve_graph_base
         self._OWL = OWL
         self._RDF = RDF
 
@@ -462,7 +461,7 @@ class NeptuneOntologyLookup(OntologyLookup):
         if not isinstance(class_uri, str) or not self._SAFE_CONCEPT_RE.match(class_uri):
             logger.warning("ontology_concept_rejected", class_uri=class_uri, namespace=namespace)
             return False
-        ns_prefix = f"{self._resolve_graph_base()}/{namespace}/"
+        ns_prefix = f"{graph_uri_base()}/{namespace}/"
         query = f"""
         ASK {{
           GRAPH ?g {{

@@ -56,6 +56,7 @@ class World:
         self.metrics: dict[str, dict] = {}
         self.traces: list[dict] = []
         self.grants: list[dict] = []
+        self.opened: dict[str, dict] = {}  # namespace id -> who opened it to agents, and when
 
     def runtime_config(self) -> dict:
         a = self.args
@@ -148,6 +149,26 @@ def api(world: World, method: str, path: str, query: dict, body: dict, who: dict
                 raise Refused(409, "ConflictError", "archive the namespace first")
             del world.namespaces[m.group(1)]
             return 202, {"namespaceId": m.group(1), "status": "DELETING"}
+    # ---- open to agents (control-plane agent_access/handler.py): the state, open (PUT), close (DELETE)
+    if (m := match(r"/namespaces/([^/]+)/agent-access")) and method in ("GET", "PUT", "DELETE"):
+        found = namespace(m.group(1))
+        ns_id = found["namespaceId"]
+        if method == "PUT":
+            if found["status"] != "ACTIVE":
+                raise Refused(409, "ConflictError", "only an active namespace can be opened to agents")
+            world.opened.setdefault(ns_id, {"openedBy": who["email"], "openedAt": NOW()})
+        elif method == "DELETE":
+            world.opened.pop(ns_id, None)
+        state = {
+            "namespaceId": ns_id,
+            "open": ns_id in world.opened,
+            "openCount": len(world.opened),
+            "limit": 10,
+            "canChange": who["admin"] or found["owner"] == who["email"],
+        }
+        if state["open"]:
+            state |= {"openedVia": "CONSOLE", **world.opened[ns_id]}
+        return {"agentAccess": state}
     if (m := match(r"/namespaces/([^/]+)/status")) and method in ("PATCH", "PUT", "POST"):
         found = namespace(m.group(1))
         found["status"] = body.get("status", found["status"])
@@ -325,6 +346,32 @@ def api(world: World, method: str, path: str, query: dict, body: dict, who: dict
         if not who["admin"]:
             raise Refused(403, "AccessDeniedError")
         return {"roles": [{"roleName": "platform-admin", "description": "Everything"}]}
+    # The caller's own grants (grants/list_principal_grants_handler.py, `me` only): what the pages read to decide
+    # which controls to offer. An administrator holds platform-admin; anybody else owns what they created.
+    if path == "/principals/me/grants" and method == "GET":
+        mine = [
+            {
+                "grantId": f"g-{n['namespaceId']}",
+                "namespaceId": n["namespaceId"],
+                "principalType": "User",
+                "principalId": who["email"],
+                "role": "namespace-owner",
+            }
+            for n in world.namespaces.values()
+            if n["owner"] == who["email"]
+        ]
+        if who["admin"]:
+            mine.insert(
+                0,
+                {
+                    "grantId": "g-platform",
+                    "namespaceId": "GLOBAL",
+                    "principalType": "User",
+                    "principalId": who["email"],
+                    "role": "platform-admin",
+                },
+            )
+        return {"grants": mine}
     if path == "/grants" and method == "GET":
         if not who["admin"]:
             raise Refused(403, "AccessDeniedError")

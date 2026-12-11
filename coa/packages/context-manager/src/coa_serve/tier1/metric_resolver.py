@@ -456,7 +456,7 @@ scores lower and is intentionally NOT matched (too ambiguous). Not eval-tuned.
 """
 
 # Default graph-URI scheme — mirrors the metric-service writer
-# (metric-service `neptune_client._resolve_graph_base` default) and the serve
+# (`coa_common.graph_uris.graph_uri_base` default) and the serve
 # `GRAPH_URI_TEMPLATE` env var. Metrics are written to
 # `{base}/{namespace}/{ontology_id}` — one path segment deeper than the
 # namespace graph — so the namespace is the FIRST path segment after the prefix.

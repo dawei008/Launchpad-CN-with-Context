@@ -49,7 +49,7 @@ ONCE = (
     ("addresses.py", ["deploy"]), ("network.py", ["deploy"]), ("buildhost.py", ["deploy"]), ("buildhost.py", ["send-bundle"]),
     ("deploy.sh", ["--phase", "1"]), ("deploy.sh", ["--phase", "2"]), ("cn_data_protection.py", ["--phase", "1"]),
     ("cn_deploy_config.py", ["--write"]), ("uv", ["apply"]), ("make", ["policy-engine-artifact"]),
-    ("cn_service_runtime_policy.py", ["put"]),
+    ("cn_service_runtime_policy.py", ["put"]), ("cn_serve_runtime_policy.py", ["put"]),
 )  # fmt: skip
 
 
@@ -184,6 +184,10 @@ def test_a_fresh_account_is_taken_all_the_way_in_the_fixed_order(up: Any, fresh:
     # 资源策略：放 → 读回 → 验证 → 存档 → 才启用
     put = _index(fresh, "cn_service_runtime_policy.py", "put")
     assert put < _check(fresh, "post", "5e") < _index(fresh, "cn_service_runtime_policy.py", "verify") < _index(fresh, "cn_service_runtime_policy.py", "show")
+    # serve 的资源策略：阶段二之后（调用方是它的栈记下来的），放 → 验证 → 存档，排在接线和各个冒烟之前
+    serve = [_index(fresh, "cn_serve_runtime_policy.py", command) for command in ("put", "verify", "show")]
+    assert _index(fresh, "deploy.sh", "--phase", "2") < serve[0] < serve[1] < serve[2] < _index(fresh, "coa-wiring", "create-target")
+    assert all(len(fresh.ran("cn_serve_runtime_policy.py", command)) == 1 for command in ("put", "verify", "show"))
     assert fresh.ran("lpcoa-preflight", "snapshot") and fresh.ran("lpcoa-preflight", "compare")
 
     # 下层工具的参数是手册里的那些
@@ -208,6 +212,9 @@ def test_a_fresh_account_is_taken_all_the_way_in_the_fixed_order(up: Any, fresh:
     assert apply["argv"] == ["run", "python", "../scripts/deploy_cn.py", "apply", "--config", str(work / "deploy-cn.json"), "--state", str(work / "launchpad-deployment.json")]
     assert apply["cwd"] == str(release.repo / "launchpad/backend")
     assert fresh.ran("cn_service_runtime_policy.py", "put")[0]["argv"] == ["put", "--name", "launchpad", "--region", fakes.REGION, "--resource-prefix", "coa3", "--env", "v3"]
+    # serve 的那一份不点名调用方：它们是各个栈记在参数库里的，命令行上给不了
+    assert [row["argv"] for row in fresh.ran("cn_serve_runtime_policy.py")] == [
+        [command, "--region", fakes.REGION, "--resource-prefix", "coa3", "--env", "v3"] for command in ("put", "verify", "show")]
 
     # 三个构建输入：下载、校验、放进构建主机的制品桶
     uploads = [row["argv"][3] for row in fresh.ran("aws", "s3", "cp") if row["argv"][3].startswith("s3://")]
@@ -251,7 +258,9 @@ def test_a_fresh_account_is_taken_all_the_way_in_the_fixed_order(up: Any, fresh:
     attach = fresh.ran("attach-interceptor.sh")
     root = attach[0]["argv"][1]
     assert [row["argv"] for row in attach] == [
-        ["--root", root], ["--root", root, "--apply"], ["--root", root, "--check", "--coa-runtime-arn", fakes.RUNTIME_ARN]]
+        ["--root", root, "--coa-user-token-key", fakes.USER_TOKEN_KEY], ["--root", root, "--apply", "--coa-user-token-key", fakes.USER_TOKEN_KEY],
+        ["--root", root, "--check", "--coa-runtime-arn", fakes.RUNTIME_ARN, "--require-data-key",
+         "--coa-user-token-key", fakes.USER_TOKEN_KEY]]
     assert root.endswith("/launchpad")
     # 挂接排在通道冒烟和登记之后：通道冒烟里“没有用户令牌的调用被拒”核对的是 COA 自己的拒绝（COA 一侧的那两项是真的核对过的），
     # 拦截器挂上之后这样的调用到不了 COA。步骤表的顺序和实际跑的顺序都钉住
@@ -315,7 +324,11 @@ def test_the_two_secrets_are_looked_at_and_never_read(up: Any, fresh: Any) -> No
     described = {call.split()[1] for call in fresh.calls if call.startswith("ssm:DescribeParameters")}
     assert described == {PASSWORD, "/coa3", "/coa3/config"}  # 密码参数，和撞名查的前缀路径、部署配置：都只有元数据
     assert f"secretsmanager:DescribeSecret {deploy_fakes.LLM_SECRET_NAME}" in fresh.calls
-    assert {call for call in fresh.calls if call.startswith("ssm:GetParameter ")} == {f"ssm:GetParameter {up_module.BUILD_HOST_IMAGE}", f"ssm:GetParameter {CA_PARAMETER}"}
+    # 第三个是数据服务那把钥的 ARN（mcp 栈写的明文参数，挂拦截器时读）：一个名字，不是钥，也不是密钥的值
+    assert {call for call in fresh.calls if call.startswith("ssm:GetParameter ")} == {
+        f"ssm:GetParameter {up_module.BUILD_HOST_IMAGE}", f"ssm:GetParameter {CA_PARAMETER}",
+        "ssm:GetParameter /coa3/mcp/service/launchpad/user-token-key-arn",
+    }
     assert "本工具不应当读到它" not in out + err
     assert fresh.inputs()["SCL_LLM_API_KEY_SECRET_ARN"] == fakes.SECRET_ARN
 
@@ -369,6 +382,8 @@ FAILURES = {
     "post-5c": (*_rule(tool="lpcoa-preflight", starts=["post", "5c"], exit=1), None),
     "service-policy-put": (*_rule(tool="cn_service_runtime_policy.py", starts=["put"], exit=1), ("cn_service_runtime_policy.py", ["put"])),
     "service-policy-verify": (*_rule(tool="cn_service_runtime_policy.py", starts=["verify"], exit=1), None),
+    "serve-policy-put": (*_rule(tool="cn_serve_runtime_policy.py", starts=["put"], exit=1), ("cn_serve_runtime_policy.py", ["put"])),
+    "serve-policy-verify": (*_rule(tool="cn_serve_runtime_policy.py", starts=["verify"], exit=1), None),
     "service-enable": (*_attribute("lambda_errors", {"enable-service-identity": "the resource policy has not been verified"}, {}), None),
     "snapshot-phase-1": (*_rule(tool="lpcoa-preflight", starts=["compare"], exit=1), None),
 }  # fmt: skip
@@ -1173,10 +1188,17 @@ def test_a_namespace_given_later_is_only_read_by_the_data_smoke(up: Any, fresh: 
     root = attach[0]["argv"][1]
     # 只读核对带着专用 runtime 的 ARN：名叫数据目标的那个目标必须正好指向它
     assert [row["argv"] for row in attach] == [
-        ["--root", root], ["--root", root, "--apply"], ["--root", root, "--check", "--coa-runtime-arn", fakes.RUNTIME_ARN]]
+        ["--root", root, "--coa-user-token-key", fakes.USER_TOKEN_KEY], ["--root", root, "--apply", "--coa-user-token-key", fakes.USER_TOKEN_KEY],
+        ["--root", root, "--check", "--coa-runtime-arn", fakes.RUNTIME_ARN, "--require-data-key",
+         "--coa-user-token-key", fakes.USER_TOKEN_KEY]]
     assert root.endswith("/launchpad")
     # 没有给测试账户：经密封路真的读一次这一步不做，并且说了
     assert not fresh.ran("coa-wiring", "smoke-user-token") and "确认走的是密封路”这一次没有做" in out
+    # 最后让专用服务只认封给它的用户令牌：写一次，只读核对一次，排在挂接和核对之后
+    form = ["token-form", "--form", "sealed", "--name", "launchpad", "--region", fakes.REGION, "--resource-prefix", "coa3", "--env", "v3"]
+    flips = fresh.ran("cn_service_runtime_policy.py", "token-form")
+    assert [row["argv"] for row in flips] == [form, [*form[:3], "--check-only", *form[3:]]]
+    assert fresh.journal().index(flips[0]) > fresh.journal().index(fresh.ran("attach-interceptor.sh", "--check")[0])
     # 挂接排在第一次运行的登记之后；后来才补的读数据的冒烟是在拦截器后面做的
     journal = fresh.journal()
     assert journal.index(fresh.ran("coa-wiring", "register-catalog")[0]) < journal.index(attach[0]) < journal.index(fresh.ran("coa-wiring", "smoke-ungranted")[0])
@@ -1203,13 +1225,15 @@ def test_no_step_grants_the_service_principal_or_reads_data_as_the_service_ident
     # 构建主机停下之后恰好是这几步：接线（建目标、通道冒烟、登记目录）、读数据的冒烟、拦截器、收尾
     assert ids[ids.index("buildhost-stop") + 1 :] == [
         "pre-5j", "gateway-target", "channel-smoke", "register-catalog", "data-smoke",
-        "interceptor-plan", "interceptor-attach", "interceptor-check", "interceptor-smoke", "finish",
+        "interceptor-plan", "interceptor-attach", "interceptor-check", "interceptor-smoke", "user-token-form", "finish",
     ]  # fmt: skip
     assert up_module.CONFIRMABLE == ("up:diff-read",)  # 这一条只在换标签续跑时出现
     # 读数据的冒烟里没有“以服务身份读到数据”：一半验没带令牌被拒，一半以一个人的身份读（两条命令的写法由演练那条用例看）
     assert len(up_module.DATA_SMOKE) == 1 and len(up_module.DATA_SMOKE_AS_USER) == 1
     # 服务身份照旧建、照旧启用
     assert {"service-identity", "service-policy-put", "service-policy-verify", "service-enable"} <= set(ids)
+    # serve 的资源策略排在专用 runtime 的之后、启用服务身份之前
+    assert ids[ids.index("service-policy-show") + 1:ids.index("service-enable")] == ["serve-policy-put", "serve-policy-verify", "serve-policy-show"]
     # 开放哪个数据域不在这条命令里：它调的接线子命令恰好是这几个，没有往控制项里写数据域的，也没有以服务身份读数据的
     source = pathlib.Path(up_module.__file__).read_text(encoding="utf-8")
     assert set(re.findall(r'_wiring\("([a-z-]+)"', source)) == {
@@ -1383,6 +1407,7 @@ def _real_parsers() -> dict[str, Any]:
         "addresses.py": load("real_addresses", "platform/addresses/addresses.py").parser(),
         "buildhost.py": load("real_buildhost", "platform/buildhost/buildhost.py").parser(),
         "cn_service_runtime_policy.py": load("real_runtime_policy", "coa/scripts/cn_service_runtime_policy.py")._parser(),  # noqa: SLF001
+        "cn_serve_runtime_policy.py": load("real_serve_policy", "coa/scripts/cn_serve_runtime_policy.py")._parser(),  # noqa: SLF001
     }
 
 

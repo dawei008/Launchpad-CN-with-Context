@@ -238,7 +238,12 @@ def test_the_command_exits_1_on_a_delivery_and_0_with_a_line_when_unconfirmed(
     assert "NOT WHOLE" not in err
     logs(Logs())
     assert mod._verify(GW_A, RUNTIME_ARN) == 0
-    assert capsys.readouterr().err == ""
+    # nothing about the logs; the one line left is about the data service's key, which this
+    # gateway was not given (tests/coa_delegation/test_data_seal_attach.py)
+    err = capsys.readouterr().err
+    assert "NOT WHOLE" not in err and "NOT CONFIRMED" not in err
+    assert err.splitlines() == [line for line in err.splitlines()
+                                if line.startswith("NOT SEALED FOR THE DATA SERVICE: ")]
 
 
 # ─── the attach step ───────────────────────────────────────────────────────────

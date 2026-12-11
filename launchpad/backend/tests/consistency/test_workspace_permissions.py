@@ -205,9 +205,12 @@ def test_the_template_renders_to_the_scoped_policy_and_never_to_an_admin_grant()
             "IamTagHostMadeRoles", "IamPassHostMadeRoles",
             "EcrForLaunchpadRepos", "CodeBuildForLaunchpadProjects",
             "AgentCoreControlPlane", "ReadLaunchpadSecretParameters", ev.SSM_CORE_SID} <= sids
-    # the console password and the `launchpad-*-api-key` family: nothing conditional
+    # the console password, the `launchpad-*-api-key` family and the chat channel's
+    # application secret (read by root's unit, docs/cn/interfaces/deploy.md §16): nothing
+    # conditional
     [ssm] = [s for s in scoped if s.sid == "ReadLaunchpadSecretParameters"]
-    assert len(ssm.resources) == 2 and all(":parameter/" in r for r in ssm.resources)
+    assert len(ssm.resources) == 3 and all(":parameter/" in r for r in ssm.resources)
+    assert [r.rsplit("/", 1)[1] for r in ssm.resources][-1] == "launchpad-feishu-t1-app-secret"
     assert not any(r.endswith(":parameter/") for r in ssm.resources)   # no empty-name ARN
 
 
@@ -415,6 +418,13 @@ def test_evaluator_models_a_resource_tag_condition_and_refuses_the_rest():
         ev._conditions({"StringLike": {ev.PERMISSIONS_BOUNDARY: "*"}})
     with pytest.raises(NotImplementedError):
         ev._conditions({"StringNotEquals": {ev.PASSED_TO_SERVICE: "x"}})
+    # the KMS keys: the use by StringEquals only, the key's aliases by the set operator only
+    with pytest.raises(NotImplementedError):
+        ev._conditions({"StringLike": {ev.KMS_USE: "coa-*"}})
+    with pytest.raises(NotImplementedError):
+        ev._conditions({"StringEquals": {ev.KEY_ALIASES: "alias/x"}})
+    with pytest.raises(NotImplementedError):
+        ev._conditions({"ForAnyValue:StringEquals": {"kms:EncryptionContext:lp:agt": "x"}})
     boundary_condition = (ev.Condition("StringEquals", ev.PERMISSIONS_BOUNDARY, (BOUNDARY,)),)
     conditional = {s.sid: s.conditions for s in _statements() if s.conditions}
     assert conditional == {
@@ -441,6 +451,11 @@ def test_evaluator_models_a_resource_tag_condition_and_refuses_the_rest():
         # the data volume's record: every tag key of the request is this one
         "DataVolumeFormattedRecord": (
             ev.Condition("ForAllValues:StringEquals", "aws:TagKeys", ("launchpad:formatted",)),),
+        # the data service's key: for the one use, on a key carrying this environment's alias
+        "EncryptUserTokensForTheDataService": (
+            ev.Condition("StringEquals", ev.KMS_USE, ("coa-user-token/1",)),
+            ev.Condition("ForAnyValue:StringEquals", ev.KEY_ALIASES,
+                         (f"alias/launchpad-coa-user-token-{ENV_NAME}",)),),
     }
 
 
@@ -522,6 +537,42 @@ def test_the_ssm_core_policy_covers_the_model_credential_parameter_read_in_both_
     other = ev.evaluate(_statements(), need.key,
                         _render(need, OTHER_REGION))
     assert other.by == ev.SSM_CORE_SID
+
+
+def test_the_host_may_encrypt_a_persons_token_for_the_data_service_and_do_nothing_else_with_a_key():
+    """Contract amendment 20 (`services/coa_data_seal.py`): before the hub seals a person's
+    COA token for the gateway it encrypts it under the data service's KMS key. The host's
+    half of that grant is ONE statement — `kms:Encrypt`, for the one use (`lp:use` of the
+    encryption context), on a key that carries this environment's alias. It cannot decrypt
+    what it encrypted, cannot ask for a data key or a grant, and cannot use another
+    environment's key or a key for another use."""
+    statements = _statements()
+    key = f"arn:{PARTITION}:kms:{HUB_REGION}:{ACCOUNT}:key/11111111-2222-4333-8444-555555555555"
+    own = {ev.KMS_USE: "coa-user-token/1",
+           ev.KEY_ALIASES: (f"alias/launchpad-coa-user-token-{ENV_NAME}",)}
+    verdict = ev.evaluate(statements, "kms:Encrypt", key, context=own)
+    assert verdict.allowed and verdict.by == "EncryptUserTokensForTheDataService"
+    # a key with several aliases is this environment's when one of them is
+    assert ev.evaluate(statements, "kms:Encrypt", key, context={
+        **own, ev.KEY_ALIASES: ("alias/something-else", *own[ev.KEY_ALIASES])}).allowed
+    for what, context in {
+        "another use": {**own, ev.KMS_USE: "coa-user-token/2"},
+        "no encryption context": {ev.KEY_ALIASES: own[ev.KEY_ALIASES]},
+        "another environment's key": {**own, ev.KEY_ALIASES: (
+            f"alias/launchpad-coa-user-token-not{ENV_NAME}",)},
+        "a key without an alias": {ev.KMS_USE: own[ev.KMS_USE]},
+        "an alias of AWS's own": {**own, ev.KEY_ALIASES: ("alias/aws/ssm",)},
+    }.items():
+        assert not ev.evaluate(statements, "kms:Encrypt", key, context=context).allowed, what
+    for action in ("kms:Decrypt", "kms:GenerateDataKey", "kms:GenerateDataKeyWithoutPlaintext",
+                   "kms:ReEncryptFrom", "kms:ReEncryptTo", "kms:CreateGrant", "kms:PutKeyPolicy",
+                   "kms:ScheduleKeyDeletion", "kms:DisableKey", "kms:CreateAlias",
+                   "kms:UpdateAlias"):
+        assert not ev.evaluate(statements, action, key, context=own).allowed, action
+    # and no alias of this name can be put on another key by the host itself
+    alias = f"arn:{PARTITION}:kms:{HUB_REGION}:{ACCOUNT}:alias/launchpad-coa-user-token-{ENV_NAME}"
+    for action in ("kms:CreateAlias", "kms:UpdateAlias", "kms:DeleteAlias"):
+        assert not ev.evaluate(statements, action, alias).allowed, action
 
 
 def test_the_console_host_may_write_and_delete_provider_key_parameters():

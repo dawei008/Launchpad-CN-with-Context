@@ -39,7 +39,6 @@ empty) :class:`ToolResult` whose ``detail`` records the degradation.
 
 from __future__ import annotations
 
-import asyncio
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -59,6 +58,7 @@ from ..templates import (
     bounded_limit,
 )
 from .base import ToolResult
+from .toolkit_store import ToolkitStoreTool
 
 logger = structlog.get_logger(__name__)
 
@@ -99,13 +99,16 @@ def _chunk_item(chunk: ChunkResult) -> dict:
     }
 
 
-class ChunkExpansionTool:
+class ChunkExpansionTool(ToolkitStoreTool):
     """openCypher chunk-sequence (`__NEXT__`/`__PREVIOUS__`) expansion via the toolkit ``GraphStore``.
 
     The four uniform interface fields are static, graphrag-free data set at
     construction, so the tool is registrable/describable without toolkit access.
     The toolkit ``GraphStore`` is built lazily on first use and cached.
     """
+
+    _pool = _EXECUTOR
+    _store_built_event = "agentic_chunk_store_built"
 
     def __init__(self, graph_store_uri: str, *, query_timeout_s: float = _GRAPH_QUERY_TIMEOUT_S) -> None:
         """Build the tool over a graphrag-toolkit graph-store URI.
@@ -126,38 +129,6 @@ class ChunkExpansionTool:
         self._store: Any = None
         self._store_lock = threading.Lock()
 
-    def _get_store(self) -> Any:
-        """Build (once) and return the toolkit ``GraphStore``; lazy toolkit import.
-
-        Blocking: the first call in a process imports graphrag-toolkit and builds the
-        embedding model (seconds). Async code reaches it through :meth:`_ensure_store`.
-        """
-        if self._store is not None:
-            return self._store
-        with self._store_lock:
-            if self._store is None:
-                from ....lexical.baseline_retriever import ensure_graphrag_configured  # lazy
-
-                # Same process-wide toolkit config (region, models) the lexical retriever
-                # applies; this store may be the first toolkit object the process builds.
-                ensure_graphrag_configured()
-
-                from graphrag_toolkit.lexical_graph.storage import GraphStoreFactory  # lazy
-
-                self._store = GraphStoreFactory.for_graph_store(self._graph_store_uri)
-                logger.info("agentic_chunk_store_built", uri=self._graph_store_uri)
-        return self._store
-
-    async def _ensure_store(self) -> Any:
-        """Return the store, building it on the worker pool so the event loop never blocks.
-
-        The build imports the toolkit, which also makes the lazy ``TenantId`` import in
-        ``_format_label`` a cheap ``sys.modules`` lookup afterwards.
-        """
-        if self._store is not None:
-            return self._store
-        return await asyncio.get_running_loop().run_in_executor(_EXECUTOR, self._get_store)
-
     @staticmethod
     def _chunk_label(namespace: str) -> str:
         """Tenant-scoped, backtick-wrapped ``__Chunk__`` label for ``namespace``."""
@@ -167,22 +138,6 @@ class ChunkExpansionTool:
     def _source_label(namespace: str) -> str:
         """Tenant-scoped, backtick-wrapped ``__Source__`` label for ``namespace``."""
         return ChunkExpansionTool._format_label(namespace, "__Source__")
-
-    @staticmethod
-    def _format_label(namespace: str, label: str) -> str:
-        """Format a toolkit graph label for the namespace's tenant."""
-        from coa_common.constants import to_graphrag_tenant_id
-        from graphrag_toolkit.lexical_graph import TenantId  # lazy
-
-        return TenantId(to_graphrag_tenant_id(namespace)).format_label(label)
-
-    async def _run_cypher(self, cypher: str, params: dict) -> list[dict]:
-        """Execute openCypher on the toolkit store under the query timeout."""
-        store = await self._ensure_store()
-        loop = asyncio.get_running_loop()
-        fut = loop.run_in_executor(_EXECUTOR, lambda: store.execute_query_with_retry(cypher, params))
-        rows = await asyncio.wait_for(asyncio.shield(fut), timeout=self._query_timeout_s)
-        return list(rows or [])
 
     async def invoke(
         self,

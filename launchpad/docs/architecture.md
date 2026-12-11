@@ -294,8 +294,14 @@ Attachments use one contract on every entrance: `attachments: [{name, media_type
 data}]`. `services/attachments.py` validates them once. The ledger stores names, types
 and sizes, never bytes.
 
+A bot in a chat application (Feishu) is a third way in, and not a new chain: a separate
+process on the console host holds the platform's long connection and calls `/v1` on loopback
+with the access credential of the person who wrote — bound once, in the console, with the
+password. A channel key and that credential are both needed, for that sender, on the one
+Agent the channel was registered for.
+
 Contracts: [assistant-turns.md](cn/interfaces/assistant-turns.md),
-[api-access.md](cn/interfaces/api-access.md).
+[api-access.md](cn/interfaces/api-access.md), [channels.md](cn/interfaces/channels.md).
 
 ## Tools, the gateway and policy
 

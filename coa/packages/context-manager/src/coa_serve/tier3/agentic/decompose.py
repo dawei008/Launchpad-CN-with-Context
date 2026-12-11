@@ -17,7 +17,6 @@ the concrete Bedrock client) into ``sys.modules``.
 
 from __future__ import annotations
 
-import json
 import re
 import time
 from typing import TYPE_CHECKING, Any
@@ -25,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 import structlog
 from coa_common.language_tags import LanguageTagError, canonicalize_language_tag, primary_language
 
+from .json_reply import extract_json_object
 from .models import NAMED_TERM_KINDS, SubQuestion
 
 if TYPE_CHECKING:  # pragma: no cover - typing only, no runtime/graphrag import
@@ -206,7 +206,7 @@ class DecompositionPlanner:
                 [],
             )
 
-        payload = self._extract_json_object(result.text)
+        payload = extract_json_object(result.text)
         sub_questions = self._parse_payload(payload)
         if sub_questions is None:
             return self._fallback(query, trace, start, detail="unparseable planner response"), script_language, []
@@ -274,33 +274,6 @@ class DecompositionPlanner:
         if not text:
             return None
         return SubQuestion(text=text, multi_entity=multi_entity, origin="decomposition")
-
-    @staticmethod
-    def _extract_json_object(text: str) -> dict[str, Any] | None:
-        """Extract and parse the first JSON object from ``text``.
-
-        Handles a bare JSON object, one wrapped in ```` ```json ```` fences, or one
-        embedded in surrounding prose by slicing from the first ``{`` to the last
-        ``}``. Returns ``None`` on any parse failure.
-        """
-        if not text:
-            return None
-        candidate = text.strip()
-        try:
-            parsed = json.loads(candidate)
-            return parsed if isinstance(parsed, dict) else None
-        except (ValueError, TypeError):
-            pass
-        # Fall back to slicing the outermost braces out of surrounding prose/fences.
-        first = candidate.find("{")
-        last = candidate.rfind("}")
-        if first == -1 or last == -1 or last <= first:
-            return None
-        try:
-            parsed = json.loads(candidate[first : last + 1])
-        except (ValueError, TypeError):
-            return None
-        return parsed if isinstance(parsed, dict) else None
 
     def _fallback(
         self,

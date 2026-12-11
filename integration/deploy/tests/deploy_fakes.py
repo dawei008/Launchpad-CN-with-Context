@@ -241,6 +241,7 @@ class Release:
         _fake_tool(self.repo / "platform/network/network.py", "network.py")
         _fake_tool(self.repo / "coa/scripts/cn_deploy_config.py", "cn_deploy_config.py")
         _fake_tool(self.repo / "coa/scripts/cn_service_runtime_policy.py", "cn_service_runtime_policy.py")
+        _fake_tool(self.repo / "coa/scripts/cn_serve_runtime_policy.py", "cn_serve_runtime_policy.py")
         sums = self.repo / "platform/buildhost/host/build-inputs.sha256"
         sums.parent.mkdir(parents=True, exist_ok=True)
         sums.write_text("".join(f"{build_input_digest(relative)}  {relative}\n" for relative in BUILD_INPUTS), encoding="utf-8")
@@ -321,7 +322,10 @@ class Account:
         self.secrets: dict[str, str] = {}
         self.buckets: set[str] = set()
         self.foreign_buckets: set[str] = set()
-        self.public_parameters: dict[str, dict[str, str]] = {}
+        # 栈自己写进参数库的明文参数。数据服务的那把钥是 COA 的 mcp 栈建的（服务身份里写了由谁加密时），挂接那几步读它。
+        self.public_parameters: dict[str, dict[str, str]] = {
+            "/coa3/mcp/service/launchpad/user-token-key-arn": {"Value": fakes.USER_TOKEN_KEY, "Type": "String"},
+        }
         self.identities: dict[str, bool] = {}
         self.lambda_errors: dict[str, str] = {}
         self.log_groups_missing = False

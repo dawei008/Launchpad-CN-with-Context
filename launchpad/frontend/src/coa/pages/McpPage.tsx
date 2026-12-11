@@ -94,7 +94,10 @@ function CopyableCode({
         />
       </div>
       <Box variant="code">
-        <pre className="coa-code-block">{code}</pre>
+        {/* room for the copy button, so a long line never wraps under it */}
+        <pre className="coa-code-block" style={{ paddingRight: 44 }}>
+          {code}
+        </pre>
       </Box>
     </div>
   );
@@ -182,6 +185,45 @@ function buildJsonConfig(env: Record<string, string>): string {
   );
 }
 
+/**
+ * Amazon Quick's desktop app starts a local connector with only part of its
+ * own environment, so the proxy is given a PATH on which it finds `uvx`, and
+ * the command is node's real install path: under fnm or nvm, `which node`
+ * names a per-shell link that is gone when Quick starts the connector.
+ */
+const QUICK_NODE_PLACEHOLDER = "/absolute/path/to/node";
+const QUICK_PATH = "/opt/homebrew/bin:/usr/bin:/bin";
+const NODE_PATH_COMMAND = 'node -e "console.log(process.execPath)"';
+
+function buildQuickEnv(env: Record<string, string>): Record<string, string> {
+  return { ...env, PATH: QUICK_PATH };
+}
+
+/** The configuration file Quick imports: the Kiro format with node's real path. */
+function buildQuickJsonConfig(env: Record<string, string>): string {
+  return JSON.stringify(
+    {
+      mcpServers: {
+        coa: {
+          command: QUICK_NODE_PLACEHOLDER,
+          args: PROXY_ARGS,
+          env: buildQuickEnv(env),
+          autoApprove: MCP_TOOLS.map((t) => t.name),
+        },
+      },
+    },
+    null,
+    2,
+  );
+}
+
+/** The same variables as NAME=value lines, for Quick's form entered by hand. */
+function buildQuickEnvLines(env: Record<string, string>): string {
+  return Object.entries(buildQuickEnv(env))
+    .map(([name, value]) => `${name}=${value}`)
+    .join("\n");
+}
+
 /** Claude Code adds servers via a CLI command rather than an edited file. */
 function buildClaudeCodeCommand(env: Record<string, string>): string {
   const assignments = Object.entries(env)
@@ -216,6 +258,8 @@ export const McpPage: React.FC = () => {
   const proxyEnv = buildProxyEnv({ ...runtimeContext!, mcpEndpoint: endpoint });
   const jsonConfig = buildJsonConfig(proxyEnv);
   const claudeCodeCmd = buildClaudeCodeCommand(proxyEnv);
+  const quickJsonConfig = buildQuickJsonConfig(proxyEnv);
+  const quickEnvLines = buildQuickEnvLines(proxyEnv);
 
   // The id the agent needs to scope every tool call. The header shows the name;
   // the id lives only in the switcher (hidden on narrow screens), so surface it
@@ -232,11 +276,18 @@ export const McpPage: React.FC = () => {
         "List the metrics you can see. (Open a namespace first so the agent has an id to scope to.)",
       );
 
+  const quickPrompt = t(
+    "Use the coa connector to answer data questions. The namespace id is {namespaceId}. Pass this id to its tools, not the name. Start by listing the metrics you can see.",
+    { namespaceId: hasNamespace ? namespaceId : t("<namespace id>") },
+  );
+
   const addClientDescription: AppMessage = caCertificateUrl
     ? "Pick your client, point command at your built proxy path, and paste. The addresses are pre-filled for this deployment; set SCL_CA_FILE to where you saved the CA certificate."
     : "Pick your client, point command at your built proxy path, and paste. The addresses are pre-filled for this deployment.";
 
   const code = (text: string) => <Box variant="code">{text}</Box>;
+  // A field or button of Amazon Quick, named as its English interface names it.
+  const ui = (name: string) => <strong>{name}</strong>;
   const source = <strong>{t("source")}</strong>;
 
   return (
@@ -245,7 +296,7 @@ export const McpPage: React.FC = () => {
         <Header
           variant="h1"
           description={t(
-            "Connect an MCP client (Kiro, Claude Code, Claude Desktop, Cursor, or any streamable-http client) to this deployment's Model Context Protocol server.",
+            "Connect an MCP client (Amazon Quick, Kiro, Claude Code, Claude Desktop, Cursor, or any streamable-http client) to this deployment's Model Context Protocol server.",
           )}
         >
           {t("MCP Server")}
@@ -260,7 +311,7 @@ export const McpPage: React.FC = () => {
         </Box>
         <Box variant="p">
           {t(
-            "MCP clients that run in a cloud service, such as Amazon Quick's cloud connectors, cannot connect to this environment for now: the entry's certificate is issued by this environment's own CA, and the entry accepts only the ID token of the proxy's sign-in. Clients that run on your own computer connect through the proxy below.",
+            "Clients that run on your own computer connect through the proxy below. Amazon Quick connects through a local connector of its desktop app. MCP clients that run in a cloud service, such as Quick's cloud connectors, cannot connect to this environment for now. The entry's certificate is issued by this environment's own CA, and the entry accepts only the ID token of the proxy's sign-in.",
           )}
         </Box>
 
@@ -275,7 +326,7 @@ export const McpPage: React.FC = () => {
             <li>{t("Node.js 18+ (the proxy runs on Node).")}</li>
             <li>
               {rich(
-                "{tool}, which provides {command}: after you sign in, the proxy starts its bridge with it. Install it before the first run; without it the proxy stops after the sign-in with “uvx not found”.",
+                "{tool}, which provides {command}: the proxy starts its bridge with it. Install it before the first run. Without it the proxy stops before the sign-in, opens no browser, and says where it looked for uvx.",
                 {
                   tool: (
                     <Link
@@ -397,6 +448,116 @@ export const McpPage: React.FC = () => {
         >
           <Tabs
             tabs={[
+              {
+                id: "quick",
+                label: "Amazon Quick",
+                content: (
+                  <SpaceBetween size="s">
+                    <Box variant="p">
+                      {t(
+                        "Use a local connector of the Amazon Quick desktop app. In the app, open Customize → Connectors → Create → Local connector. The menu names follow the AWS documentation and may differ in your version of Quick.",
+                      )}
+                    </Box>
+                    <ol className="coa-mcp-prereqs">
+                      <li>
+                        {rich(
+                          "Find where node is installed. Run {command} in a terminal and use the path it prints as the command. Under a version manager such as fnm or nvm, {which} prints a path that is only valid in that terminal.",
+                          {
+                            command: code(NODE_PATH_COMMAND),
+                            which: code("which node"),
+                          },
+                        )}
+                      </li>
+                      <li>
+                        <SpaceBetween size="xs">
+                          <Box variant="p">
+                            {rich(
+                              "To import the configuration below, save it as a file such as {file}, choose {import}, and enter the file's path. In the file, replace {node} with the path from step 1 and {proxy} with the absolute path of your built proxy.",
+                              {
+                                file: code("~/coa-quick-mcp.json"),
+                                import: ui("Import"),
+                                node: code(QUICK_NODE_PLACEHOLDER),
+                                proxy: code(PROXY_ARGS[0]),
+                              },
+                            )}
+                          </Box>
+                          <CopyableCode
+                            code={quickJsonConfig}
+                            ariaLabel={t(
+                              "Copy the configuration file for Amazon Quick",
+                            )}
+                          />
+                          <Box variant="p">
+                            {rich(
+                              "To fill in the fields by hand instead, choose {local}. Enter coa as {name}, the path from step 1 as {command}, and the absolute path of your built proxy as {arguments}. Add these environment variables with {add}:",
+                              {
+                                local: ui("Local"),
+                                name: ui("Name"),
+                                command: ui("Command"),
+                                arguments: ui("Arguments"),
+                                add: ui("+ Add variable"),
+                              },
+                            )}
+                          </Box>
+                          <CopyableCode
+                            code={quickEnvLines}
+                            ariaLabel={t(
+                              "Copy the environment variables for Amazon Quick",
+                            )}
+                          />
+                        </SpaceBetween>
+                      </li>
+                      <li>
+                        {rich(
+                          "Either way, set {timeout} to 300. The first start waits while you sign in in the browser, and the default of 30 seconds is too short.",
+                          { timeout: ui("Timeout (seconds)") },
+                        )}
+                      </li>
+                      <li>
+                        {rich(
+                          "Quick gives a local command only part of its environment. {path} in the configuration lets the proxy find {uvx}. If {which} prints a directory that is not in it, add that directory at the front.",
+                          {
+                            path: code("PATH"),
+                            uvx: code("uvx"),
+                            which: code("which uvx"),
+                          },
+                        )}
+                      </li>
+                      <li>
+                        {rich(
+                          "The first time, and after a while without use, run the proxy once in a terminal before you open Quick: {command} with the same environment variables. It downloads the Python dependencies of its bridge, which can take longer than Quick waits for a connector to start. When it prints {signedIn} and a line with {ok}, press Ctrl+C. In mainland China, set {index} to the address of the PyPI mirror you use, in the terminal and among the connector's environment variables.",
+                          {
+                            command: code(`node ${PROXY_ARGS[0]}`),
+                            signedIn: code("Authenticated."),
+                            ok: code("200 OK"),
+                            index: code("UV_INDEX_URL"),
+                          },
+                        )}
+                      </li>
+                      <li>
+                        {t(
+                          "If Quick says that the client session is not running, one of two things happened: the dependencies were still downloading, or the proxy stopped after its sign-in expired. Close the connector and open it again. If that does not help, run the proxy in a terminal as in the step above and read what it prints.",
+                        )}
+                      </li>
+                      <li>
+                        <SpaceBetween size="xs">
+                          <Box variant="p">
+                            {t(
+                              "In a Quick chat, give it the namespace id first. The tools take the id, not the name. The id is under Active namespace in step 3. Start like this:",
+                            )}
+                          </Box>
+                          <CopyableCode
+                            code={quickPrompt}
+                            ariaLabel={t(
+                              "Copy the opening message for Amazon Quick",
+                            )}
+                          />
+                        </SpaceBetween>
+                      </li>
+                    </ol>
+                  </SpaceBetween>
+                ),
+              },
               {
                 id: "kiro",
                 label: "Kiro",
@@ -543,7 +704,7 @@ export const McpPage: React.FC = () => {
             </Box>
             <Box variant="p">
               {rich(
-                "{title} The PKCE session lasts 30 days and refreshes silently; if it lapses after long inactivity, the next call reopens the browser login. To force a fresh login, delete {file}.",
+                "{title} The proxy renews its token by itself while it runs, so a client can keep it connected for days. The sign-in ends after 24 hours without use, or 30 days after you signed in. A tool call then fails with “Your sign-in has expired: reconnect this connector to sign in again.” Reconnect the connector or restart the client, then sign in again in the browser. To force a fresh login, delete {file}.",
                 {
                   title: (
                     <strong>{t("Tools stop working mid-session.")}</strong>

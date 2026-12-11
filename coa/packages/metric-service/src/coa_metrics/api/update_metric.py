@@ -1,5 +1,6 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
+# Modified from the upstream original. See NOTICE at the repository root.
 
 """Update Metric Lambda handler.
 
@@ -19,7 +20,6 @@ from typing import Any
 
 import boto3
 import structlog
-from coa_common.constants import EVENT_SOURCE_PREFIX
 from coa_common.logging import setup_logging
 from coa_common.response import api_response, get_caller_identity
 from coa_control_plane_server.models.update_metric_request_content import (
@@ -29,6 +29,7 @@ from pydantic import ValidationError
 
 from coa_metrics.api.contract import check_metric_label, check_metric_name, normalize_label_member
 from coa_metrics.api.create_metric import _metric_to_dict, _validate_soft
+from coa_metrics.api.events import publish_metric_event
 from coa_metrics.api.validation_errors import format_validation_error
 from coa_metrics.constants import VALID_SQL_DIALECTS, invalid_dialect_message
 from coa_metrics.neptune_client import (
@@ -169,24 +170,15 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         logger.warning("opensearch_embed_failed", error=str(exc), name=name)
 
     try:
-        bus_name = os.environ.get("EVENTBRIDGE_BUS_NAME", "default")
-        _get_eventbridge().put_events(
-            Entries=[
-                {
-                    "Source": f"{EVENT_SOURCE_PREFIX}.metric-service",
-                    "DetailType": f"{EVENT_SOURCE_PREFIX}.metric.published",
-                    "Detail": json.dumps(
-                        {
-                            "action": "UPDATE",
-                            "namespace": namespace,
-                            "metricName": name,
-                            "dataSourceId": metric.data_source_id,
-                            "sourceTable": metric.source_table,
-                        }
-                    ),
-                    "EventBusName": bus_name,
-                }
-            ]
+        publish_metric_event(
+            _get_eventbridge(),
+            {
+                "action": "UPDATE",
+                "namespace": namespace,
+                "metricName": name,
+                "dataSourceId": metric.data_source_id,
+                "sourceTable": metric.source_table,
+            },
         )
     except Exception as exc:
         logger.warning("eventbridge_emit_failed", error=str(exc), name=name)

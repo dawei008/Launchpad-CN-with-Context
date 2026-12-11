@@ -97,7 +97,7 @@ class _RealGateHarness:
             verifier=self,  # type: ignore[arg-type]
         )
 
-    def identify(self, meta: Any) -> Any:
+    def identify(self, meta: Any, *, sealed_only: bool = False) -> Any:
         """Stands for the verifier (every call is a verified user's; there is no service token to
         warm). ``tokens`` counts how often a call got as far as asking whose it is."""
         self.tokens += 1

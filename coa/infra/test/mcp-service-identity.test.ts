@@ -899,6 +899,8 @@ describe("the app with and without a service identity", () => {
           ...found(source("service_mode.py"), /"(rate_[a-z]+)"/g),
           ...found(source("end_user.py"), /identity_refusal\(\s*"([a-z_]+)"/g),
           ...found(source("end_user.py"), /"(user_token_[a-z]+)"/g),
+          // a token sealed for the runtime: the reasons its module names
+          ...found(source("sealed_token.py"), /"(user_token_[a-z_]+)"/g),
           ...found(
             source("service_tools.py"),
             /outcome="refused",\s*reason="([a-z_]+)"/g,
@@ -940,6 +942,12 @@ describe("the app with and without a service identity", () => {
         "user_token_invalid",
         "user_token_malformed",
         "user_token_missing",
+        "user_token_not_sealed",
+        "user_token_sealed_binding",
+        "user_token_sealed_expired",
+        "user_token_sealed_invalid",
+        "user_token_sealed_malformed",
+        "user_token_sealed_unavailable",
       ]);
       for (const reason of REASONS) {
         expect(text).toMatch(new RegExp(`\\b${reason}\\b`));
@@ -961,12 +969,16 @@ describe("the app with and without a service identity", () => {
       expect(outages).toContain(
         "user_check_unavailable (it cannot confirm a user)",
       );
+      expect(outages).toContain(
+        "user_token_sealed_unavailable (it cannot have a sealed token decrypted",
+      );
       for (const reason of REASONS.filter(
         (r) =>
           ![
             "cm_denied",
             "limiter_unavailable",
             "user_check_unavailable",
+            "user_token_sealed_unavailable",
           ].includes(r),
       )) {
         expect(outages).not.toContain(reason);

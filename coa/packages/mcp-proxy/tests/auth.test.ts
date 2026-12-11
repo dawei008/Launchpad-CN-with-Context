@@ -3,8 +3,8 @@
 // Modified from the upstream original. See NOTICE at the repository root.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdtempSync, rmSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 
 // Redirect the token cache to a temp dir BEFORE importing the module (the cache
@@ -13,10 +13,13 @@ const CACHE_DIR = mkdtempSync(join(tmpdir(), "coa-mcp-proxy-test-"));
 process.env.SCL_CACHE_DIR = CACHE_DIR;
 
 const {
+  cacheDir,
+  cacheFile,
   loadCache,
   saveCache,
   discoverEndpoints,
   refreshToken,
+  exchangeRefreshToken,
   getToken,
   isSafeBrowserUrl,
   browserOpenCommand,
@@ -57,11 +60,41 @@ describe("loadCache / saveCache", () => {
     expect(errSpy).not.toHaveBeenCalled();
   });
 
+  it("keeps the cache readable by this account only: directory 0700, file 0600, also a file that was 0644", () => {
+    rmSync(CACHE_DIR, { recursive: true, force: true });
+    saveCache({ access_token: "a", id_token: "i", refresh_token: "r" });
+    expect(statSync(CACHE_DIR).mode & 0o777).toBe(0o700);
+    expect(statSync(CACHE_FILE).mode & 0o777).toBe(0o600);
+    chmodSync(CACHE_FILE, 0o644);
+    saveCache({ access_token: "a", id_token: "i", refresh_token: "r2" });
+    expect(statSync(CACHE_FILE).mode & 0o777).toBe(0o600);
+    expect(readdirSync(CACHE_DIR)).toEqual(["tokens.json"]);
+  });
+
   it("returns null for a well-formed-JSON but wrong-shape cache", () => {
     mkdirSync(CACHE_DIR, { recursive: true });
     // valid JSON, but missing refresh_token / id_token / cached_at
     writeFileSync(CACHE_FILE, JSON.stringify({ access_token: "a" }));
     expect(loadCache()).toBeNull();
+  });
+});
+
+// A client that starts the proxy with only part of its own environment may leave HOME out.
+describe("the cache's place without HOME", () => {
+  it("is ~/.scl of the account all the same (Node takes the home directory from the account database)", () => {
+    const saved = { HOME: process.env.HOME, SCL_CACHE_DIR: process.env.SCL_CACHE_DIR };
+    delete process.env.HOME;
+    delete process.env.SCL_CACHE_DIR;
+    try {
+      expect(cacheDir()).toBe(join(userInfo().homedir, ".scl"));
+      expect(cacheFile()).toBe(join(userInfo().homedir, ".scl", "tokens.json"));
+    } finally {
+      Object.assign(process.env, saved);
+    }
+  });
+
+  it("is SCL_CACHE_DIR when that is set", () => {
+    expect(cacheFile()).toBe(CACHE_FILE);
   });
 });
 
@@ -91,8 +124,8 @@ describe("discoverEndpoints", () => {
 });
 
 describe("a user in no group", () => {
-  // A self-hosted Keycloak leaves the `groups` claim out altogether for such a user. The proxy never looks
-  // inside the token: whatever the identity provider issued goes to the bridge unchanged.
+  // A self-hosted Keycloak leaves the `groups` claim out altogether for such a user. The proxy reads only `exp`
+  // from the token, to renew it in time: whatever the identity provider issued goes to the entry unchanged.
   const claims = {
     iss: "https://203.0.113.10:8443/idp/realms/coa",
     aud: "coa-web",
@@ -103,7 +136,7 @@ describe("a user in no group", () => {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const idToken = `${encode({ alg: "RS256", kid: "k" })}.${encode(claims)}.c2lnbmF0dXJl`;
 
-  it("gets the refreshed ID token as issued and hands it to the bridge verbatim", async () => {
+  it("gets the refreshed ID token as issued and sends it to the entry verbatim", async () => {
     expect(JSON.parse(Buffer.from(idToken.split(".")[1], "base64url").toString())).not.toHaveProperty("groups");
     vi.stubGlobal(
       "fetch",
@@ -122,12 +155,9 @@ describe("a user in no group", () => {
     expect(token).toBe(idToken);
     expect(loadCache()?.id_token).toBe(idToken);
 
-    const { buildProxyArgs, buildProxyEnv } = await import("../src/index.js");
-    // In the bridge's environment, as issued; never on its command line.
-    expect(buildProxyEnv(token as string, {}).API_ACCESS_TOKEN).toBe(idToken);
-    const args = buildProxyArgs("https://203.0.113.10:8443/agentcore/mcp/");
-    expect(args.join(" ")).not.toContain(idToken);
-    expect(args.join(" ")).not.toMatch(/undefined|null/);
+    // What the forwarder sends to the entry, as issued.
+    const { SignIn } = await import("../src/session.js");
+    expect(await new SignIn(vi.fn(), token as string).token()).toEqual({ kind: "token", token: idToken });
   });
 });
 
@@ -218,6 +248,56 @@ describe("refreshToken", () => {
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ nonsense: true }) });
     vi.stubGlobal("fetch", fetchMock);
     expect(await refreshToken("client", "https://idp", "oldr")).toBeNull();
+  });
+});
+
+describe("a renewal whose cache file cannot be written", () => {
+  // root writes into a read-only directory all the same
+  it.skipIf(process.getuid?.() === 0)("returns the renewed token all the same and says so on stderr", async () => {
+    mkdirSync(CACHE_DIR, { recursive: true });
+    chmodSync(CACHE_DIR, 0o500);
+    try {
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn()
+          .mockResolvedValueOnce({
+            ok: true,
+            json: () => Promise.resolve({ token_endpoint: "https://idp/token", authorization_endpoint: "x" }),
+          })
+          .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ access_token: "acc", id_token: "idt" }) }),
+      );
+      const errSpy = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+      expect(await exchangeRefreshToken("client", "https://idp", "old")).toEqual({ kind: "token", token: "idt" });
+      expect(errSpy).toHaveBeenCalledWith(expect.stringContaining("Could not write the sign-in cache"));
+    } finally {
+      chmodSync(CACHE_DIR, 0o700);
+    }
+  });
+
+  it("is refused as expired on 400 and 401, unreachable with the status alone otherwise", async () => {
+    const answer = (status: number) =>
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn()
+          .mockResolvedValueOnce({
+            ok: true,
+            json: () => Promise.resolve({ token_endpoint: "https://idp/token", authorization_endpoint: "x" }),
+          })
+          .mockResolvedValueOnce({
+            ok: false,
+            status,
+            json: () => Promise.resolve({ error: "e", error_description: "said at https://10.0.0.5/x" }),
+          }),
+      );
+    answer(400);
+    expect((await exchangeRefreshToken("c", "https://idp", "r")).kind).toBe("expired");
+    answer(401);
+    expect((await exchangeRefreshToken("c", "https://idp", "r")).kind).toBe("expired");
+    answer(503);
+    const down = await exchangeRefreshToken("c", "https://idp", "r");
+    expect(down).toMatchObject({ kind: "unreachable", brief: { zh: "HTTP 503", en: "HTTP 503" } });
   });
 });
 

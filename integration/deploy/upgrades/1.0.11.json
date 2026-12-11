@@ -1,0 +1,87 @@
+{
+  "version": "1.0.11",
+  "notes": "这份清单在发布之前从头核过一遍：1.0.10 之后的每一个改动都对过，会让已装的环境在升级时看到差异、要做一步或行为变了的，在这里有一条，或者在部署手册的版本说明 docs/deployment-guide/release-notes.md 的 1.0.11 一节里有一行。九条，四个关口：开始之前一条，COA 部署之前两条，控制台主机更新之前一条，做完之后五条；另有每次升级都有的“读差异”。这一版不中断统一登录：统一登录的任务不换（other-stacks-in-the-diff）。数据令牌封给数据服务分三处：开始之前在部署输入里写上钥（user-token-key-in-the-service-identity），控制台主机更新之前换主机栈的模板让主机能加密（host-stack-lets-the-host-encrypt），做完之后专用服务只认密文、回退的顺序记进升级记录（data-service-takes-sealed-tokens-only）。做完之后另有四条：用本地代理的人重新构建（mcp-proxy-users-rebuild）、要接飞书机器人的环境的主机栈（host-stack-reads-the-chat-channel-secret）、serve 的资源策略放上之后三条读数据的路各走一次（serve-callers-still-read）、网关重新同步工具清单（coa-tool-descriptions-sync）。部署身份的四份策略文件和 1.0.10 的逐字节相同，不用换。只管从 1.0.10 升。",
+  "items": [
+    {
+      "id": "user-token-key-in-the-service-identity",
+      "gate": "start",
+      "kind": "confirm",
+      "title": "部署输入的服务身份里加上两项：一个人的数据令牌由谁加密、那把钥叫什么",
+      "why": "1.0.11 起，控制台把一个人的数据令牌交给网关之前，先用数据服务的一把 KMS 钥加密，只有专用服务的运行时解得开：网关和运行时即使把请求体记进日志，里面也只有密文。这把钥由 COA 阶段二照服务身份里的 userTokenSealerRoleArn（控制台主机的角色）和 userTokenKeyAlias（钥的别名）建。部署输入里没有这两项，阶段二不建钥，升级命令挂接拦截器的那一步读不到钥就停下。它们由环境的名字决定，不用自己起。",
+      "how": "升级命令停在这个关口时会打出一行：SCL_MCP_SERVICE_IDENTITIES 里没有这套环境的 userTokenSealerRoleArn 和 userTokenKeyAlias，后面是“整项应当是：SCL_MCP_SERVICE_IDENTITIES='…'”。把引号里的那一行 JSON 原样用部署命令的 inputs set 写进参数库（命令的写法见部署手册版本说明 1.0.11 一节的“数据令牌封给数据服务”），再敲同一条升级命令：那一行不再出现就确认。两项的值应当是：userTokenSealerRoleArn 是 arn:aws-cn:iam::<账号>:role/launchpad-cn-ops-<区域>-<控制台环境名>，userTokenKeyAlias 是 alias/launchpad-coa-user-token-<控制台环境名>；JSON 里别的项一个字都不要改。没有配置服务身份的环境（没有 SCL_MCP_SERVICE_IDENTITIES）直接确认。",
+      "who": "操作者"
+    },
+    {
+      "id": "data-service-key-and-serve-callers-in-the-diff",
+      "gate": "coa",
+      "kind": "confirm",
+      "title": "读差异时：mcp 栈多一把 KMS 钥、它的别名和三个参数，serve 栈、数据层栈各多一个参数，三个运行时各换一个版本，不替换",
+      "why": "这一版数据服务的三处改动在只读差异里看得到。一，数据令牌封给数据服务：mcp 栈给专用服务建一把 KMS 钥、它的别名和一个记着钥的 ARN 的参数，专用运行时多一个环境变量（这把钥的 ARN）；钥只在服务身份里有 userTokenSealerRoleArn 和 userTokenKeyAlias 时才建，所以要先做完开始关口的 user-token-key-in-the-service-identity。拒绝告警 ServiceLaunchpadRefusalsAlarm 的说明改了一句，原地修改，不影响告警的状态。二，serve 的资源策略：每个给出 serve 调用权的栈把它的调用方记进一个参数（serve 栈记入口，数据层栈记数据层函数，mcp 栈记 MCP 运行时，配了服务身份时另记专用运行时）；资源策略本身不在 CloudFormation 里，由升级命令在 COA 阶段二之后的 serve-policy-put 一步放上。三，MCP 服务和问答服务用同一个镜像，数据工具的说明和读法改了，三个运行时各换一个版本。写在这里，读差异的人才有东西可对：多出一行，就是这一版没有预料到的改动。下面三句是把上一版的标签和这一版各合成一遍模板、逐资源比出来的。",
+      "how": "在 coa-diff 一步的输出里对这三个栈。除了每个栈都有的描述一行，应当是：<COA 前缀>-<环境名>-mcp：1 个函数原地换代码、2 个运行时原地更新、1 个告警原地修改、1 个 AWS::KMS::Alias（added）、1 个 AWS::KMS::Key（added）、3 个 AWS::SSM::Parameter（added）；<COA 前缀>-<环境名>-serve：1 个函数原地换代码、1 个运行时原地更新、1 个 AWS::SSM::Parameter（added）；<COA 前缀>-<环境名>-data-layer：1 个函数原地换代码、1 个 AWS::SSM::Parameter（added）。mcp 栈新增的五样是 ServiceLaunchpadUserTokenKey（AWS::KMS::Key，对称钥，开着自动轮换）、ServiceLaunchpadUserTokenKeyAlias（别名 alias/launchpad-coa-user-token-<控制台环境名>）、ServiceLaunchpadUserTokenKeyArnParam、ServeCallersMcp、ServeCallersMcpService；serve 栈新增 ServeCallersEntry，数据层栈新增 ServeCallersDataLayer，都是参数。ServiceLaunchpadRuntime 改 AgentRuntimeArtifact 和 EnvironmentVariables（多一个变量，值是那把钥的 ARN），McpRuntime 和 serve 栈的 AgentCoreRuntime 只改 AgentRuntimeArtifact，各换一个版本，不替换，不删任何数据；ServiceLaunchpadRefusalsAlarm 只改 AlarmDescription；AgentAccessFn、AossSearchProxyFn、DataLayerApiFn 随版本换代码。三个栈都没有删除、替换。mcp 栈的 IAM Statement Changes 里只有这把新钥自己的钥策略三条（账户管理这把钥；专用运行时的角色只能解密；只有控制台主机的角色能加密，两条都限定这一个用途），没有角色策略的改动。没有配置服务身份的环境：mcp 栈没有钥、别名、钥的参数和 ServeCallersMcpService，ServiceLaunchpadRuntime 也不在差异里，句子相应少这几样。配了服务身份而 mcp 栈里没有钥：开始关口那一条没有做完，不要确认，回去改部署输入再重敲升级命令。",
+      "who": "操作者"
+    },
+    {
+      "id": "other-stacks-in-the-diff",
+      "gate": "coa",
+      "kind": "confirm",
+      "title": "读差异时：其余十三个栈没有新增、删除，替换的只有任务定义，别的是随版本换代码；统一登录的任务不换",
+      "why": "上一条管 mcp 栈、serve 栈和数据层栈。数据服务一共 16 个栈，每个栈的描述里带着版本号，所以 16 个栈都有描述这一行。其余十三个栈这一版没有权限、表、接口的改动，差异里是函数和任务换上这一版的代码（版本号写在每个包里，代码包跟着变），身份栈的初始化多写两条登录页的文字（英文登录页的标签页标题和页头），和两处每次升级都有的写入。统一登录的任务定义不在差异里：镜像没有变，升级时统一登录不中断。逐个栈写在这里，读差异的人才有东西可对：多出一行，就是这一版没有预料到的改动。下面每个栈的那一句，是把上一版的标签和这一版各合成一遍模板、逐资源比出来的。",
+      "how": "在 coa-diff 一步的输出里逐个栈对。每个栈除了描述一行应当是：<COA 前缀>-<环境名>-api：2 个函数原地换代码；<COA 前缀>-<环境名>-auth：只有描述一行；<COA 前缀>-<环境名>-authnz：11 个写入用的自定义资源原地修改；<COA 前缀>-<环境名>-eni-warm：只有描述一行；<COA 前缀>-<环境名>-identity：3 个函数原地换代码、身份源初始化的自定义资源原地修改；<COA 前缀>-<环境名>-metric-service：3 个函数原地换代码；<COA 前缀>-<环境名>-namespace：11 个函数原地换代码；<COA 前缀>-<环境名>-network：只有描述一行；<COA 前缀>-<环境名>-ontology：1 个函数原地换代码、1 个 AWS::ECS::TaskDefinition 的替换（出新修订）；<COA 前缀>-<环境名>-sources：10 个函数原地换代码、2 个 AWS::ECS::TaskDefinition 的替换（出新修订）；<COA 前缀>-<环境名>-storage：只有描述一行；<COA 前缀>-<环境名>-vkg：只有描述一行；<COA 前缀>-<环境名>-web：入口站点的部署资源原地修改。其中 auth、eni-warm、network、storage、vkg 五个栈只有描述一行。身份栈的三个函数是 IdpInitializer、IdpApplications、IdpDirectory，自定义资源是 IdpInitialization 的 InitializerCode；身份栈里出现 IdpTaskDef（统一登录的任务定义）就是镜像变了，统一登录会中断约 90 秒，这一版的清单没有为它写的条目：不要确认，报告出来。替换的只有本体栈 1 个、数据源栈 2 个任务定义（出新修订、滚动更新，不带数据）。多出资源一级的新增、删除，或者任务定义之外的替换时不要确认。",
+      "who": "操作者"
+    },
+    {
+      "id": "host-stack-lets-the-host-encrypt",
+      "gate": "console",
+      "kind": "confirm",
+      "title": "主机栈换上这一版的模板：主机角色多一条只能加密的许可（主机不重启）",
+      "why": "控制台用数据服务的那把钥加密一个人的数据令牌，主机角色要有这一版模板里的那一条 kms:Encrypt（只许加密，只许这一个用途，只许带着这套环境别名的钥；不能解密）。平时的升级不动主机栈，所以要先换模板：不换，升级命令挂接拦截器的那一步探测加密失败（data_key_unavailable），停下，什么都不改。没有配置服务身份的环境不挂拦截器，可以直接确认。",
+      "how": "用这一版的检出，在操作机上，launchpad/backend 目录里先敲 uv sync --frozen。C、S 是这个环境部署时的那一对配置和状态文件（用 lpcoa-deploy up 部署的环境是工作目录里的 deploy-cn.json 和 launchpad-deployment.json），原样用。命令的写法见部署手册 docs/deployment-guide/faq.md 的“版本说明要求更新主机栈时怎么做”。(1) 只读：uv run python ../scripts/host_stack_update.py plan --config C --state S --stack host --current-template。打出 no changes：主机栈已经是这一版的模板，直接确认。否则变更集应当是 Modify InstanceRole（replacement=False，只有 Policies）一行；用部署命令装的环境另有一行 Modify PolicyPrincipalKey（AWS::KMS::Key，replacement=False）：这把钥的钥策略写着主机角色的 ARN，CloudFormation 因此连带列出它，执行时钥和钥策略都不变。出现别的行，或者脚本拒绝并要求加 --allow 开头的开关：停下，不要加开关，把输出记进升级记录。(2) 同一条命令把 plan 换成 apply。做完之后主机角色的内联策略里多一条 EncryptUserTokensForTheDataService；这一版给飞书机器人加的那一个只读参数也在同一份模板里，一起换上（结束关口的 host-stack-reads-the-chat-channel-secret 到时第 (1) 步会打出 no changes）。主机不停机、不重启，控制台不中断。退回：不需要退回，没有记钥时这条许可没有任何效果。",
+      "who": "操作者"
+    },
+    {
+      "id": "mcp-proxy-users-rebuild",
+      "gate": "finish",
+      "kind": "confirm",
+      "title": "告诉用 MCP 本地代理的人：重新下载代理的源码包，构建一次，再重启客户端",
+      "why": "1.0.11 的本地代理在运行时自己续上令牌，一直连着的客户端（比如桌面应用的本地连接器）不用每小时重启连接器。升级把入口上的下载包换成了新的，每个人电脑上已经构建好的那一份不会跟着变：不重新下载、构建，他们还是每过一小时左右遇到工具调用超时，接着连接器停下。",
+      "how": "通知每个在用 MCP 本地代理的人（Kiro、Claude Code、桌面应用的本地连接器等）：打开控制台的“MCP 接入”页，下载代理程序的源码包和它的校验和文件，按页上的命令核对校验和，解压到原来的目录，在里面运行 npm install 和 npm run build，再重启客户端或重新连接连接器。解压到原来的目录时客户端配置不用改；缓存的登录照用，不用重新登录。没有人用本地代理时直接确认。",
+      "who": "环境所有者"
+    },
+    {
+      "id": "host-stack-reads-the-chat-channel-secret",
+      "gate": "finish",
+      "kind": "confirm",
+      "title": "要接飞书机器人的环境：主机栈换上这一版的模板（主机角色多一条只读许可，主机不重启）。不接机器人的环境直接确认，可以推后",
+      "why": "这一版可以给一个 Agent 接上飞书机器人，机器人按提问人本人的授权回答。机器人的进程跑在控制台主机上，飞书应用的密钥放在参数库的一个加密参数里（launchpad-feishu-<环境名>-app-secret，由环境所有者自己写进去），主机上只有 root 的一步读它。主机角色原来读不了这个参数：它只许读点了名的几个参数，其余一律拒绝。这一版的模板在许可里和那条拒绝的例外里各加上这一个参数。不换模板，登记渠道之后取密钥的那一步会失败并说明原因，机器人起不来；控制台的其他功能不受影响。这一条不动实例，排在最后，也可以等到真的要接机器人的时候再做。",
+      "how": "先判断要不要做：这个环境不接飞书机器人，直接确认，下面都不用做。要接：用这一版的检出，在操作机上，launchpad/backend 目录里先敲 uv sync --frozen。C、S 是这个环境部署时的那一对配置和状态文件（用 lpcoa-deploy up 部署的环境是工作目录里的 deploy-cn.json 和 launchpad-deployment.json），原样用。命令的写法见部署手册 docs/deployment-guide/faq.md 的“版本说明要求更新主机栈时怎么做”。(1) 只读：uv run python ../scripts/host_stack_update.py plan --config C --state S --stack host --current-template。打出 no changes：主机栈已经是这一版的模板，直接确认。否则变更集应当是 Modify InstanceRole（replacement=False，只有 Policies）一行；用部署命令装的环境另有一行 Modify PolicyPrincipalKey（AWS::KMS::Key，replacement=False）：这把钥的钥策略写着主机角色的 ARN，CloudFormation 因此连带列出它，执行时钥和钥策略都不变。出现别的行，或者脚本拒绝并要求加 --allow 开头的开关：停下，不要加开关，把输出记进升级记录。(2) 同一条命令把 plan 换成 apply。做完之后主机角色的内联策略里，读参数的那一条多一个 launchpad-feishu-<环境名>-app-secret，拒绝读其他参数的那一条的例外里多同一个；它不在任何一条写权限里，主机不能改写或删除这个参数。主机不停机、不重启，控制台不中断。(3) 接着照部署手册 docs/deployment-guide/feishu-bot.md 从第 5 节做：登记渠道、启动机器人的进程、登记企业、每个人绑定；止损的做法在它的第 10 节。退回：不需要退回，参数不存在时这条许可没有任何效果。",
+      "who": "操作者"
+    },
+    {
+      "id": "serve-callers-still-read",
+      "gate": "finish",
+      "kind": "confirm",
+      "title": "serve 的资源策略放上之后，三条读数据的路各走一次：数据页面、一个 Agent、MCP 接入",
+      "why": "1.0.11 起升级命令给 serve 的运行时放上资源策略（步骤 serve-policy-put、serve-policy-verify）：只有这一版的栈记下来的调用方调得到它，别人一律被拒。命令验证的是别人被拒；它不能扮成调用方，所以调用方照常读得到要由人看一眼。漏记了哪个调用方，那条路上每一次查询都会失败。",
+      "how": "用一个有数据域权限的账户各做一次：在数据语义中心的数据页面上问一个问题（经入口）；向一个带数据工具的 Agent 问一个问题（经专用运行时；升级命令的 interceptor-smoke 做过就算）；用一个 MCP 客户端调一次数据工具（经 MCP 运行时；没有人用 MCP 接入时可以不做）。三条都读得到就确认。哪一条读不到、错误里有 explicit deny in a resource-based policy：运行 coa/scripts/cn_serve_runtime_policy.py show 看那个角色在不在记下来的调用方里；要立刻恢复，运行同一个脚本的 remove 把策略拿掉（serve 回到升级前的样子），再报告。排查和恢复的命令见部署手册版本说明 1.0.11 一节的“serve 的资源策略”。",
+      "who": "操作者"
+    },
+    {
+      "id": "data-service-takes-sealed-tokens-only",
+      "gate": "finish",
+      "kind": "confirm",
+      "title": "专用服务已经只认封给它的令牌：读一眼控制项，记下回退时先做什么",
+      "why": "升级命令在这个关口之前做了 user-token-form 一步：专用服务的控制项 userTokenForm 写成 sealed，从此一枚明文的用户令牌到了它那里会被拒绝（user_token_not_sealed）。这是终态，也是回退时最容易弄错的地方：把控制台退回 1.0.10（它不加密）而不先改这一项，所有人经 Agent 查数都会被拒。",
+      "how": "(1) 读一眼：python3 coa/scripts/cn_service_runtime_policy.py show --name <身份名> --region <区域> --resource-prefix <COA 前缀> --env <环境名>，输出里应当有 user token form: sealed。(2) 记进升级记录的回退顺序，两个方向都是先放宽、后收回：要把控制台退回 1.0.10，先用同一个脚本 token-form --form either，再退控制台；只是想让控制台暂时不加密（排查用），先 token-form --form either，再在控制台主机上 attach-interceptor.sh --forget-data-key --apply。恢复时反过来：先带钥挂接并核对，再 token-form --form sealed。命令的写法见部署手册版本说明 1.0.11 一节的“数据令牌封给数据服务”。没有配置服务身份的环境直接确认。",
+      "who": "操作者"
+    },
+    {
+      "id": "coa-tool-descriptions-sync",
+      "gate": "finish",
+      "kind": "confirm",
+      "title": "让网关重新同步 COA 目标的工具清单，再刷新工具目录里的那条记录：六个数据工具的说明写了 namespaceId 填什么",
+      "why": "这一版数据服务的六个数据工具只在 namespaceId 是数据域的 ID 时读数据。没带 ID 或者带的是标识符、显示名时，工具不再报错，回一份这个人能查的数据域清单，对上名字的那一个标出 ID，让 Agent 带上 ID 再调；开放一个数据域时也一样。这些随专用运行时的镜像生效，不用同步。工具的说明也改了，写明 namespaceId 填 ID。网关的工具清单是建目标或上一次同步时取的，升级不会自己更新：不同步，Agent 读到的还是旧说明，行为照样是新的。控制台工具目录里那条记录比对描述和输入结构，说明一变就和网关列出的不一致，要带 refresh 重新登记。MCP 服务和问答服务用同一个镜像，只读差异里 mcp 栈的 McpRuntime、ServiceLaunchpadRuntime 和 serve 栈的 AgentCoreRuntime 各改 AgentRuntimeArtifact，各换一个版本，不替换。",
+      "how": "(1) integration/scripts/coa-wiring sync-target <W> --profile <配置名> --execute，等目标回到 READY。(2) integration/scripts/coa-wiring register-catalog <W> --console-url <控制台地址> --console-ca-file <CA 文件> --console-workspace <工作区> --console-user local-admin --console-password-parameter <参数名> --profile <配置名> --execute：import.item.refreshed 是 true，import.status、record.status 是 APPROVED，catalog.definitions_match_live 通过。(3) integration/scripts/coa-wiring smoke-channel <W> --principal <LPCOA_SERVICE_PRINCIPAL> --profile <配置名> --execute：tools.exactly_seven 通过，没带主体令牌的那次调用被拒（挂着拦截器时是 channel.refused_by_interceptor）。<W> 是接线工具的八个公共参数：--region、--launchpad-env、--gateway-name、--target-name、--runtime-arn、--coa-prefix、--coa-env、--identity-name，值在 integration/deploy/lpcoa-deploy inputs show --coa-prefix <前缀> --env <环境名> --profile <配置名> --values 的输出里，依次是区域、LPCOA_LAUNCHPAD_ENV、LPCOA_GATEWAY_NAME、LPCOA_TARGET_NAME、LPCOA_SERVICE_RUNTIME_ARN、前缀、环境名、LPCOA_IDENTITY_NAME；控制台的五个参数依次是 SCL_LAUNCHPAD_ORIGIN、签发控制台证书的 CA 文件（用 lpcoa-deploy up 部署的环境是工作目录里的 entry-ca.pem）、LPCOA_CONSOLE_WORKSPACE_ID、local-admin（内置管理员）、LPCOA_CONSOLE_PASSWORD_PARAMETER。密码由工具在进程里读，不打出来。先不带 --execute 敲一遍看它要做什么，再带上。register-catalog 不通过时照 import.no_error 里的原因办，不要删记录。同步的那一两分钟里经这个目标的数据工具调用可能失败，排在没人查数的时候做。三条命令都不改开放的数据域，不读数据，不删东西。没有配置服务身份的环境没有这个目标，直接确认。",
+      "who": "操作者"
+    }
+  ]
+}

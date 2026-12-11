@@ -8,7 +8,7 @@ import json
 import pytest
 
 import preflight_fakes as fakes
-from lpcoa_preflight import EXIT_FAILED, EXIT_OK, EXIT_REFUSED, envfile, steps
+from lpcoa_preflight import EXIT_FAILED, EXIT_OK, EXIT_REFUSED, aws, envfile, guard, steps
 
 
 @pytest.fixture
@@ -881,6 +881,59 @@ def test_service_identity_deployment_is_verified(check, world) -> None:
         "service_runtime.stack_output_matches_variable", "service_identity.rate_table", "service_identity.alarms",
         "coa.data_deletion_protection",
     ]  # fmt: skip
+
+
+SERVICE_PATH = "/coa3/mcp/service/launchpad/"
+
+
+def test_the_parameters_of_a_service_identity_that_seals_the_user_token_pass(check, world) -> None:
+    """1.0.11 的 mcp 栈给带 userTokenKeyAlias 的服务身份多写一个 user-token-key-arn：四个参数，post 5c 照样过。"""
+    code, failed, result = check("post", "5c")
+    assert (code, failed) == (EXIT_OK, [])
+    assert _item(result, "service_identity.parameters")["actual"] == ["caller-role-arn", "principal", "runtime-arn", "user-token-key-arn"]
+
+
+@pytest.mark.parametrize(
+    ("change", "actual"),
+    [
+        ("drop", {"缺的": ["user-token-key-arn"], "不认识的": []}),
+        ("add", {"缺的": [], "不认识的": ["reader-arn"]}),
+        ("both", {"缺的": ["user-token-key-arn"], "不认识的": ["reader-arn"]}),
+    ],
+)
+def test_the_service_identity_parameters_are_checked_by_name(check, world, change, actual) -> None:
+    """少了该有的、多出不认识的，各自点名；个数对上不算数（少一个、多一个仍是四个）。"""
+    if change in ("drop", "both"):
+        world.parameters = [row for row in world.parameters if not row["Name"].endswith("/user-token-key-arn")]
+    if change in ("add", "both"):
+        world.parameters.append({"Name": f"{SERVICE_PATH}reader-arn", "Type": "String", "Version": 1, "LastModifiedDate": fakes.WHEN})
+    code, failed, result = check("post", "5c")
+    assert code == EXIT_FAILED and failed == ["service_identity.parameters"]
+    assert _item(result, "service_identity.parameters")["actual"] == actual
+
+
+def _post_5c_parameters(world: fakes.World, values: dict[str, str]) -> dict:
+    """不经命令行跑 post 5c（命令行的静态检查在 1.0.11 起要求这两项，走不到这里）：只看参数这一项。"""
+    run = steps.Run(
+        reader=aws.Reader(region=fakes.REGION, clients=world.clients_for(profile=None, region=fakes.REGION), redactor=aws.Redactor()),
+        names=guard.Names(values),
+    )
+    steps.post_identity_deploy(run)
+    (item,) = [item for item in run.checks if item["id"] == "service_identity.parameters"]
+    return item
+
+
+def test_a_service_identity_without_the_sealing_keys_has_three_parameters(world) -> None:
+    """服务身份里没有 userTokenSealerRoleArn、userTokenKeyAlias：mcp 栈不建钥，也不写 user-token-key-arn。"""
+    values = fakes.good_values()
+    (identity,) = json.loads(values["SCL_MCP_SERVICE_IDENTITIES"])
+    plain = {key: value for key, value in identity.items() if key not in ("userTokenSealerRoleArn", "userTokenKeyAlias")}
+    values["SCL_MCP_SERVICE_IDENTITIES"] = json.dumps([plain])
+    item = _post_5c_parameters(world, values)
+    assert not item["ok"] and item["actual"] == {"缺的": [], "不认识的": ["user-token-key-arn"]}
+    world.parameters = [row for row in world.parameters if not row["Name"].endswith("/user-token-key-arn")]
+    item = _post_5c_parameters(world, values)
+    assert item["ok"] and item["actual"] == ["caller-role-arn", "principal", "runtime-arn"]
 
 
 def test_the_rate_table_created_with_the_service_identity_must_be_protected(check, world) -> None:

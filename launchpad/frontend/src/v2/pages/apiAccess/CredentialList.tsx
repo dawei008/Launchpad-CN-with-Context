@@ -141,8 +141,14 @@ export function CredentialList() {
       title: t("apiAccess.col.source"),
       render: (c) => (
         <>
-          <Tag tone={c.origin === "pairing" ? "blue" : "gray"}>{t(`apiAccess.origin.${c.origin}`)}</Tag>
-          {c.client_host && <span className="sub">{t("apiAccess.machine", { host: c.client_host })}</span>}
+          <Tag tone={c.origin === "console" ? "gray" : "blue"}>{t(`apiAccess.origin.${c.origin}`)}</Tag>
+          {c.channel ? (
+            <span className="sub">
+              {t("apiAccess.channelSource", { name: c.channel.name, sender: c.channel.sender })}
+            </span>
+          ) : (
+            c.client_host && <span className="sub">{t("apiAccess.machine", { host: c.client_host })}</span>
+          )}
         </>
       ),
     },

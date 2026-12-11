@@ -4,7 +4,7 @@
 
 import React from "react";
 import { vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { RuntimeConfigContext } from "@components/RuntimeContext";
 import type { RuntimeContext } from "@components/RuntimeContext";
 import { McpPage } from "./McpPage";
@@ -116,16 +116,17 @@ describe("McpPage", () => {
       expect(screen.getByText("3. Verify it works")).toBeInTheDocument();
     });
 
-    it("renders a per-client tab set (Kiro / Claude Code / Claude Desktop / Cursor)", () => {
+    it("renders a per-client tab set with Amazon Quick first and open", () => {
       renderPage(ctx);
-      for (const client of [
+      const tabs = screen.getAllByRole("tab");
+      expect(tabs.map((tab) => tab.textContent)).toEqual([
+        "Amazon Quick",
         "Kiro",
         "Claude Code",
         "Claude Desktop",
         "Cursor",
-      ]) {
-        expect(screen.getAllByText(client).length).toBeGreaterThanOrEqual(1);
-      }
+      ]);
+      expect(tabs[0]).toHaveAttribute("aria-selected", "true");
     });
 
     it("surfaces the active namespace id in the verify step", () => {
@@ -242,7 +243,9 @@ describe("McpPage", () => {
       expect(
         screen.getByText(/the proxy starts its bridge with/),
       ).toBeInTheDocument();
-      expect(screen.getByText(/uvx not found/)).toBeInTheDocument();
+      expect(
+        screen.getByText(/stops before the sign-in, opens no browser/),
+      ).toBeInTheDocument();
     });
 
     it("surfaces the bundle SHA-256 so the download can be verified", async () => {
@@ -272,6 +275,122 @@ describe("McpPage", () => {
         screen.queryByText(/SHA-256 \(verify your download\)/),
       ).not.toBeInTheDocument();
       expect(screen.queryByText(/DOCTYPE/)).not.toBeInTheDocument();
+    });
+  });
+
+  describe("the Amazon Quick tab", () => {
+    const ctx = entryCtx;
+    /** The text of the copy box whose button has this label. */
+    const copied = (label: string) =>
+      screen
+        .getByRole("button", { name: label })
+        .closest("div")
+        ?.parentElement?.querySelector("pre")?.textContent ?? "";
+
+    it("names the desktop app's local connector and where to create it", () => {
+      renderPage(ctx);
+      expect(
+        screen.getByText(/Customize → Connectors → Create → Local connector/),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/may differ in your version of Quick/),
+      ).toBeInTheDocument();
+    });
+
+    it("gives the Kiro-format file with node's real path and a PATH for uvx", () => {
+      renderPage(ctx);
+      const file = JSON.parse(
+        copied("Copy the configuration file for Amazon Quick"),
+      );
+      const server = file.mcpServers.coa;
+      expect(server.command).toBe("/absolute/path/to/node");
+      expect(server.args).toEqual([
+        "/absolute/path/to/mcp-proxy/dist/index.js",
+      ]);
+      expect(server.env).toEqual({
+        SCL_CLIENT_ID: "coa-web",
+        SCL_ISSUER: `${origin}/idp/realms/coa`,
+        SCL_RUNTIME_URL: `${origin}/agentcore/mcp/`,
+        SCL_CA_FILE: "/absolute/path/to/coa-entry-ca.pem",
+        PATH: "/opt/homebrew/bin:/usr/bin:/bin",
+      });
+    });
+
+    it("gives the five environment variables for the form filled in by hand", () => {
+      renderPage(ctx);
+      expect(
+        copied("Copy the environment variables for Amazon Quick").split("\n"),
+      ).toEqual([
+        "SCL_CLIENT_ID=coa-web",
+        `SCL_ISSUER=${origin}/idp/realms/coa`,
+        `SCL_RUNTIME_URL=${origin}/agentcore/mcp/`,
+        "SCL_CA_FILE=/absolute/path/to/coa-entry-ca.pem",
+        "PATH=/opt/homebrew/bin:/usr/bin:/bin",
+      ]);
+    });
+
+    it("says how to find node's real path and to wait 300 seconds for the start", () => {
+      renderPage(ctx);
+      expect(
+        screen.getByText('node -e "console.log(process.execPath)"'),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/only valid in that terminal/),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("Timeout (seconds)").parentElement?.textContent,
+      ).toContain("set Timeout (seconds) to 300");
+    });
+
+    it("says to run the proxy once in a terminal first, with a PyPI mirror in mainland China", () => {
+      renderPage(ctx);
+      const step =
+        screen.getByText("UV_INDEX_URL").parentElement?.textContent ?? "";
+      expect(step).toContain(
+        "run the proxy once in a terminal before you open Quick",
+      );
+      expect(step).toContain("Authenticated.");
+      expect(step).toContain("200 OK");
+      expect(step).toContain("the address of the PyPI mirror you use");
+      expect(
+        screen.getByText(/the client session is not running/).textContent,
+      ).toContain("Close the connector and open it again.");
+    });
+
+    it("gives an opening message that carries the namespace id", () => {
+      renderPage(ctx);
+      expect(copied("Copy the opening message for Amazon Quick")).toBe(
+        "Use the coa connector to answer data questions. The namespace id is ns-123. Pass this id to its tools, not the name. Start by listing the metrics you can see.",
+      );
+    });
+
+    it("leaves a place for the id when no namespace is open", () => {
+      mockNamespace = EMPTY_NS;
+      try {
+        renderPage(ctx);
+        expect(copied("Copy the opening message for Amazon Quick")).toContain(
+          "The namespace id is <namespace id>.",
+        );
+      } finally {
+        mockNamespace = POPULATED_NS;
+      }
+    });
+
+    it("says cloud connectors cannot connect, not that Quick cannot", () => {
+      renderPage(ctx);
+      const note = screen.getByText(/cannot connect to this environment/);
+      expect(note.textContent).toContain(
+        "Amazon Quick connects through a local connector of its desktop app.",
+      );
+      expect(note.textContent).toContain("such as Quick's cloud connectors");
+    });
+
+    it("leaves PATH out of the other clients' configuration", () => {
+      renderPage(ctx);
+      fireEvent.click(screen.getByRole("tab", { name: "Kiro" }));
+      const kiro = JSON.parse(copied("Copy Kiro MCP configuration"));
+      expect(kiro.mcpServers.coa.command).toBe("node");
+      expect(kiro.mcpServers.coa.env).not.toHaveProperty("PATH");
     });
   });
 

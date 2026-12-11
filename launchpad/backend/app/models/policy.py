@@ -334,6 +334,12 @@ class PolicyGatewayAttachment(Base):
     attached: Mapped[bool] = mapped_column(default=False)
     attached_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     detached_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    # Amendment 20: the ARN of the data service's KMS key a person's COA token is encrypted
+    # under before it is sealed for this gateway (``services/coa_data_seal.py``), as the
+    # attach step recorded it after a probe. Once set the hub never seals the clear token
+    # for this gateway again; only ``policy_gateway_state.forget_data_key`` clears it.
+    data_key_arn: Mapped[str | None] = mapped_column(String(256), default=None)
+    data_key_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_now, onupdate=_now
     )

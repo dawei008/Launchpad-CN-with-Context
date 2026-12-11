@@ -532,6 +532,12 @@ ${data_pages_http}server {
   $listen_block
   server_tokens off;
   client_max_body_size 64m;
+  # The chat channel's process (docs/cn/interfaces/deploy.md §16) calls the back end on
+  # loopback, never through this entrance: its routes are not served here ...
+  location ^~ /v1/channel/ {
+${headers}
+    return 404;
+  }
 ${data_pages}  location ~ ^/(api|v1)/ {
     proxy_pass http://127.0.0.1:${backend_port};
     proxy_http_version 1.1;
@@ -545,6 +551,9 @@ ${data_pages}  location ~ ^/(api|v1)/ {
     proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
     proxy_set_header X-Launchpad-Subrequest "";
     proxy_set_header X-Original-Method "";
+    # ... and its two headers never pass: a channel key counts only from the host itself
+    proxy_set_header X-Launchpad-Channel "";
+    proxy_set_header X-Launchpad-Channel-Subject "";
     proxy_hide_header X-Coa-Authorization;
     proxy_hide_header X-Coa-Refusal;
     proxy_hide_header X-Coa-User;

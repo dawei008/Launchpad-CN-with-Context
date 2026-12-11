@@ -7,53 +7,22 @@
   结果的每一项带 ``refreshed``。
 - ``GET /api/registry/records/<id>``：工具清单在 ``descriptors.mcp.tools.inlineContent``（JSON 字符串）。
 
+请求、Cookie、只信任给定的那一份 CA，用的是验收驱动（``integration/acceptance/lpcoa_acceptance``）的那一套。
 密码和会话 Cookie 不进任何输出。
 """
 
 from __future__ import annotations
 
-import http.cookies
 import json
-import ssl
-import urllib.error
 import urllib.parse
-import urllib.request
-from typing import Any, Callable, Protocol
+from typing import Any, Callable
 
-WORKSPACE_HEADER = "X-Workspace"
+#: ``(方法, 地址, 请求头, 正文, 超时) -> (状态, 响应头的列表, 正文)``，HTTP 错误状态不抛异常（验收驱动的 ``http.Transport``）。
+Transport = Callable[[str, str, dict[str, str], bytes | None, float], tuple[int, list[tuple[str, str]], str]]
 
 
 class ConsoleError(Exception):
     """控制台没有按预期作答。消息里只有状态码和错误码，没有凭证。"""
-
-
-class Http(Protocol):
-    """发一个请求，返回（状态，响应头的列表，正文）。HTTP 错误状态不抛异常。"""
-
-    def __call__(
-        self, method: str, url: str, headers: dict[str, str], body: bytes | None
-    ) -> tuple[int, list[tuple[str, str]], str]: ...
-
-
-class UrllibHttp:
-    """只信任给定的一份 CA 证书；没有"不校验证书"的选项。"""
-
-    def __init__(self, ca_file: str, timeout: float, opener: Callable[..., Any] | None = None) -> None:
-        self._timeout = timeout
-        if opener is None:
-            context = ssl.create_default_context(cafile=ca_file)
-            opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context)).open
-        self._opener = opener
-
-    def __call__(
-        self, method: str, url: str, headers: dict[str, str], body: bytes | None
-    ) -> tuple[int, list[tuple[str, str]], str]:
-        request = urllib.request.Request(url, data=body, headers=headers, method=method)
-        try:
-            with self._opener(request, timeout=self._timeout) as response:
-                return response.status, list(response.headers.items()), response.read().decode("utf-8", "replace")
-        except urllib.error.HTTPError as error:
-            return error.code, list(error.headers.items()), error.read().decode("utf-8", "replace")
 
 
 def check_base_url(base_url: str) -> str:
@@ -64,65 +33,47 @@ def check_base_url(base_url: str) -> str:
 
 
 class ConsoleClient:
-    def __init__(self, base_url: str, workspace: str, http: Http) -> None:
-        self._base = check_base_url(base_url)
-        self._workspace = workspace
-        self._http = http
-        self._cookie: str | None = None
+    """一个会话。请求和 Cookie 交给验收驱动的控制台客户端（``sso`` 把它带进来；只有调控制台的这一步才导入它）。"""
 
-    def _request(self, method: str, path: str, body: dict[str, Any] | None = None) -> tuple[int, list[tuple[str, str]], Any]:
-        headers = {"Accept": "application/json", WORKSPACE_HEADER: self._workspace}
-        if body is not None:
-            headers["Content-Type"] = "application/json"
-        if self._cookie:
-            headers["Cookie"] = self._cookie
-        status, response_headers, raw = self._http(
-            method, self._base + path, headers, json.dumps(body).encode() if body is not None else None
-        )
-        try:
-            document = json.loads(raw) if raw else None
-        except ValueError:
-            document = None
-        return status, response_headers, document
+    def __init__(self, base_url: str, workspace: str, transport: Transport) -> None:
+        from .sso import Agent, Console
+
+        self._console = Console(Agent(transport, user_agent="coa-wiring"), check_base_url(base_url), workspace)
 
     @staticmethod
     def _error(what: str, status: int, document: Any) -> ConsoleError:
         code = document.get("code") if isinstance(document, dict) else None
         return ConsoleError(f"{what}: HTTP {status}" + (f" ({code})" if code else ""))
 
+    def _object(self, what: str, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        response = self._console.call(method, path, body)
+        document = response.json()
+        if response.status != 200 or not isinstance(document, dict):
+            raise self._error(what, response.status, document)
+        return document
+
     def login(self, username: str, password: str) -> None:
-        status, headers, document = self._request("POST", "/api/auth/login", {"username": username, "password": password})
-        if status != 200:
-            raise self._error("登录", status, document)
-        jar = http.cookies.SimpleCookie()
-        for name, value in headers:
-            if name.lower() == "set-cookie":
-                jar.load(value)
-        if not jar:
+        response = self._console.login_local(username, password)
+        if response.status != 200:
+            raise self._error("登录", response.status, response.json())
+        # 按名字找，不按“发到 / 的请求带哪些”：后端的会话 Cookie 是 Path=/api，发到 / 的请求不带它（验收驱动也这样取）
+        if self._console.session_cookie() is None:
             raise ConsoleError("登录: 响应里没有会话 Cookie")
-        self._cookie = "; ".join(f"{name}={morsel.value}" for name, morsel in jar.items())
 
     def platform_gateway_ids(self) -> list[str]:
         """这个控制台自己的（平台）网关的 ID。只读。用来确认控制台属于哪套环境。"""
-        status, _, document = self._request("GET", "/api/registry/import-gateway/preview")
-        if status != 200 or not isinstance(document, dict) or not isinstance(document.get("gateways"), list):
-            raise self._error("读导入预览", status, document)
+        document = self._object("读导入预览", "GET", "/api/registry/import-gateway/preview")
+        if not isinstance(document.get("gateways"), list):
+            raise self._error("读导入预览", 200, document)
         return [str(item.get("gateway_id")) for item in document["gateways"] if isinstance(item, dict) and item.get("platform") is True]
 
     def import_gateway(self, gateway_id: str, target_ids: list[str]) -> dict[str, Any]:
         """导入，并让已有的记录跟上网关现在列出的工具（``refresh``）。不删记录。"""
-        status, _, document = self._request(
-            "POST", "/api/registry/import-gateway", {"gateway_id": gateway_id, "target_ids": target_ids, "refresh": True}
-        )
-        if status != 200 or not isinstance(document, dict):
-            raise self._error("导入网关目标", status, document)
-        return document
+        body = {"gateway_id": gateway_id, "target_ids": target_ids, "refresh": True}
+        return self._object("导入网关目标", "POST", "/api/registry/import-gateway", body)
 
     def record(self, record_id: str) -> dict[str, Any]:
-        status, _, document = self._request("GET", f"/api/registry/records/{urllib.parse.quote(record_id, safe='')}")
-        if status != 200 or not isinstance(document, dict):
-            raise self._error("读目录记录", status, document)
-        return document
+        return self._object("读目录记录", "GET", f"/api/registry/records/{urllib.parse.quote(record_id, safe='')}")
 
 
 def record_tools(record: dict[str, Any]) -> list[dict[str, Any]] | None:

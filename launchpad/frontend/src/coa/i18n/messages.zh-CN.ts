@@ -380,8 +380,13 @@ export const MESSAGES_ZH_CN = {
   "Read-only use of the six MCP tools by a service identity. Granting it shares the namespace with everyone who can use the gateway that calls the service runtime, outside per-user restrictions":
     "供服务身份只读使用六个 MCP 工具。授予它等于把这个数据域共享给所有能用那个网关的人，不受按人的限制",
   "Confirm revoke": "确认撤销",
+  "Are you sure you want to revoke access for {count} principal?":
+    "确定要撤销 {count} 个主体的访问权限吗？",
   "Are you sure you want to revoke access for {count} principals?":
     "确定要撤销 {count} 个主体的访问权限吗？",
+  "an unnamed principal": "未命名的主体",
+  "Reading the console's accounts. Try again in a moment.":
+    "正在读取控制台的账户，请稍后再试。",
   Principal: "主体",
   "Granted by": "授权人",
   "Granted at": "授权时间",
@@ -2578,12 +2583,12 @@ export const MESSAGES_ZH_CN = {
     "使用数据域 {namespaceId}，列出你能看到的指标。",
   "List the metrics you can see. (Open a namespace first so the agent has an id to scope to.)":
     "列出你能看到的指标。（请先打开一个数据域，这样 Agent 才有可用于限定范围的 ID。）",
-  "Connect an MCP client (Kiro, Claude Code, Claude Desktop, Cursor, or any streamable-http client) to this deployment's Model Context Protocol server.":
-    "将 MCP 客户端（Kiro、Claude Code、Claude Desktop、Cursor 或任何 streamable-http 客户端）连接到此部署的 Model Context Protocol 服务器。",
+  "Connect an MCP client (Amazon Quick, Kiro, Claude Code, Claude Desktop, Cursor, or any streamable-http client) to this deployment's Model Context Protocol server.":
+    "将 MCP 客户端（Amazon Quick、Kiro、Claude Code、Claude Desktop、Cursor 或任何 streamable-http 客户端）连接到此部署的 Model Context Protocol 服务器。",
   "Each request is signed in with your own browser login at the identity source (OpenID Connect with PKCE). The bundled proxy opens a browser the first time, then keeps you signed in for 30 days — no passwords stored, and your access and the audit log reflect you, not a shared account.":
     "每个请求都使用你自己在身份源的浏览器登录（OpenID Connect + PKCE）。随附的代理程序首次使用时会打开浏览器，之后 30 天内保持登录 — 不保存密码，访问权限和审计日志对应的是你本人，而不是共享账户。",
-  "MCP clients that run in a cloud service, such as Amazon Quick's cloud connectors, cannot connect to this environment for now: the entry's certificate is issued by this environment's own CA, and the entry accepts only the ID token of the proxy's sign-in. Clients that run on your own computer connect through the proxy below.":
-    "在云上运行的 MCP 客户端（例如 Amazon Quick 的云端连接器）暂时连不上本环境：入口的证书由本环境自己的 CA 签发，入口也只接受代理程序登录得到的 ID 令牌。在你自己电脑上运行的客户端，经下面的代理程序接入。",
+  "Clients that run on your own computer connect through the proxy below. Amazon Quick connects through a local connector of its desktop app. MCP clients that run in a cloud service, such as Quick's cloud connectors, cannot connect to this environment for now. The entry's certificate is issued by this environment's own CA, and the entry accepts only the ID token of the proxy's sign-in.":
+    "在你自己电脑上运行的客户端，经下面的代理程序接入。Amazon Quick 经它桌面版的本地连接器接入。在云上运行的 MCP 客户端（例如 Quick 的云端连接器）暂时连不上本环境。入口的证书由本环境自己的 CA 签发，入口也只接受代理程序登录得到的 ID 令牌。",
   "1. Before you start": "1. 开始之前",
   "One-time prerequisites. Download the proxy source below (no repo access needed) and build it, or build it from a repo checkout.":
     "一次性的前置条件。下载下方的代理程序源码（无需代码仓库访问权限）并构建，或者从代码仓库检出中构建。",
@@ -2617,6 +2622,32 @@ export const MESSAGES_ZH_CN = {
     "选择你的客户端，将 command 指向构建好的代理程序路径，然后粘贴。地址已按此部署预先填好；请将 SCL_CA_FILE 设为你保存 CA 证书的位置。",
   "Add to {file}.": "添加到 {file}。",
   "Copy Kiro MCP configuration": "复制 Kiro MCP 配置",
+  "Use a local connector of the Amazon Quick desktop app. In the app, open Customize → Connectors → Create → Local connector. The menu names follow the AWS documentation and may differ in your version of Quick.":
+    "用 Amazon Quick 桌面版的本地连接器接入。在桌面版里打开 Customize → Connectors → Create → Local connector。菜单的名字照 AWS 文档写，以你的 Quick 版本为准。",
+  "Find where node is installed. Run {command} in a terminal and use the path it prints as the command. Under a version manager such as fnm or nvm, {which} prints a path that is only valid in that terminal.":
+    "找到 node 的安装路径。在终端里运行 {command}，把它打印的路径填作命令。用 fnm、nvm 这类版本管理器时，{which} 打印的路径只在那个终端里有效，不要用它。",
+  "To import the configuration below, save it as a file such as {file}, choose {import}, and enter the file's path. In the file, replace {node} with the path from step 1 and {proxy} with the absolute path of your built proxy.":
+    "要导入下面的配置，把它存成一个文件，例如 {file}，选 {import}，再填上这个文件的路径。文件里的 {node} 换成第 1 步得到的路径，{proxy} 换成你构建好的代理程序的绝对路径。",
+  "Copy the configuration file for Amazon Quick":
+    "复制给 Amazon Quick 的配置文件",
+  "To fill in the fields by hand instead, choose {local}. Enter coa as {name}, the path from step 1 as {command}, and the absolute path of your built proxy as {arguments}. Add these environment variables with {add}:":
+    "要手工填写，就选 {local}。{name} 填 coa，{command} 填第 1 步得到的路径，{arguments} 填你构建好的代理程序的绝对路径。再用 {add} 逐个加上这些环境变量：",
+  "Copy the environment variables for Amazon Quick":
+    "复制给 Amazon Quick 的环境变量",
+  "Either way, set {timeout} to 300. The first start waits while you sign in in the browser, and the default of 30 seconds is too short.":
+    "两种填法都把 {timeout} 设成 300。第一次启动要等你在浏览器里登录，默认的 30 秒不够。",
+  "Quick gives a local command only part of its environment. {path} in the configuration lets the proxy find {uvx}. If {which} prints a directory that is not in it, add that directory at the front.":
+    "Quick 只给本地命令一部分环境变量。配置里的 {path} 让代理程序找得到 {uvx}。如果 {which} 打印的目录不在其中，把这个目录加到最前面。",
+  "The first time, and after a while without use, run the proxy once in a terminal before you open Quick: {command} with the same environment variables. It downloads the Python dependencies of its bridge, which can take longer than Quick waits for a connector to start. When it prints {signedIn} and a line with {ok}, press Ctrl+C. In mainland China, set {index} to the address of the PyPI mirror you use, in the terminal and among the connector's environment variables.":
+    "第一次用，或者隔了一段时间再用时，先在终端里手工运行一次代理，再打开 Quick：用同样的环境变量运行 {command}。它要下载桥接程序的 Python 依赖，可能比 Quick 等连接器启动的时间还长。看到它打出 {signedIn} 和一行带 {ok} 的输出，就按 Ctrl+C。在中国内地，把 {index} 设成你用的 PyPI 镜像地址，终端里和连接器的环境变量里都设。",
+  "If Quick says that the client session is not running, one of two things happened: the dependencies were still downloading, or the proxy stopped after its sign-in expired. Close the connector and open it again. If that does not help, run the proxy in a terminal as in the step above and read what it prints.":
+    "Quick 报“客户端会话没有在运行”时，一般是两种情况：依赖还没下完，或者代理在登录到期之后退出了。关掉连接器再打开。还不行，就照上一步在终端里运行一次代理，看它打出的内容。",
+  "In a Quick chat, give it the namespace id first. The tools take the id, not the name. The id is under Active namespace in step 3. Start like this:":
+    "在 Quick 的对话里先告诉它数据域 ID。工具要的是 ID，不是名字。ID 见第 3 步的“当前数据域”。可以这样开头：",
+  "Use the coa connector to answer data questions. The namespace id is {namespaceId}. Pass this id to its tools, not the name. Start by listing the metrics you can see.":
+    "请用 coa 连接器回答数据问题。数据域 ID 是 {namespaceId}。调用工具时传这个 ID，不要传名字。先列出你能看到的指标。",
+  "<namespace id>": "<数据域 ID>",
+  "Copy the opening message for Amazon Quick": "复制给 Amazon Quick 的开场白",
   "Run from your terminal (registers the server globally).":
     "在终端中运行（全局注册该服务器）。",
   "Copy the claude mcp add command": "复制 claude mcp add 命令",
@@ -2648,8 +2679,8 @@ export const MESSAGES_ZH_CN = {
   "{title} Your own account is now your identity (not a shared account), so you only see namespaces you are granted. Ask a namespace owner to grant your account, or switch to a namespace you own.":
     "{title}你自己的账户现在就是你的身份（而不是共享账户），所以你只能看到已授权给你的数据域。请数据域的所有者给你的账户授权，或切换到你拥有的数据域。",
   "Tools stop working mid-session.": "工具在会话中途停止工作。",
-  "{title} The PKCE session lasts 30 days and refreshes silently; if it lapses after long inactivity, the next call reopens the browser login. To force a fresh login, delete {file}.":
-    "{title}PKCE 会话有效期为 30 天，并会自动静默刷新；如果因长时间未使用而失效，下一次调用会重新打开浏览器登录。要强制重新登录，请删除 {file}。",
+  "{title} The proxy renews its token by itself while it runs, so a client can keep it connected for days. The sign-in ends after 24 hours without use, or 30 days after you signed in. A tool call then fails with “Your sign-in has expired: reconnect this connector to sign in again.” Reconnect the connector or restart the client, then sign in again in the browser. To force a fresh login, delete {file}.":
+    "{title}代理程序运行时会自己续上令牌，客户端可以一连几天保持连接。登录本身在 24 小时没有使用、或登录满 30 天后结束，这时工具调用会失败并提示“登录已过期，请重新连接这个连接器以重新登录”。请重新连接这个连接器或重启客户端，再在浏览器里登录。要强制重新登录，请删除 {file}。",
   "Connection details": "连接详情",
   "Reference values. Expand only if you are hand-assembling a request.":
     "参考值。仅在需要手工拼装请求时展开。",
@@ -2745,8 +2776,8 @@ export const MESSAGES_ZH_CN = {
   "The namespaces you create (platform role)": "你自己建的数据域（平台角色）",
   "One namespace": "单个数据域",
   "Download checksum (.sha256)": "下载校验文件（.sha256）",
-  "{tool}, which provides {command}: after you sign in, the proxy starts its bridge with it. Install it before the first run; without it the proxy stops after the sign-in with “uvx not found”.":
-    "{tool}（它提供 {command}）：登录之后，代理程序用它启动桥接程序。请在第一次运行前装好；没有它，代理程序会在登录成功后报“uvx not found”并停下。",
+  "{tool}, which provides {command}: the proxy starts its bridge with it. Install it before the first run. Without it the proxy stops before the sign-in, opens no browser, and says where it looked for uvx.":
+    "{tool}（它提供 {command}）：代理程序用它启动桥接程序。请在第一次运行前装好。没有它，代理程序在登录之前就停下，不打开浏览器，并说明在哪些目录里找过 uvx。",
   "What is {metric}?": "{metric}是多少？",
   "Ask in one sentence: a number (“total order amount last month”), a breakdown (“orders by status”), or what a document says (“how long may a return take”).":
     "用一句话提问就行：问一个数（“上个月的订单总额是多少”）、问分组（“各状态的订单各有多少”），或问文档里怎么规定（“退货最长可以多久”）。",

@@ -6473,7 +6473,8 @@
     },
     "origin": {
       "console": "Asked for in the console",
-      "pairing": "A program was paired"
+      "pairing": "A program was paired",
+      "channel": "Feishu binding"
     },
     "machine": "Machine (as reported by the program): {{host}}",
     "neverUsed": "Never",
@@ -6533,7 +6534,9 @@
       "confirmedTitle": "Connected",
       "confirmedBody": "The program now has an access credential of your account. You can go back to it; this page can be closed. The credential is in the list, where you can revoke it at any time.",
       "toList": "Open the credential list",
-      "noWorkspace": "Select a workspace first."
+      "noWorkspace": "Select a workspace first.",
+      "notChannel": "This is not a Feishu bot's binding. Once confirmed, this program can call every Agent you can see, as you, for up to {{days}} days.",
+      "toBind": "To bind a Feishu bot, go here"
     },
     "errors": {
       "title": "Not confirmed",
@@ -6550,8 +6553,36 @@
       "api_access.provider_unavailable": "Unified sign-in returned nothing to keep the credential on. Tell an administrator.",
       "auth.oidc_invalid_token": "Unified sign-in did not confirm that you entered your password just now. Nothing was confirmed; try again.",
       "workspace.not_found": "You have no access to this workspace.",
+      "channel.binding_not_found": "No binding request is waiting with this code. It may have expired: send the bot a message in Feishu to get a new one.",
+      "channel.no_environment_grant": "Your account has no access to the workspace this bot answers in. Ask an administrator.",
       "other": "The request was not confirmed ({{code}}). Try again or tell an administrator."
-    }
+    },
+    "bind": {
+      "title": "Bind Feishu",
+      "desc": "A bot in Feishu asks to bind your account to a Feishu user. Once bound, what that Feishu user asks the bot in a direct chat is answered with your own access.",
+      "enterTitle": "Enter the binding code the bot sent you",
+      "codeLabel": "Binding code",
+      "codeHint": "Ten letters, for example BCDFG-HJKLM. The eight-letter code of a program does not work here.",
+      "lookUp": "Look up",
+      "warnTitle": "Confirm only a binding you started in Feishu yourself",
+      "warnBody": "Confirm only if you wrote to this bot in Feishu yourself just now, and both the binding code below and the end of the Feishu id ({{sender}}) are the ones in the bot's reply. If somebody sent you this code, decline: once you confirm and hand the number back, that person's Feishu can ask this Agent as you for up to {{days}} days.",
+      "bot": "Bot (a Feishu channel registered in this environment)",
+      "agent": "Agent that answers",
+      "workspace": "Workspace",
+      "sender": "End of the requester's Feishu id",
+      "at": "Requested at",
+      "checkbox": "I asked the bot for this binding code in Feishu myself just now, and the end of the id matches.",
+      "confirm": "Confirm and enter my password",
+      "deny": "Decline",
+      "denied": "Declined. The bot will not bind your account.",
+      "other": "Enter another binding code",
+      "numberTitle": "Send this number back in Feishu",
+      "numberBody": "Go back to your direct chat with “{{bot}}” in Feishu and send it the 6 digits below.",
+      "numberWarnTitle": "Send it to the bot only, tell nobody",
+      "numberWarnBody": "Once the number is sent back, Feishu user {{sender}} can ask as you for up to {{days}} days. Do not post it in a group, send it to a colleague or type it into another page. Other Feishu users your account was bound to on this bot are unbound and told so.",
+      "numberEnds": "The number is good until {{time}}; {{tries}} tries are left."
+    },
+    "channelSource": "{{name}} · Feishu user {{sender}}"
   },
   "evalWizard": {
     "title": "Generate an evaluation plan",

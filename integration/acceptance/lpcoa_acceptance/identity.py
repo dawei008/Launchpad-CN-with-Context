@@ -138,7 +138,9 @@ def end_user(ctx: Any, it: Item, tool: str = TOOL) -> None:
     # 网关上有没有拦截器（只读）：没挂就谁也读不了数，这一项在这里停下，什么都还没有改
     behind = wiring_steps.gateway_has_interceptor(wiring_gateway.find_gateway(ctx.deps.aws("bedrock-agentcore-control"), ids.gateway_name))
     it.highlight("the gateway carries the interceptor (who refuses a call that names nobody)", "yes: the interceptor" if behind else "no")
+    # 过的时候只记看到了什么：没挂时的那几句原样打在 [ok] 后面，读起来像没挂
     it.require("gateway.carries_the_interceptor", behind,
+               {"found": "the gateway has an interceptor attached"} if behind else
                {"found": "the gateway has no interceptor attached",
                 "what it means": "a person's data token reaches COA only through the interceptor, so no agent and no console call reads data here: "
                                  f"COA refuses every call ({NO_USER}, reason {INTERCEPTOR_MISSING_REASON})",

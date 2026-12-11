@@ -265,6 +265,64 @@ def test_the_refusal_of_namespaces_ends_with_where_they_are_written(values: dict
     assert "开放哪个数据域不是部署配置，把这一项去掉" in problem
 
 
+def _identity(values: dict[str, str], **changes: object) -> str:
+    (item,) = json.loads(values["SCL_MCP_SERVICE_IDENTITIES"])
+    item = {key: value for key, value in {**item, **changes}.items() if value is not None}
+    return json.dumps([item], separators=(",", ":"))
+
+
+def test_who_seals_a_persons_token_and_the_keys_alias_come_from_the_environments_names(values: dict[str, str]) -> None:
+    """1.0.11 起服务身份里的两项不用人起名：加密的是控制台主机的角色（名字是主机栈的模板定的），别名带控制台的环境名。"""
+    assert guard.user_token_key(values) == {
+        "userTokenSealerRoleArn": f"arn:aws-cn:iam::{fakes.ACCOUNT}:role/launchpad-cn-ops-{fakes.REGION}-v3",
+        "userTokenKeyAlias": "alias/launchpad-coa-user-token-v3",
+    }
+    # 控制台的环境名另起时跟着它，不跟数据服务的环境名
+    other = {**values, "LPCOA_LAUNCHPAD_ENV": "c2"}
+    assert guard.user_token_key(other)["userTokenKeyAlias"] == "alias/launchpad-coa-user-token-c2"
+    assert guard.user_token_key(other)["userTokenSealerRoleArn"].endswith(f"role/launchpad-cn-ops-{fakes.REGION}-c2")
+    for missing in ("LPCOA_GATEWAY_ROLE_ARN", "LPCOA_REGION", "LPCOA_LAUNCHPAD_ENV"):
+        assert guard.user_token_key({name: value for name, value in values.items() if name != missing}) is None
+    assert guard.static_problems(values) == []
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"userTokenSealerRoleArn": None, "userTokenKeyAlias": None},  # 1.0.10 及以前的部署输入
+        {"userTokenKeyAlias": None},
+        {"userTokenSealerRoleArn": None},
+        {"userTokenSealerRoleArn": fakes.GATEWAY_ROLE},  # 网关角色不是加密的那个角色
+        {"userTokenSealerRoleArn": fakes.HOST_ROLE.replace("-v3", "-v4")},  # 另一套环境的主机
+        {"userTokenSealerRoleArn": fakes.HOST_ROLE.replace(fakes.ACCOUNT, "111122223333")},
+        {"userTokenKeyAlias": "alias/launchpad-coa-user-token-v4"},
+        {"userTokenKeyAlias": "alias/aws/ssm"},
+    ],
+)
+def test_a_service_identity_without_this_environments_sealer_and_alias_is_refused_with_the_whole_line(
+    values: dict[str, str], changes: dict[str, object]
+) -> None:
+    """没有这两项 COA 不建那把钥，控制台封的还是明文令牌。拒绝里带着改好的整行：一行 JSON 手改容易错。"""
+    good = values["SCL_MCP_SERVICE_IDENTITIES"]
+    values["SCL_MCP_SERVICE_IDENTITIES"] = _identity(values, **changes)
+    (problem,) = [problem for problem in guard.static_problems(values) if "userTokenSealerRoleArn" in problem]
+    assert "userTokenSealerRoleArn 和 userTokenKeyAlias" in problem and "1.0.11" in problem
+    head, _, line = problem.partition("整项应当是：SCL_MCP_SERVICE_IDENTITIES='")
+    assert head and line.endswith("'") and "\n" not in line
+    # 给出的是一整行 JSON，内容就是这套环境该有的那一项；照着改，就过了
+    assert json.loads(line[:-1]) == json.loads(good)
+    values["SCL_MCP_SERVICE_IDENTITIES"] = line[:-1]
+    assert guard.static_problems(values) == []
+
+
+def test_the_corrected_line_keeps_everything_else_of_the_identity(values: dict[str, str]) -> None:
+    values["SCL_MCP_SERVICE_IDENTITIES"] = _identity(values, userTokenKeyAlias=None, maxResults=40, allowedModes=["sql"])
+    (problem,) = guard.static_problems(values)
+    (fixed,) = json.loads(problem.split("='", 1)[1][:-1])
+    assert fixed["maxResults"] == 40 and fixed["allowedModes"] == ["sql"]
+    assert fixed["userTokenKeyAlias"] == "alias/launchpad-coa-user-token-v3"
+
+
 def test_a_host_address_that_is_the_entrys_is_told_where_the_hosts_own_comes_from(values: dict[str, str]) -> None:
     """主机的地址填成了入口的：说主机自己的地址从哪里来。地址栈有主机的地址时是它的输出，没有时是主机栈的输出。"""
     values["SCL_LAUNCHPAD_HOST_ADDRESS"] = fakes.ENTRY_IP

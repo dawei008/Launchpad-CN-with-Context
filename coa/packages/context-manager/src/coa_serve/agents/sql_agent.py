@@ -44,7 +44,7 @@ import structlog
 from coa_common.llm.redact import redact
 from coa_common.llm.strands_model import build_strands_openai_model
 
-from ..config import env_with_legacy_name
+from ..config import read_env
 from ..deadline import Deadline
 from ..exceptions import AccessDeniedError
 from ..llm_usage import REASON_AGENT_ABNORMAL_EXIT, CallHandle, LlmUsageTracker, current_tracker, record_usage
@@ -108,7 +108,7 @@ def _resolve_prefetch_schemas() -> int:
     try:
         return max(
             0,
-            int(env_with_legacy_name("SERVE_DEEP_REASONING_PREFETCH_SCHEMAS", str(_DEFAULT_PREFETCH_SCHEMAS))),
+            int(read_env("SERVE_DEEP_REASONING_PREFETCH_SCHEMAS", str(_DEFAULT_PREFETCH_SCHEMAS))),
         )
     except (TypeError, ValueError):
         return _DEFAULT_PREFETCH_SCHEMAS
@@ -116,21 +116,21 @@ def _resolve_prefetch_schemas() -> int:
 
 def _resolve_exec_timeout() -> int:
     try:
-        return max(5, int(env_with_legacy_name("SERVE_DEEP_REASONING_EXEC_TIMEOUT_S", str(_DEFAULT_EXEC_TIMEOUT_S))))
+        return max(5, int(read_env("SERVE_DEEP_REASONING_EXEC_TIMEOUT_S", str(_DEFAULT_EXEC_TIMEOUT_S))))
     except (TypeError, ValueError):
         return _DEFAULT_EXEC_TIMEOUT_S
 
 
 def _resolve_max_executions() -> int:
     try:
-        return max(1, int(env_with_legacy_name("SERVE_DEEP_REASONING_MAX_EXECUTIONS", str(_DEFAULT_MAX_EXECUTIONS))))
+        return max(1, int(read_env("SERVE_DEEP_REASONING_MAX_EXECUTIONS", str(_DEFAULT_MAX_EXECUTIONS))))
     except (TypeError, ValueError):
         return _DEFAULT_MAX_EXECUTIONS
 
 
 def _intent_review_enabled() -> bool:
     """True when SERVE_DEEP_REASONING_INTENT_REVIEW is set to a truthy value (env-only)."""
-    return env_with_legacy_name("SERVE_DEEP_REASONING_INTENT_REVIEW").strip().lower() in ("1", "true", "on", "yes")
+    return read_env("SERVE_DEEP_REASONING_INTENT_REVIEW").strip().lower() in ("1", "true", "on", "yes")
 
 
 AGENT_SYSTEM_PROMPT = """\

@@ -309,6 +309,14 @@ class Client:
         """Ask for a credential, have the person confirm it, keep it. Returns the entry."""
         status, headers, opened = self._send("POST", "/v1/auth/pairings", {
             "client_name": CLIENT_NAME, "client_host": socket.gethostname()[:128]})
+        if (status == 422 and isinstance(opened, dict)
+                and isinstance(opened.get("detail"), dict)
+                and opened["detail"].get("field") == "client_host"):
+            # The console does not take this machine's name — it reads like a chat bot's
+            # (my-bot, robotics-lab) or holds letters the console does not show. A person
+            # cannot always rename a machine: pair without saying where the program runs.
+            status, headers, opened = self._send("POST", "/v1/auth/pairings", {
+                "client_name": CLIENT_NAME})
         if status != 200 or not isinstance(opened, dict):
             raise self._error(status, headers, opened)
         self.out(say("pair_intro", minutes=max(1, int(opened["expires_in"]) // 60)))

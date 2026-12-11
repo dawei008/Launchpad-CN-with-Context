@@ -12,15 +12,14 @@ from typing import Any
 
 from coa_common.constants import validate_namespace_id
 from coa_common.dao import DynamoDBDAO
-from coa_common.language_tags import effective_namespace_language
 from coa_common.response import api_response
 from coa_control_plane_server.models.update_namespace_request_content import (
     UpdateNamespaceRequestContent,
 )
 from pydantic import ValidationError
 
-from .source_count import source_count_of
 from .validation_errors import format_validation_error
+from .view import namespace_view
 
 _ns_dao: DynamoDBDAO | None = None
 
@@ -77,20 +76,4 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     _get_ns_dao().update(key={"PK": f"NS#{namespace_id}", "SK": "METADATA"}, update_fields=update_fields)
 
     updated = _get_ns_dao().get({"PK": f"NS#{namespace_id}", "SK": "METADATA"})
-    ns = {
-        "namespaceId": updated.get("namespaceId"),
-        "name": updated.get("name"),
-        "displayName": updated.get("displayName"),
-        "description": updated.get("description"),
-        "owner": updated.get("owner"),
-        "status": updated.get("status"),
-        "language": effective_namespace_language(updated),
-        "dataZoneProjectId": updated.get("dataZoneProjectId"),
-        "sourceCount": source_count_of(updated),
-        "createdAt": updated.get("createdAt"),
-        "updatedAt": updated.get("updatedAt"),
-        "athenaWorkgroupName": updated.get("athenaWorkgroupName"),
-    }
-    ns = {k: v for k, v in ns.items() if v is not None}
-
-    return api_response(200, {"namespace": ns})
+    return api_response(200, {"namespace": namespace_view(updated)})

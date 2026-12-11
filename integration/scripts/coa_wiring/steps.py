@@ -311,8 +311,8 @@ PERSON_NEEDED = (
 def _named(ids: Identifiers) -> dict[str, Any]:
     """读数据的调用带的参数：点名 ``--namespace-id``。
 
-    开放给 Agent 的数据域多于一个时，专用服务要求每次调用点名数据域，而且先看这一项、后看身份：不带的调用不管
-    带没带用户令牌，答的都是“要点名数据域”。只开放一个时点名它和不带是一回事，所以一律点名。
+    1.0.11 起专用服务只按数据域 ID 读数据：不带的调用验过身份之后回一份可选的数据域清单，开放一个时也一样。
+    1.0.10 在开放的多于一个时答“要点名数据域”，开放一个时替调用用那一个。所以一律点名。
     """
     return {"namespaceId": ids.namespace_id} if ids.namespace_id else {}
 
@@ -331,7 +331,7 @@ def _why_no_data(ids: Identifiers, login: str, text: str) -> str:
             f"{domain}没有开放给 Agent（或者这个 ID 不是一个数据域的 ID）。在控制台里打开它的页面，把它开放给 Agent；"
             "或者把部署输入里的 LPCOA_NAMESPACE_ID 改成一个已经开放、测试账户在上面有授权的数据域。然后重跑这一步"
         )
-    if coa.NAMESPACE_REQUIRED_TEXT in text:
+    if coa.NAMESPACE_REQUIRED_TEXT in text or coa.NAMESPACE_CHOICE_TEXT in text:
         return (
             "调用点名了数据域，专用服务却说没有点名：参数没有到专用服务（控制台的“试调一个工具”或网关没有把参数带过去）。"
             "这不是输入的问题，把这一步的结果文件交给维护的人"
@@ -598,7 +598,8 @@ def check_pin(ids: Identifiers, deps: Deps, report: Report, *, probe_tool: str, 
         rows.append(result.row)
         return result
 
-    baseline = call("baseline", {}, again_if_cut=True)
+    # 基线和恢复之后点名原来那个数据域：1.0.11 起没带数据域 ID 的调用什么都不读，只回一份清单。
+    baseline = call("baseline", _named(ids), again_if_cut=True)
     report.check("baseline.succeeded", baseline.admitted, expected=f"改之前调用过了“开放”这一关（{probe.passes}）", actual=baseline.shown)
     if not report.ok:
         return
@@ -654,12 +655,12 @@ def check_pin(ids: Identifiers, deps: Deps, report: Report, *, probe_tool: str, 
             )
     finally:
         _restore_pin(ids, initializer, table, report, original=original, by=by, wrote=wrote, nowhere=nowhere)
-    result = call("restored 1", {})
+    result = call("restored 1", _named(ids))
     for attempt in range(2, attempts + 1):
         if result.admitted:
             break
         deps.sleep(5)
-        result = call(f"restored {attempt}", {})
+        result = call(f"restored {attempt}", _named(ids))
     report.check("restored.call_succeeds", result.admitted, expected=f"恢复后的调用重新过了“开放”这一关（{probe.passes}）", actual=result.shown)
     after = _read_pin(table)
     report.equal("restored.readback", original, "读不到控制项" if after is None else after)
@@ -1169,6 +1170,12 @@ def smoke_user_token(
         report.equal(f"{label}.http", 200, http)
         if succeeds:
             report.check(f"{label}.succeeded", http == 200 and is_error is False, expected="isError 为假", actual=shown, detail=why)
+            # 不是错误、却一行数据也没读：专用服务回的是可选的数据域清单，点名的数据域没有到它那里
+            report.check(
+                f"{label}.read_named_domain", coa.NAMESPACE_CHOICE_TEXT not in text,
+                expected="读的是点名的数据域，不是一份可选的数据域清单", actual=text[:_HEAD],
+                detail=_why_no_data(ids, login, text),
+            )
             return
         report.check(f"{label}.refused", http == 200 and is_error is True, expected="isError 为真", actual=shown, detail=why)
         assert code is not None

@@ -191,6 +191,9 @@ def test_behind_the_interceptor_the_built_in_administrator_is_refused_by_it_and_
     assert code == 0, out
     result, checks = result_of(files, "r1", items.COA_TOOLS), checks_of(files)
     assert result["highlights"]["the gateway carries the interceptor (who refuses a call that names nobody)"] == "yes: the interceptor"
+    # 过了的那一条记的是看到了什么，不是没挂时才该说的话
+    carried = checks["gateway.carries_the_interceptor"]
+    assert carried["status"] == "pass" and "no interceptor" not in json.dumps(carried["detail"]), carried
     assert passed(checks, "no_user_token.call_is_refused", "no_user_token.refusal_names_the_code",
                   "no_user_token.coa_has_no_line_of_a_call_that_names_nobody")
     # 两个用户的那两次照旧：经拦截器到了 COA，按本人记

@@ -9,7 +9,9 @@ is not an identity that reads data: every tool call says **for whom** it is made
 carrying that user's access token in the MCP request's ``params._meta``:
 
 * ``coa/user-token`` - the access token the calling application obtained for the user
-  at the shared identity provider (audience ``coa-mcp-delegated``);
+  at the shared identity provider (audience ``coa-mcp-delegated``) - encrypted for this
+  runtime (``coa_mcp.sealed_token``: an envelope only this runtime's role can have KMS
+  decrypt) or, until the service identity's control item says ``sealed``, as it is;
 * ``coa/caller-ref`` - what the calling application says about its own side of the
   call: the agent, the conversation, the turn, the entrance, and whom it believes the
   turn is for.
@@ -27,7 +29,9 @@ then lets the call run as that user. The rules:
   reach the calling gateway read it). What the caller states about why it has no user
   (``noUserReason``) chooses the sentence it is told and is written to the audit line;
   no value of it lets a call through;
-* a key that does not hold a valid token: the call is refused;
+* a key that does not hold a valid token: the call is refused - an envelope that does not
+  open (not for this agent, past its time, not decrypted by this runtime's key) included,
+  and a clear token once the control item takes sealed ones only;
 * a valid token: the call runs with that user's grants, inside the pin.
 
 Contract with the calling side: ``docs/cn/interfaces/mcp-service-identity.md`` section 3a.
@@ -58,6 +62,7 @@ from coa_common.auth import (
     verify_delegated_token,
 )
 
+from . import sealed_token
 from .service_mode import ServiceConfig, ServiceRefusal, entry_tls_context, no_redirect_opener
 
 logger = structlog.get_logger(__name__)
@@ -87,7 +92,19 @@ _MESSAGES = {
     "user_inactive": ("user_inactive", "the user's sign-in is no longer valid"),
     "user_check_unavailable": ("unavailable", "the user's identity cannot be confirmed right now"),
     "caller_ref_mismatch": ("caller_ref_mismatch", "the call names another user than its token"),
+    # A token sealed for this runtime (coa_mcp.sealed_token). The caller is shown the codes it
+    # already knows; the audit reason says which check it was.
+    "user_token_not_sealed": ("token_malformed", "the user token is not sealed for this endpoint"),
+    "user_token_sealed_malformed": ("token_malformed", "the sealed user token is not one this endpoint knows"),
+    "user_token_sealed_expired": ("token_expired", "the sealed user token has expired"),
+    "user_token_sealed_binding": ("caller_ref_mismatch", "the sealed user token was made for another agent or user"),
+    "user_token_sealed_invalid": ("token_invalid", "the sealed user token could not be opened"),
+    "user_token_sealed_unavailable": ("unavailable", "the sealed user token cannot be opened right now"),
 }
+
+# How the token of an accepted call arrived, for the audit line.
+TOKEN_FORM_SEALED = "sealed"
+TOKEN_FORM_CLEAR = "clear"
 NOT_AUTHORIZED_CODE = f"{CODE_PREFIX}not_authorized"
 NO_USER_CODE = f"{CODE_PREFIX}no_user"
 
@@ -252,6 +269,9 @@ class CallIdentity:
 
     user: EndUser
     caller_ref: CallerRef
+    # How this call's token arrived: ``sealed`` (an envelope this runtime had KMS decrypt) or
+    # ``clear``. Of THIS call - the verifier is shared by every call and remembers nothing of one.
+    token_form: str = TOKEN_FORM_CLEAR
 
     @property
     def kind(self) -> str:
@@ -291,9 +311,12 @@ class EndUserVerifier:
         ssm_client: Any | None = None,
         opener_factory: Callable[[Any], Any] | None = None,
         clock: Callable[[], float] = time.time,
+        token_opener: Callable[[bytes, Mapping[str, str]], bytes] | None = None,
     ) -> None:
-        """Nothing is fetched here; ``authorizer``, the client, the opener and the clock exist for tests."""
+        """Nothing is fetched here; ``authorizer``, the client, the openers and the clock exist for tests."""
         self._config = config
+        # How a sealed token is decrypted: KMS, with the keys of the configuration and no other.
+        self._token_opener = token_opener or sealed_token.KmsOpener(lambda: self._config.user_token_keys)
         self._policy = DelegatedTokenPolicy(
             audience=config.user_audience, authorized_parties=frozenset(config.user_authorized_parties)
         )
@@ -319,8 +342,14 @@ class EndUserVerifier:
                 )
             return self._authorizer
 
-    def identify(self, meta: Mapping[str, Any]) -> CallIdentity:
-        """The identity of a call with this ``_meta``, or :class:`ServiceRefusal`."""
+    def identify(self, meta: Mapping[str, Any], *, sealed_only: bool = False) -> CallIdentity:
+        """The identity of a call with this ``_meta``, or :class:`ServiceRefusal`.
+
+        ``sealed_only`` is what the control item this call read says (``ServiceControl``): a
+        clear token is then refused unread. A sealed one is opened first - the agent it was
+        made for, its time, KMS - and what comes out goes through every check a clear token
+        goes through; nothing is skipped for having been sealed.
+        """
         caller_ref = caller_ref_of(meta.get(CALLER_REF_META_KEY))
         if USER_TOKEN_META_KEY not in meta:
             # Nobody is named: refused, whatever the caller states about why.
@@ -329,6 +358,18 @@ class EndUserVerifier:
         token = meta[USER_TOKEN_META_KEY]
         if not isinstance(token, str) or not token or len(token) > MAX_TOKEN_CHARS or token != token.strip():
             raise identity_refusal("user_token_malformed")
+        sealed_context: dict[str, str] | None = None
+        if sealed_token.is_sealed(token):
+            try:
+                token, sealed_context = sealed_token.open_sealed(
+                    token, decrypt=self._token_opener, now=self._clock(), agent_id=caller_ref.agent_id
+                )
+            except sealed_token.SealedTokenError as exc:
+                logger.warning("end_user_sealed_token_rejected", reason=exc.reason)
+                raise identity_refusal(exc.reason) from None
+        elif sealed_only:
+            logger.warning("end_user_sealed_token_rejected", reason="user_token_not_sealed")
+            raise identity_refusal("user_token_not_sealed")
         try:
             claims = verify_delegated_token(self._verifier(), token, self._policy)
         except TokenRejectedError as exc:
@@ -343,6 +384,10 @@ class EndUserVerifier:
         if caller_ref.user_sub != subject:
             logger.warning("end_user_caller_ref_mismatch", stated=caller_ref.user_sub is not None)
             raise identity_refusal("caller_ref_mismatch")
+        if sealed_context is not None and sealed_context["lp:sub"] != sealed_token.subject_digest(subject):
+            # The calling console sealed one person's token under another person's digest.
+            logger.warning("end_user_sealed_token_rejected", reason="user_token_sealed_binding")
+            raise identity_refusal("user_token_sealed_binding")
         self._confirm_active(token, subject, float(claims["exp"]))
         groups = self._verifier().extract_groups(claims)
         return CallIdentity(
@@ -355,6 +400,7 @@ class EndUserVerifier:
                 claims=claims,
             ),
             caller_ref=caller_ref,
+            token_form=TOKEN_FORM_CLEAR if sealed_context is None else TOKEN_FORM_SEALED,
         )
 
     def _confirm_active(self, token: str, subject: str, expires_at: float) -> None:

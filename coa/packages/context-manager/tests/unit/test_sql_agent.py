@@ -777,13 +777,8 @@ class TestEnvKnobs:
         assert mocks["executor"].execute.await_args.kwargs["timeout_seconds"] == 35
 
     @pytest.mark.asyncio
-    async def test_deprecated_serve_agentic_env_knobs_still_honored(self, monkeypatch):
-        """A deployment on the pre-rename names keeps its tuned values.
-
-        Fails if the ``SERVE_AGENTIC_*`` fallback is dropped: the timeout would
-        silently revert to the 35s default instead of the configured 9s, changing
-        behaviour with no error anywhere.
-        """
+    async def test_pre_rename_serve_agentic_env_knobs_are_not_read(self, monkeypatch):
+        """Only the SERVE_DEEP_REASONING_* names are read; the pre-rename names are set nowhere."""
         monkeypatch.delenv("SERVE_DEEP_REASONING_PREFETCH_SCHEMAS", raising=False)
         monkeypatch.delenv("SERVE_DEEP_REASONING_EXEC_TIMEOUT_S", raising=False)
         monkeypatch.setenv("SERVE_AGENTIC_PREFETCH_SCHEMAS", "0")
@@ -793,8 +788,8 @@ class TestEnvKnobs:
         install_fake_strands(lambda tools: _generate_and_execute(tools))
         await _run(agent)
 
-        assert "Candidate tables" not in strands_fake.last_agent.prompt  # 0 = prefetch off
-        assert mocks["executor"].execute.await_args.kwargs["timeout_seconds"] == 9
+        assert "Candidate tables" in strands_fake.last_agent.prompt  # default 3 = on
+        assert mocks["executor"].execute.await_args.kwargs["timeout_seconds"] == 35
 
     @pytest.mark.asyncio
     async def test_new_env_knob_wins_over_deprecated(self, monkeypatch):

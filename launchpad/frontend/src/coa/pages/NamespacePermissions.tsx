@@ -9,7 +9,7 @@
  *
  * Tabs: Members (grant and revoke) and Roles.
  */
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useBreadcrumbTrail } from "@api-hooks/use-breadcrumb-trail";
 import { useCollection } from "@cloudscape-design/collection-hooks";
@@ -20,7 +20,6 @@ import Button from "@cloudscape-design/components/button";
 import FormField from "@cloudscape-design/components/form-field";
 import Header from "@cloudscape-design/components/header";
 import Input from "@cloudscape-design/components/input";
-import Modal from "@cloudscape-design/components/modal";
 import Pagination from "@cloudscape-design/components/pagination";
 import Select from "@cloudscape-design/components/select";
 import type { SelectProps } from "@cloudscape-design/components/select";
@@ -44,7 +43,7 @@ import {
   type ColumnDenylistRow,
 } from "@components/ColumnDenylistEditor";
 import { columnDenylistRowsToMap } from "@utils/grant-overrides";
-import { granteeLabel, personLabel, principalOfInput } from "@utils/person";
+import { granteeLabel } from "@utils/person";
 import { localizePrincipalType } from "@utils/principal-type";
 import {
   grantRoleName,
@@ -57,29 +56,26 @@ import {
   useRegisteredViews,
   type RegisteredView,
 } from "@api-hooks/use-registered-views";
+import {
+  useConsoleAccounts,
+  type ConsoleAccounts,
+} from "@api-hooks/use-console-accounts";
+import { GrantModalFrame, RevokeGrantsModal } from "@components/MemberGrants";
+import {
+  grantedColumns,
+  groupPrincipal,
+  matchCount,
+  personField,
+  personPrincipal,
+  selectGrantLabel,
+  useNextPageAtEnd,
+  useRoleNameMap,
+  useRoleOptions,
+  type Resolved,
+} from "@components/MemberGrants/grants";
 import { useAppI18n } from "../i18n/LocaleProvider";
-import { formatApiTime } from "../../lib/timestamps";
 
 type Translate = ReturnType<typeof useAppI18n>["t"];
-
-/** Formats an ISO timestamp into a localized short date+time string, or "—". */
-function formatDate(iso: string | undefined, locale: string): string {
-  if (!iso) return "—";
-  try {
-    // in the console's display zone, like every other time it shows
-    return (
-      formatApiTime(iso, locale, {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      }) ?? "—"
-    );
-  } catch {
-    return iso;
-  }
-}
 
 /** Muted "state" label used when a restriction is absent (e.g. "All", "None"). */
 function unrestrictedLabel(label: string): React.ReactNode {
@@ -179,6 +175,8 @@ const PermissionsTabs: React.FC<{ namespaceId: string }> = ({
 }) => {
   const { locale, t } = useAppI18n();
   const mayGrant = useDataPermission("grantPermissions", namespaceId);
+  // A person is granted to by login name where the console's accounts can be read.
+  const accounts = useConsoleAccounts({ enabled: !mayGrant.withheld });
   const {
     data: rolesData,
     isLoading: rolesLoading,
@@ -198,7 +196,6 @@ const PermissionsTabs: React.FC<{ namespaceId: string }> = ({
 
   const [grantModalVisible, setGrantModalVisible] = useState(false);
   const [confirmRevokeVisible, setConfirmRevokeVisible] = useState(false);
-  const [revokeError, setRevokeError] = useState<string | null>(null);
   const [selected, setSelected] = useState<GrantSummary[]>([]);
 
   const roles: RoleSummary[] = useMemo(
@@ -210,15 +207,7 @@ const PermissionsTabs: React.FC<{ namespaceId: string }> = ({
     [grantsData],
   );
 
-  const roleNameMap = useMemo(
-    () =>
-      new Map(
-        roles
-          .filter((r) => r.roleId && r.name)
-          .map((r) => [r.roleId!, localizeRoleName(r.roleId, r.name, t)]),
-      ),
-    [roles, t],
-  );
+  const roleNameMap = useRoleNameMap(roles);
 
   const memberColumns = useMemo(
     () => makeMemberColumns(roleNameMap, locale, t),
@@ -260,25 +249,11 @@ const PermissionsTabs: React.FC<{ namespaceId: string }> = ({
     selection: {},
   });
 
-  // Fetch the next API page as the user approaches the end of the loaded set.
-  const pagesCount = paginationProps.pagesCount ?? 1;
-  useEffect(() => {
-    if (
-      paginationProps.currentPageIndex >= pagesCount &&
-      hasNextPage &&
-      !isFetchingNextPage
-    ) {
-      // Errors are surfaced via the query's `error` state (shown in the table
-      // empty/error slot); swallow the rejection to avoid an unhandled promise.
-      fetchNextPage().catch(() => undefined);
-    }
-  }, [
-    paginationProps.currentPageIndex,
-    pagesCount,
+  useNextPageAtEnd(paginationProps, {
     hasNextPage,
     isFetchingNextPage,
     fetchNextPage,
-  ]);
+  });
 
   const roleColumns: TableProps.ColumnDefinition<RoleSummary>[] = [
     {
@@ -303,37 +278,6 @@ const PermissionsTabs: React.FC<{ namespaceId: string }> = ({
       ),
     },
   ];
-
-  const handleRevoke = () => {
-    // Use mutateAsync (not mutate + onSuccess callbacks): a single mutation
-    // observer only retains the last mutate call's callbacks, so concurrent
-    // mutate() calls would leave earlier promises unresolved and the modal
-    // would never close. mutateAsync returns a promise per call instead.
-    Promise.allSettled(
-      selected.map((g) =>
-        deleteGrant.mutateAsync({ namespaceId, grantId: g.grantId }),
-      ),
-    ).then((results) => {
-      // allSettled preserves order, so a rejected result maps back to the
-      // grant at the same index — surface which principals failed.
-      const failed = results
-        .map((r, i) => (r.status === "rejected" ? selected[i]! : null))
-        .filter((g): g is GrantSummary => g !== null);
-      if (failed.length > 0) {
-        setRevokeError(
-          t("Failed to revoke {failed} of {total}: {principals}", {
-            failed: failed.length,
-            total: results.length,
-            principals: failed.map(granteeLabel).join(", "),
-          }),
-        );
-      } else {
-        setRevokeError(null);
-        setSelected([]);
-        setConfirmRevokeVisible(false);
-      }
-    });
-  };
 
   return (
     <>
@@ -363,10 +307,7 @@ const PermissionsTabs: React.FC<{ namespaceId: string }> = ({
                     t("{count} members selected", {
                       count: selectedItems.length,
                     }),
-                  itemSelectionLabel: (_s, g) =>
-                    t("Select grant for {principal}", {
-                      principal: granteeLabel(g) || "—",
-                    }),
+                  itemSelectionLabel: (_s, g) => selectGrantLabel(g, t),
                 }}
                 header={
                   <Header
@@ -410,9 +351,7 @@ const PermissionsTabs: React.FC<{ namespaceId: string }> = ({
                     {...filterProps}
                     filteringAriaLabel={t("Filter members")}
                     filteringPlaceholder={t("Find members")}
-                    countText={t("{count} matches", {
-                      count: filteredItemsCount ?? 0,
-                    })}
+                    countText={matchCount(filteredItemsCount ?? 0, t)}
                   />
                 }
                 pagination={
@@ -458,55 +397,33 @@ const PermissionsTabs: React.FC<{ namespaceId: string }> = ({
 
       <CreateGrantModal
         namespaceId={namespaceId}
+        accounts={accounts}
         roles={roles}
         rolesError={rolesError}
         visible={grantModalVisible}
         onDismiss={() => setGrantModalVisible(false)}
       />
 
-      <Modal
+      <RevokeGrantsModal
         visible={confirmRevokeVisible}
-        onDismiss={() => setConfirmRevokeVisible(false)}
-        header={t("Confirm revoke")}
-        footer={
-          <Box float="right">
-            <SpaceBetween direction="horizontal" size="xs">
-              <Button
-                variant="link"
-                onClick={() => setConfirmRevokeVisible(false)}
-              >
-                {t("Cancel")}
-              </Button>
-              <Button
-                variant="primary"
-                loading={deleteGrant.isPending}
-                onClick={handleRevoke}
-              >
-                {t("Revoke")}
-              </Button>
-            </SpaceBetween>
-          </Box>
+        grants={selected}
+        question={t(
+          selected.length === 1
+            ? "Are you sure you want to revoke access for {count} principal?"
+            : "Are you sure you want to revoke access for {count} principals?",
+          { count: selected.length },
+        )}
+        roleNameMap={roleNameMap}
+        revoke={(g) =>
+          deleteGrant.mutateAsync({ namespaceId, grantId: g.grantId })
         }
-      >
-        <SpaceBetween size="s">
-          {revokeError && (
-            <StatusIndicator type="error">{revokeError}</StatusIndicator>
-          )}
-          <Box>
-            {t(
-              "Are you sure you want to revoke access for {count} principals?",
-              {
-                count: selected.length,
-              },
-            )}
-          </Box>
-          {selected.map((g) => (
-            <Box key={g.grantId} variant="code">
-              {granteeLabel(g)} ({grantRoleName(g.role, roleNameMap, t)})
-            </Box>
-          ))}
-        </SpaceBetween>
-      </Modal>
+        pending={deleteGrant.isPending}
+        onDismiss={() => setConfirmRevokeVisible(false)}
+        onRevoked={() => {
+          setSelected([]);
+          setConfirmRevokeVisible(false);
+        }}
+      />
     </>
   );
 };
@@ -533,16 +450,7 @@ function makeMemberColumns(
       header: t("Role"),
       cell: (g) => grantRoleName(g.role, roleNameMap, t),
     },
-    {
-      id: "grantedBy",
-      header: t("Granted by"),
-      cell: (g) => personLabel(g.grantedBy),
-    },
-    {
-      id: "grantedAt",
-      header: t("Granted at"),
-      cell: (g) => formatDate(g.grantedAt, locale),
-    },
+    ...grantedColumns<GrantSummary>(locale, t),
     {
       id: "allowedTables",
       header: t("Allowed tables"),
@@ -709,6 +617,7 @@ const RegisteredViewsNotice: React.FC<RegisteredViewsNoticeProps> = ({
 
 interface CreateGrantModalProps {
   namespaceId: string;
+  accounts: ConsoleAccounts;
   roles: RoleSummary[];
   rolesError?: Error | null;
   visible: boolean;
@@ -717,20 +626,16 @@ interface CreateGrantModalProps {
 
 const CreateGrantModal: React.FC<CreateGrantModalProps> = ({
   namespaceId,
+  accounts,
   roles,
   rolesError,
   visible,
   onDismiss,
 }) => {
   const { t } = useAppI18n();
-  const principalTypeOptions = useMemo(
-    () => [
-      { value: PrincipalType.USER, label: t("User") },
-      { value: PrincipalType.GROUP, label: t("Group") },
-    ],
-    [t],
+  const [principalType, setPrincipalType] = useState<PrincipalType>(
+    PrincipalType.USER,
   );
-  const [principalType, setPrincipalType] = useState(principalTypeOptions[0]!);
   const [principalId, setPrincipalId] = useState("");
   const [selectedRole, setSelectedRole] = useState<SelectProps.Option | null>(
     null,
@@ -743,21 +648,11 @@ const CreateGrantModal: React.FC<CreateGrantModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const createGrant = useCreateGrant();
 
-  const roleOptions = useMemo<SelectProps.Option[]>(
-    () =>
-      roles
-        .filter((r) => r.roleId && r.name)
-        .map((r) => ({
-          value: r.roleId!,
-          label: localizeRoleName(r.roleId, r.name, t),
-          description: localizeRoleDescription(r.roleId, r.description, t),
-        })),
-    [roles, t],
-  );
+  const roleOptions = useRoleOptions(roles);
 
   React.useEffect(() => {
     if (visible) {
-      setPrincipalType(principalTypeOptions[0]!);
+      setPrincipalType(PrincipalType.USER);
       setPrincipalId("");
       setSelectedRole(null);
       setTableAllowlist([]);
@@ -765,25 +660,16 @@ const CreateGrantModal: React.FC<CreateGrantModalProps> = ({
       setAllowedMetrics([]);
       setError(null);
     }
-  }, [visible, principalTypeOptions]);
+  }, [visible]);
 
   /** The principal to grant to, or the reason there is none. */
-  const resolvePrincipal = (): { principal: string } | { problem: string } => {
+  const resolvePrincipal = (): Resolved => {
+    if (principalType === PrincipalType.USER)
+      return personPrincipal(principalId, accounts, t);
+    const group = groupPrincipal(principalId);
     if (!principalId.trim()) return { problem: t("Principal ID is required") };
-    if (principalType.value === PrincipalType.USER) {
-      // An address as typed; a login name is the account without a mailbox
-      // that has it.
-      const principal = principalOfInput(principalId);
-      return principal
-        ? { principal }
-        : {
-            problem: t(
-              "Enter an e-mail address, or the login name of an account without one.",
-            ),
-          };
-    }
-    return /^[\w.-]+$/.test(principalId)
-      ? { principal: principalId }
+    return group
+      ? { principal: group }
       : {
           problem: t(
             "Group name may only contain letters, numbers, hyphens, underscores, and dots",
@@ -804,7 +690,7 @@ const CreateGrantModal: React.FC<CreateGrantModalProps> = ({
       {
         namespaceId,
         body: {
-          principalType: principalType.value as PrincipalType,
+          principalType,
           principalId: who.principal,
           role: selectedRole.value!,
           ...(tableAllowlist.length ? { tableAllowlist } : {}),
@@ -820,129 +706,97 @@ const CreateGrantModal: React.FC<CreateGrantModalProps> = ({
   };
 
   return (
-    <Modal
+    <GrantModalFrame
       visible={visible}
-      onDismiss={onDismiss}
       header={t("Grant access")}
-      footer={
-        <Box float="right">
-          <SpaceBetween direction="horizontal" size="xs">
-            <Button variant="link" onClick={onDismiss}>
-              {t("Cancel")}
-            </Button>
-            <Button
-              variant="primary"
-              onClick={handleSubmit}
-              loading={createGrant.isPending}
-              disabled={!principalId || !selectedRole}
-            >
-              {t("Grant")}
-            </Button>
-          </SpaceBetween>
-        </Box>
-      }
+      error={error}
+      principalType={principalType}
+      onPrincipalTypeChange={setPrincipalType}
+      canSubmit={!!principalId && !!selectedRole}
+      submitting={createGrant.isPending}
+      onSubmit={handleSubmit}
+      onDismiss={onDismiss}
     >
-      <SpaceBetween size="l">
-        {error && <StatusIndicator type="error">{error}</StatusIndicator>}
-        <FormField label={t("Type")}>
-          <Select
-            selectedOption={principalType}
-            onChange={({ detail }) =>
-              setPrincipalType(detail.selectedOption as typeof principalType)
-            }
-            options={principalTypeOptions}
-          />
-        </FormField>
-        <FormField
-          label={
-            principalType.value === PrincipalType.USER
-              ? t("E-mail or login name")
-              : t("Group name")
+      <FormField
+        {...(principalType === PrincipalType.USER
+          ? personField(accounts, t)
+          : { label: t("Group name") })}
+      >
+        <Input
+          value={principalId}
+          onChange={({ detail }) => setPrincipalId(detail.value)}
+          placeholder={
+            principalType === PrincipalType.USER
+              ? "zhang-san"
+              : "engineering-team"
           }
-          description={
-            principalType.value === PrincipalType.USER
-              ? t(
-                  "The person's e-mail address. For an account without an e-mail address, its login name. Both are on the person's My access page.",
-                )
-              : undefined
-          }
-        >
-          <Input
-            value={principalId}
-            onChange={({ detail }) => setPrincipalId(detail.value)}
-            placeholder={
-              principalType.value === PrincipalType.USER
-                ? "zhang-san"
-                : "engineering-team"
-            }
+        />
+      </FormField>
+      <FormField
+        label={t("Role")}
+        errorText={rolesError ? t("Failed to load roles") : undefined}
+      >
+        <Select
+          selectedOption={selectedRole}
+          onChange={({ detail }) => setSelectedRole(detail.selectedOption)}
+          options={roleOptions}
+          placeholder={t("Select a role")}
+          empty={t("No roles available")}
+        />
+      </FormField>
+      <FormField
+        label={t("Table allowlist")}
+        description={t(
+          "Optional. Tables the principal may query. Add one per chip; blank means no table restriction.",
+        )}
+      >
+        <TokenInput
+          value={tableAllowlist}
+          onChange={setTableAllowlist}
+          placeholder="orders"
+          ariaLabel={t("Table allowlist")}
+        />
+      </FormField>
+      <FormField
+        label={t("Column denylist")}
+        description={t(
+          "Optional. Per table, the columns the principal may not read. Any entry makes the principal a restricted reader: only tables that were scanned and approved, and a view only when it has an entry of its own here. To open a view without denying a column, add it from the list of views below and leave its columns empty.",
+        )}
+      >
+        <SpaceBetween size="s">
+          <ColumnDenylistEditor
+            value={columnDenylistRows}
+            onChange={setColumnDenylistRows}
           />
-        </FormField>
-        <FormField
-          label={t("Role")}
-          errorText={rolesError ? t("Failed to load roles") : undefined}
-        >
-          <Select
-            selectedOption={selectedRole}
-            onChange={({ detail }) => setSelectedRole(detail.selectedOption)}
-            options={roleOptions}
-            placeholder={t("Select a role")}
-            empty={t("No roles available")}
-          />
-        </FormField>
-        <FormField
-          label={t("Table allowlist")}
-          description={t(
-            "Optional. Tables the principal may query. Add one per chip; blank means no table restriction.",
-          )}
-        >
-          <TokenInput
-            value={tableAllowlist}
-            onChange={setTableAllowlist}
-            placeholder="orders"
-            ariaLabel={t("Table allowlist")}
-          />
-        </FormField>
-        <FormField
-          label={t("Column denylist")}
-          description={t(
-            "Optional. Per table, the columns the principal may not read. Any entry makes the principal a restricted reader: only tables that were scanned and approved, and a view only when it has an entry of its own here. To open a view without denying a column, add it from the list of views below and leave its columns empty.",
-          )}
-        >
-          <SpaceBetween size="s">
-            <ColumnDenylistEditor
-              value={columnDenylistRows}
-              onChange={setColumnDenylistRows}
-            />
-            {/* Asked for only once a denylist is being written: a principal
+          {/* Asked for only once a denylist is being written: a principal
                 without one reads views like any table. */}
-            {columnDenylistRows.length > 0 && (
-              <RegisteredViewsNotice
-                namespaceId={namespaceId}
-                denylist={columnDenylistRowsToMap(columnDenylistRows)}
-                onAddEntry={(view) =>
-                  setColumnDenylistRows((rows) => [
-                    ...rows,
-                    { table: view.entry, columns: [] },
-                  ])
-                }
-              />
-            )}
-          </SpaceBetween>
-        </FormField>
-        <FormField
-          label={t("Allowed metrics")}
-          description={t(
-            "Optional. Metrics the principal may read. Add one per chip.",
+          {columnDenylistRows.length > 0 && (
+            <RegisteredViewsNotice
+              namespaceId={namespaceId}
+              denylist={columnDenylistRowsToMap(columnDenylistRows)}
+              onAddEntry={(view) =>
+                setColumnDenylistRows((rows) => [
+                  ...rows,
+                  { table: view.entry, columns: [] },
+                ])
+              }
+            />
           )}
-        >
-          <TokenInput
-            value={allowedMetrics}
-            onChange={setAllowedMetrics}
-            placeholder="revenue"
-            ariaLabel={t("Allowed metrics")}
-          />
-        </FormField>
-      </SpaceBetween>
-    </Modal>
+        </SpaceBetween>
+      </FormField>
+      <FormField
+        label={t("Allowed metrics")}
+        description={t(
+          "Optional. Metrics the principal may read. Add one per chip.",
+        )}
+      >
+        <TokenInput
+          value={allowedMetrics}
+          onChange={setAllowedMetrics}
+          placeholder="revenue"
+          ariaLabel={t("Allowed metrics")}
+        />
+      </FormField>
+    </GrantModalFrame>
   );
 };

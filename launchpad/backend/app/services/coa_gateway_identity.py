@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import AppError
-from app.services import gateway_log_delivery
+from app.services import coa_data_seal, gateway_log_delivery
 
 logger = logging.getLogger("launchpad.policy")
 
@@ -65,7 +65,11 @@ def status(db: Session, gateway_id: str, *,
     switch = bool(get_settings().policy_gateway_interceptor)
     attached = switch and policy_gateway_state.gateway_interceptor_attached(db, gateway_id)
     out: dict[str, Any] = {"target": target_name() or None, "interceptor_attached": attached,
-                           "path": PATH_SEALED if attached else PATH_NONE}
+                           "path": PATH_SEALED if attached else PATH_NONE,
+                           # amendment 20: is the token encrypted for the data service
+                           # before it is sealed for this gateway (a key is recorded)?
+                           "sealed_for_data_service": bool(
+                               attached and policy_gateway_state.data_key(db, gateway_id))}
     if facts is None:
         return out
     has_target: bool | None = None
@@ -194,7 +198,7 @@ def keeps_interceptor(facts: dict[str, Any]) -> bool:
 
 
 def attach(db: Session, workspace_id: str, gateway_id: str, *, apply: bool,
-           operator: str | None = None,
+           operator: str | None = None, data_key: str | None = None,
            log: Callable[[str], None] = print) -> dict[str, Any]:
     """The explicit step: everything the interceptor needs to decide and to open a sealed
     token on ``gateway_id`` — with or without a policy engine — and then the attachment.
@@ -208,6 +212,14 @@ def attach(db: Session, workspace_id: str, gateway_id: str, *, apply: bool,
     verified state in the ledger — from which moment the hub seals (``coa_seal.for_workspace``).
 
     ``apply=False`` changes nothing and reports what would be done.
+
+    ``data_key`` — the ARN of the data service's KMS key (amendment 20): it is probed (one
+    ``kms:Encrypt`` of random bytes whose answer must name that key) and, on ``apply``,
+    recorded for the gateway BEFORE the ledger says attached, so the first token the hub
+    seals for this gateway is already encrypted for the data service. A key that is not a
+    key ARN of this environment, or that does not answer, stops the step before anything
+    is changed. Without the option a key recorded earlier stays as it is — attaching again
+    never takes a gateway back to sealing the clear token (``forget_data_key`` does).
 
     Refused, dry run included, while AgentCore delivers application logs for the gateway or
     the data service's runtime: each data call's request would be recorded with the
@@ -251,9 +263,30 @@ def attach(db: Session, workspace_id: str, gateway_id: str, *, apply: bool,
     if logs["state"] == gateway_log_delivery.UNKNOWN:
         log(f"coa-interceptor: gateway {gateway_id} — "
             + gateway_log_delivery.unconfirmed(logs))
+    recorded = policy_gateway_state.data_key(db, gateway_id)
+    wanted = data_key or recorded
+    if data_key is not None:
+        problem = coa_data_seal.key_problem(data_key, ctx)
+        if problem is not None:
+            raise AppError(CODE_NOT_READY, f"the data service's key is {problem} — this "
+                           "step changed nothing", {"gateway_id": gateway_id}, status_code=409)
+    if wanted:
+        # before anything is changed: can this host encrypt under it, and is it that key?
+        try:
+            coa_data_seal.probe(wanted)
+        except coa_data_seal.SealFailed as failed:
+            raise AppError(
+                CODE_NOT_READY,
+                f"this host cannot encrypt under the data service's key "
+                f"{coa_data_seal.shown(wanted)} ({failed.code}) — a person's token could not "
+                "be sealed for the data service; this step changed nothing",
+                {"gateway_id": gateway_id}, status_code=409) from None
     report: dict[str, Any] = {
         "gateway_id": gateway_id, "function_arn": function_arn, "apply": apply,
         "application_logs": logs,
+        "data_key": {"recorded": coa_data_seal.shown(recorded) if recorded else None,
+                     "given": coa_data_seal.shown(data_key) if data_key else None,
+                     "probe": "ok" if wanted else None},
         "seal_keys": len(coa_seal.list_keys(ctx, bucket, gateway_id, fresh=True)),
         "live_attached": bool(facts.get("live_attached")),
         "ledger_attached": policy_gateway_state.gateway_interceptor_attached(db, gateway_id),
@@ -265,7 +298,9 @@ def attach(db: Session, workspace_id: str, gateway_id: str, *, apply: bool,
             control_client(ctx), gateway_id, function_arn, attach=True, apply=False)
         return report | {"action": plan.get("action"),
                          "would": ["seal key" if not report["seal_keys"] else None,
-                                   "gateway bundle", plan.get("action")]}
+                                   "gateway bundle", plan.get("action"),
+                                   "record the data service's key"
+                                   if data_key and data_key != recorded else None]}
     try:
         if coa_seal.ensure(ctx, bucket, gateway_id):
             log(f"coa-interceptor: gateway {gateway_id} — first seal key created")
@@ -287,6 +322,14 @@ def attach(db: Session, workspace_id: str, gateway_id: str, *, apply: bool,
     log(f"coa-interceptor: gateway {gateway_id} — bundle v{written['version']} live "
         f"(policy engine: {report['policy_engine'] or 'none'})")
 
+    if data_key and policy_gateway_state.record_data_key(db, gateway_id, data_key):
+        # first, so that no token is sealed for this gateway without it
+        log(f"coa-interceptor: gateway {gateway_id} — the data service's key "
+            f"{coa_data_seal.shown(data_key)} recorded"
+            + (f" (it was {coa_data_seal.shown(recorded)})" if recorded else "")
+            + "; a person's COA token is encrypted for the data service from now on")
+        _journal_data_key(db, workspace_id, gateway_id, "recorded", data_key, operator)
+
     def record(attached: bool) -> None:
         if attached:
             policy_gateway_state.record_attach(db, gateway_id, function_arn)
@@ -298,13 +341,92 @@ def attach(db: Session, workspace_id: str, gateway_id: str, *, apply: bool,
     db.commit()
     log(f"coa-interceptor: gateway {gateway_id} — interceptor {outcome.get('action')}; "
         "a person's COA token is sealed for it from now on")
+    report["data_key"]["recorded"] = (
+        coa_data_seal.shown(wanted) if wanted and (data_key or recorded) else None)
     return report | {"action": outcome.get("action"), "bundle_version": written["version"],
                      "after": outcome.get("after"),
                      "unchanged_fields_verified": outcome.get("unchanged_fields_verified")}
 
 
+def forget_data_key(db: Session, workspace_id: str, gateway_id: str, *, apply: bool,
+                    operator: str | None = None, logs_checked: bool = False,
+                    log: Callable[[str], None] = print) -> dict[str, Any]:
+    """The one way a gateway goes back to having the CLEAR token sealed for it (as before
+    1.0.11): for an operator who is about to take the data service back to a release that
+    opens no envelope. Never a side effect of attaching, detaching or a restart: an explicit
+    command, journalled with who ran it. ``apply=False`` reports and changes nothing.
+
+    The key is forgotten for the ENVIRONMENT: also on every other row of the ledger that
+    holds one (``others`` — a gateway that was replaced leaves its row). While any row holds
+    a key the hub seals no clear token for any gateway (``coa_seal.for_workspace``), so
+    forgetting this gateway's alone would leave it refused, not back in the clear.
+
+    Refused, dry run included, while AgentCore delivers application logs for the gateway or
+    the data service's runtime — and when that state cannot be read: a read that failed is
+    not "no delivery", and this is the step that puts the clear token where a delivery
+    would record it. ``logs_checked`` is the operator's word that they looked themselves
+    and nothing is delivered; it counts only where the state could not be read (never
+    against a delivery that was), and it is said in the output and in the journal."""
+    from app.services import policy_engines, policy_gateway_state
+
+    facts = policy_engines.checked_gateway(db, gateway_id, workspace_id, mutation=apply)
+    recorded = policy_gateway_state.data_key(db, gateway_id)
+    others = [other for other in policy_gateway_state.gateways_with_data_key(db)
+              if other != gateway_id]
+    held = bool(recorded or others)
+    logs: dict[str, Any] | None = None
+    on_word = False
+    if held:
+        # this is the one command that puts the CLEAR token back on the way: not while
+        # AgentCore records the gateway's or the data service runtime's requests - the
+        # refusal of the attach step, for the same reason, in a dry run too
+        try:
+            target = coa_target(facts)[0]
+        except Exception:  # noqa: BLE001 — not wired, or not listable: the gateway alone
+            target = None
+        logs = application_logs(facts, target)
+        if logs["state"] == gateway_log_delivery.ON:
+            raise AppError(CODE_NOT_READY, gateway_log_delivery.finding(logs)
+                           + " — forgetting the key would put the clear token into those "
+                           "records again: remove the delivery first; this step changed "
+                           "nothing", {"gateway_id": gateway_id}, status_code=409)
+        if logs["state"] == gateway_log_delivery.UNKNOWN:
+            if not logs_checked:
+                raise AppError(CODE_NOT_READY, gateway_log_delivery.unconfirmed(logs)
+                               + ". Forgetting the key puts the clear token on the way "
+                               "again, and a delivery would record it: this step changed "
+                               "nothing. When you have looked and nothing is delivered, "
+                               "run the same command with --application-logs-checked",
+                               {"gateway_id": gateway_id}, status_code=409)
+            on_word = True
+            log(f"coa-interceptor: gateway {gateway_id} — "
+                + gateway_log_delivery.unconfirmed(logs)
+                + ". Going on because the operator says they looked and nothing is "
+                "delivered (--application-logs-checked)")
+    report = {"gateway_id": gateway_id, "apply": apply,
+              "data_key": coa_data_seal.shown(recorded) if recorded else None,
+              "others": others,
+              "application_logs": None if logs is None else {
+                  "state": logs["state"], "taken_on_the_operators_word": on_word},
+              "action": "none" if not held else "forgotten" if apply else "would_forget"}
+    if held and apply:
+        note = ({"application_logs": "not confirmed; the operator says none is delivered"}
+                if on_word else None)
+        for holder in ([gateway_id] if recorded else []) + others:
+            was = policy_gateway_state.forget_data_key(db, holder)
+            _journal_data_key(db, workspace_id, holder, "forgotten", was, operator, note)
+        log(f"coa-interceptor: gateway {gateway_id} — the data service's key "
+            f"{coa_data_seal.shown(recorded) if recorded else '(none of its own)'} FORGOTTEN"
+            + (f", and the one recorded for {', '.join(others)}" if others else "")
+            + ": from now on a person's COA token "
+            "is sealed for the gateway only and reaches the data service in the clear. "
+            "Where AgentCore records requests, it records that token")
+    return report
+
+
 def verify(db: Session, workspace_id: str, gateway_id: str, *,
-           runtime_arn: str = "") -> dict[str, Any]:
+           runtime_arn: str = "", require_data_key: bool = False,
+           expected_data_key: str | None = None) -> dict[str, Any]:
     """Read-only: is the sealed path of this gateway whole? "Attached" alone does not say so:
     the function may still run an earlier release's code, may not know which
     target is the data service, the live bundle may not name the key the hub seals with —
@@ -324,12 +446,29 @@ def verify(db: Session, workspace_id: str, gateway_id: str, *,
       (coa-delegation.md §7). When the deliveries cannot be read that is no finding: it is
       listed under ``unconfirmed``, which never means "none".
 
+    * the token is encrypted for the data service (amendment 20): where a key is recorded
+      for the gateway, this host can encrypt under it now and KMS answers for that very key
+      (a finding otherwise — every data call would be refused, ``seal_unavailable``). No key
+      recorded is a finding only with ``require_data_key`` — what an upgrade's and an
+      installation's check pass; without it the report says ``sealed_for_data_service:
+      false`` and a line under ``unsealed``, because a release before 1.0.11 recorded none.
+      With ``expected_data_key`` — the ARN the data service's stack names, which the
+      deployment tool reads from its parameter — the recorded key must be exactly that
+      one (and a missing key is a finding): a hub that encrypts under another key reads
+      no data, because the data service opens only what its own key made.
+
     Nothing is changed, and nothing of a key or a token is read into the answer."""
     from app.policy.interceptor.core import COA_TARGET_ENV
     from app.services import coa_seal, policy_engines, policy_gateway_state, policy_interceptor
 
     problems: list[str] = []
     facts = policy_engines.checked_gateway(db, gateway_id, workspace_id, mutation=False)
+    if expected_data_key is not None:
+        refused = coa_data_seal.key_problem(expected_data_key, facts["context"])
+        if refused is not None:
+            raise AppError(CODE_NOT_READY, f"the key to compare with is {refused}",
+                           {"gateway_id": gateway_id}, status_code=409)
+        require_data_key = True
     ctx, bucket = facts["context"], str(facts.get("artifacts_bucket") or "")
     function_arn = str(facts.get("interceptor_function_arn") or "")
     out: dict[str, Any] = {
@@ -434,4 +573,71 @@ def verify(db: Session, workspace_id: str, gateway_id: str, *,
     elif logs["state"] == gateway_log_delivery.UNKNOWN:
         unconfirmed.append(gateway_log_delivery.unconfirmed(logs))
     out["application_logs"] = logs
-    return out | {"problems": problems, "unconfirmed": unconfirmed, "ok": not problems}
+
+    # the layer under the seal: is the token encrypted for the data service?
+    unsealed: list[str] = []
+    recorded = policy_gateway_state.data_key(db, gateway_id)
+    data_token: dict[str, Any] = {
+        "key": coa_data_seal.shown(recorded) if recorded else None,
+        "sealed_for_data_service": bool(recorded), "probe": None}
+    if recorded:
+        try:
+            coa_data_seal.probe(recorded)
+            data_token["probe"] = "ok"
+        except coa_data_seal.SealFailed as failed:
+            data_token["probe"] = failed.code
+            problems.append(
+                "this host cannot encrypt a person's token under the data service's key "
+                f"{coa_data_seal.shown(recorded)} ({failed.code}) — every data call is "
+                "refused (seal_unavailable) until it can: the key's state and policy, this "
+                "host's role (its kms:Encrypt statement), the network to KMS")
+    elif elsewhere := policy_gateway_state.gateways_with_data_key(db):
+        # the environment encrypts for the data service and this gateway has no key: the
+        # hub seals NOTHING for it (never the clear token) — a finding whatever was asked
+        data_token["required"] = True
+        problems.append(
+            "no key of the data service is recorded for this gateway, while one is for "
+            f"{', '.join(elsewhere)}: this environment encrypts a person's token for the "
+            "data service, so the hub seals nothing for this gateway and every data call "
+            "is refused (seal_unavailable) — attach with --coa-user-token-key <the key's ARN>")
+    else:
+        line = ("no key of the data service is recorded for this gateway: a person's token "
+                "is sealed for the gateway only and reaches the data service in the clear "
+                "— attach with --coa-user-token-key <the key's ARN>")
+        (problems if require_data_key else unsealed).append(line)
+    if expected_data_key is not None:
+        data_token["matches_given"] = recorded == expected_data_key
+        if recorded and recorded != expected_data_key:
+            problems.append(
+                f"the key recorded for this gateway ({coa_data_seal.shown(recorded)}) is "
+                "not the one the data service's stack names "
+                f"({coa_data_seal.shown(expected_data_key)}): the data service opens only "
+                "what its own key made, so nobody reads data through this gateway — attach "
+                "again with --coa-user-token-key <that key's ARN>")
+    out["data_token"] = data_token
+    return out | {"problems": problems, "unconfirmed": unconfirmed, "unsealed": unsealed,
+                  "ok": not problems}
+
+
+def _journal_data_key(db: Session, workspace_id: str, gateway_id: str, what: str,
+                      key_arn: str, operator: str | None,
+                      note: dict[str, str] | None = None) -> None:
+    """One line in the policy journal for a change of the gateway's data-service key — the
+    key's ARN (not a secret), who, what, and ``note`` (what the step went on without having
+    confirmed). A failure to write it does not undo the change: the command's own output
+    and the host's log say it too."""
+    try:
+        from app.models.policy import PolicyChange
+
+        db.add(PolicyChange(
+            workspace_id=workspace_id, operation=f"coa.data_key.{what}", operator=operator,
+            before={"gateway_id": gateway_id,
+                    "data_key_arn": key_arn if what == "forgotten" else None},
+            after={"gateway_id": gateway_id,
+                   "data_key_arn": None if what == "forgotten" else key_arn}
+            | (note or {})))
+        db.commit()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("coa-interceptor: gateway %s — the data service's key was %s; the "
+                       "journal line could not be written (%s)", gateway_id, what,
+                       type(exc).__name__)

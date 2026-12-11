@@ -133,6 +133,13 @@ def test_an_override_in_an_upgrade_is_only_for_a_read_only_check_that_has_just_f
     # 不是核对结论的步骤、守着数据域和身份那条线的核对、关口，也都没有
     for step in ("tag", "inputs", "release", "snapshot-before", "coa-diff", "gate-coa", "service-pin-check", "wiring-precheck", "record", "nothing"):
         assert upgrade("--override", step, "--reason", "一个足够长的理由，说明为什么")[0] == 1, step
+    # 不改东西的那些，拒绝时不说它“会改东西”，也不指去 --done-by-hand
+    for step in ("serve-policy-verify", "interceptor-check", "wiring-precheck", "service-pin-check"):
+        code, out, _ = upgrade("--override", step, "--reason", "一个足够长的理由，说明为什么")
+        assert code == 1 and f"--override 不能用于 {step}：只有只读的核对" in out and "这一步没有放行：核对不过只能修好原因重跑" in out, step
+        assert "会改东西的步骤没有放行" not in out and "--done-by-hand" not in out, step
+    code, out, _ = upgrade("--override", "gate-coa", "--reason", "一个足够长的理由，说明为什么")
+    assert code == 1 and "它是关口：做完它列出的条目后用 --confirm" in out
     assert len(account.journal()) == journal
     # 没有失败过的核对不能预先放行；理由不能空着
     code, out, _ = upgrade("--override", "post-3", "--reason", "先放行了再说，省得它停")
@@ -405,8 +412,11 @@ def test_a_step_done_by_hand_is_recorded_and_not_run_and_the_checks_after_it_sti
 
 
 @pytest.mark.parametrize(("step", "said"), [
-    ("post-3", "--done-by-hand 不能用于 post-3：它不改东西。只读的核对没过时用 --override，关口用 --confirm"),
-    ("gate-console", "--done-by-hand 不能用于 gate-console：它不改东西"),
+    ("post-3", "--done-by-hand 不能用于 post-3：它不改东西（它是只读的核对，没过时用 --override）"),
+    ("gate-console", "--done-by-hand 不能用于 gate-console：它不改东西（它是关口：做完它列出的条目后用 --confirm）"),
+    # 守着谁能调到数据的核对：两个开关都不收，两句拒绝说的是同一条出路，不互相指
+    ("serve-policy-verify", "--done-by-hand 不能用于 serve-policy-verify：它不改东西（这一步没有放行：核对不过只能修好原因重跑"),
+    ("interceptor-check", "--done-by-hand 不能用于 interceptor-check：它不改东西（这一步没有放行"),
     ("coa-diff", "--done-by-hand 不能用于 coa-diff：它不改东西"),
     ("inputs", "--done-by-hand 不能用于 inputs：它不改东西"),
     ("release", "--done-by-hand 不能用于 release：它是这条命令自己的记账"),

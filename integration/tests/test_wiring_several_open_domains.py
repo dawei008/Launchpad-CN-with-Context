@@ -1,8 +1,8 @@
 """开放给 Agent 的数据域多于一个时，读数据的几步照样能做：每一次调用都点名 ``--namespace-id``。
 
-专用服务在开放的数据域多于一个时要求调用点名数据域（它先看数据域、后看身份）：调工具时不带参数，答的是
-“namespaceId is required”；只开放一个时不带也行。发调用的几处一起在这里：不带用户的冒烟、按本人读数据的两步、
-限额和开关的两项独占检查。
+不点名数据域 ID 的调用不读数据：1.0.11 起专用服务验过身份之后回一份这个人能查的数据域，开放一个时也一样；
+1.0.10 在开放的多于一个时直接拒绝（“namespaceId is required”），只开放一个时替它用那一个。接线工具不靠这几种回答，
+每一次都点名；发调用的几处一起在这里：不带用户的冒烟、按本人读数据的两步、限额和开关的两项独占检查。
 """
 
 from __future__ import annotations
@@ -101,13 +101,15 @@ def test_an_account_without_a_grant_in_the_data_domain_is_named_as_the_reason(se
     assert "没有开放给 Agent" not in detail
 
 
-def test_a_service_that_still_asks_for_the_data_domain_is_named_as_the_reason(several, run, monkeypatch):
-    """调用点名了数据域，专用服务仍然说要点名：到它那里的调用没有带上参数（控制台或网关丢了）。"""
+def test_a_service_that_answers_a_choice_of_data_domains_is_named_as_the_reason(several, run, monkeypatch):
+    """调用点名了数据域，专用服务却回了一份可选的数据域清单：到它那里的调用没有带上参数（控制台或网关丢了）。
+
+    那个回答不是错误，``valid.succeeded`` 照样过；读没读到点名的数据域另有一项。"""
     tool_call = several.tool_call
     monkeypatch.setattr(several, "tool_call", lambda tool, _arguments, meta=None, **kw: tool_call(tool, {}, meta, **kw))
     report = run(steps.smoke_user_token, **STEP)
-    assert "valid.succeeded" in failed(report)
-    assert "没有到专用服务" in check(report, "valid.succeeded")["detail"]
+    assert failed(report) == ["valid.read_named_domain"]
+    assert "没有到专用服务" in check(report, "valid.read_named_domain")["detail"]
 
 
 def test_a_refusal_for_any_other_reason_keeps_the_general_explanation(several, run):

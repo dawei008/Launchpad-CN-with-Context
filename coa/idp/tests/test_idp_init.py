@@ -136,7 +136,7 @@ class TestInitialize:
         # No page may call the token endpoint for it, and none receives its code.
         assert client["webOrigins"] == []
         assert not [uri for uri in client["redirectUris"] if uri.startswith("https://")]
-        # One hour: the proxy takes one token per run and does not renew it.
+        # One hour: the proxy renews the token with its refresh token while it runs.
         assert client["attributes"]["access.token.lifespan"] == "3600"
         assert "secret" not in client
 

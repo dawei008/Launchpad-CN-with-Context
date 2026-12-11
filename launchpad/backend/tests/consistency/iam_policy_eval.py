@@ -229,7 +229,14 @@ SUPPORTED_CONDITION_OPERATORS = ("StringLike", "StringEquals")
 RESOURCE_TAG_PREFIX = "iam:ResourceTag/"
 #: request-context keys (``StringEquals`` only): the caller passes their values in ``context``
 PERMISSIONS_BOUNDARY, PASSED_TO_SERVICE = "iam:PermissionsBoundary", "iam:PassedToService"
-CONTEXT_KEYS = (PERMISSIONS_BOUNDARY, PASSED_TO_SERVICE)
+#: the one use the host may encrypt for (contract amendment 20): the `lp:use` entry of the
+#: request's KMS encryption context
+KMS_USE = "kms:EncryptionContext:lp:use"
+CONTEXT_KEYS = (PERMISSIONS_BOUNDARY, PASSED_TO_SERVICE, KMS_USE)
+#: the aliases of the KMS key a request is about (multi-valued): the caller passes them in
+#: ``context`` as a tuple; `ForAnyValue:StringEquals` holds when one of them is listed, and a
+#: key without an alias matches nothing
+KEY_ALIASES_OPERATOR, KEY_ALIASES = "ForAnyValue:StringEquals", "kms:ResourceAliases"
 #: Lambda's network keys, as the three denials of the role use them: `Null … "false"` (the
 #: request names a VPC) and `ForAnyValue:StringNotEquals` (some subnet / security group of
 #: the request is not one of the listed). The caller passes the request's values in
@@ -252,6 +259,9 @@ def _conditions(block: Any) -> tuple[Condition, ...]:
     for operator, entries in dict(block).items():
         if operator == REQUEST_TAG_KEYS_OPERATOR and list(dict(entries)) == [REQUEST_TAG_KEYS]:
             out.append(Condition(operator, REQUEST_TAG_KEYS, _as_tuple(entries[REQUEST_TAG_KEYS])))
+            continue
+        if operator == KEY_ALIASES_OPERATOR and list(dict(entries)) == [KEY_ALIASES]:
+            out.append(Condition(operator, KEY_ALIASES, _as_tuple(entries[KEY_ALIASES])))
             continue
         if operator in NETWORK_OPERATORS:
             for key, values in dict(entries).items():
@@ -409,6 +419,9 @@ def condition_holds(condition: Condition, resource_tags: Mapping[str, str],
     holds, as in IAM)."""
     if condition.key == REQUEST_TAG_KEYS:
         return all(key in condition.values for key in request_tag_keys)
+    if condition.key == KEY_ALIASES:
+        return any(alias in condition.values
+                   for alias in _as_tuple((context or {}).get(KEY_ALIASES)))
     if condition.key in CONTEXT_KEYS:
         # a request that does not carry the key fails a positive operator
         return (context or {}).get(condition.key) in condition.values

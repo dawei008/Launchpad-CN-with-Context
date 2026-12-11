@@ -220,7 +220,7 @@ def apply(
         row.expires_at = datetime.now(UTC) + timedelta(days=current.auth_account_valid_days)
         # whatever the account was doing as an administrator stops here: its console
         # sessions and, with them, every `/v1` access credential it confirmed
-        users_service.end_sessions(db, row)
+        users_service.end_sessions(db, row, why="role_changed")
         db.commit()
         logger.warning(
             "account user_id=%s is a member again: no longer in the identity provider's "

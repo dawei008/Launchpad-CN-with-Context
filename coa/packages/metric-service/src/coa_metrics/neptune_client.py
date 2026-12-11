@@ -1,5 +1,6 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
+# Modified from the upstream original. See NOTICE at the repository root.
 
 """Neptune SPARQL client for :GovernedMetric subclass CRUD.
 
@@ -33,6 +34,7 @@ import httpx
 import structlog
 from coa_common import GOVERNED_METRICS_ONTOLOGY_ID
 from coa_common.constants import URN_PREFIX
+from coa_common.graph_uris import graph_uri_base
 
 logger = structlog.get_logger(__name__)
 
@@ -53,19 +55,6 @@ COA_VOCAB = f"urn:{URN_PREFIX}:vocab#"
 DEFAULT_NAMESPACE = os.getenv("DYNAMODB_DEFAULT_NAMESPACE", "default")
 
 
-def _resolve_graph_base() -> str:
-    """Return the base URL under which per-namespace graph URIs live."""
-    base = os.getenv("NDB_GRAPH_URI_BASE", "").strip().rstrip("/")
-    if base:
-        return base
-    legacy = os.getenv("NDB_GRAPH_URI", "").strip()
-    if legacy:
-        if "/graph/" in legacy:
-            legacy = legacy.rsplit("/graph/", 1)[0]
-        return legacy.rstrip("/")
-    return "https://ontology-workbench.local"
-
-
 def _named_graph(namespace: str) -> str:
     """Return the named graph URI for the governed-metrics ontology in a namespace.
 
@@ -73,7 +62,7 @@ def _named_graph(namespace: str) -> str:
     {base}/{namespace}/{percent-encoded ontology_id}
     """
     ns = namespace or DEFAULT_NAMESPACE
-    return f"{_resolve_graph_base()}/{ns}/{quote(GOVERNED_METRICS_ONTOLOGY_ID, safe='')}"
+    return f"{graph_uri_base()}/{ns}/{quote(GOVERNED_METRICS_ONTOLOGY_ID, safe='')}"
 
 
 def _metric_uri(namespace: str, name: str) -> str:
@@ -299,7 +288,7 @@ class MetricNeptuneClient:
         # ``rdfs:label ?label`` directly would compare RDF terms, and a
         # language-tagged literal is a different term from the plain one. ORDER BY
         # makes the first class per label deterministic when labels collide.
-        ns_prefix = f"{_resolve_graph_base()}/{namespace}/"
+        ns_prefix = f"{graph_uri_base()}/{namespace}/"
         values = " ".join(f'"{_esc(label)}"' for label in to_resolve)
         query = f"""
         SELECT ?label ?cls WHERE {{

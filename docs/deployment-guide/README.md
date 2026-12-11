@@ -8,6 +8,7 @@
 | 升到新版本 | [升级](upgrade.md)，先读[版本说明](release-notes.md)里目标版本的那一节 |
 | 把一套环境从账户里拆干净 | [卸载](uninstall.md) |
 | 让 Agent 读公司的文档 | [让 Agent 读文档](agent-documents.md) |
+| 在飞书里问 Agent，按提问人本人的授权回答 | [给 Agent 接飞书机器人](feishu-bot.md) |
 | 命令停下了、报错了、平时要做什么、一步为什么这样做 | [常见问题](faq.md) |
 | 查一个部署变量是什么 | [部署变量](appendix-a-variables.md) |
 

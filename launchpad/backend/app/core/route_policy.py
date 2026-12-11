@@ -173,6 +173,10 @@ BUSINESS_USER_WRITES: frozenset[tuple[str, str]] = frozenset(
         ("DELETE", "/api/auth/api-credentials/{credential_id}"),
         ("POST", "/api/auth/pairings/{user_code}/approve"),
         ("POST", "/api/auth/pairings/{user_code}/deny"),
+        # … and binding the member's own account to a sender of a chat channel: the same
+        # confirmation, on its own page (`routers/channels.py`)
+        ("POST", "/api/auth/channel-bindings/{code}/approve"),
+        ("POST", "/api/auth/channel-bindings/{code}/deny"),
         # reads that take a body
         ("POST", "/api/policy-engines/{engine_id}/format"),
         ("POST", "/api/policy-engines/{engine_id}/simulate"),
@@ -209,6 +213,11 @@ ROUTE_POLICY: dict[tuple[str, str], str] = {
     ("GET", "/api/auth/pairings/{user_code}"): MEMBER,
     ("POST", "/api/auth/pairings/{user_code}/approve"): MEMBER,
     ("POST", "/api/auth/pairings/{user_code}/deny"): MEMBER,
+    # binding the member's own account to a sender of a chat channel (`routers/channels.py`)
+    ("GET", "/api/auth/channel-bindings/{code}"): MEMBER,
+    ("POST", "/api/auth/channel-bindings/{code}/approve"): MEMBER,
+    ("POST", "/api/auth/channel-bindings/{code}/deny"): MEMBER,
+    ("GET", "/api/auth/channel-bindings/{code}/number"): MEMBER,
     # nginx's question before it forwards a data-pages request to COA's entry (an
     # `auth_request` subrequest; 404 for anything else — services/data_pages.py). Any
     # signed-in account may be asked about; the route itself refuses the built-in admin.
@@ -650,6 +659,10 @@ WORKSPACE_EXEMPT: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/api/auth/pairings/{user_code}"),
         ("POST", "/api/auth/pairings/{user_code}/approve"),
         ("POST", "/api/auth/pairings/{user_code}/deny"),
+        ("GET", "/api/auth/channel-bindings/{code}"),
+        ("POST", "/api/auth/channel-bindings/{code}/approve"),
+        ("POST", "/api/auth/channel-bindings/{code}/deny"),
+        ("GET", "/api/auth/channel-bindings/{code}/number"),
         ("GET", "/api/coa/authorize"),
         ("GET", "/api/announcements"),
         ("GET", "/api/announcements/manage"),

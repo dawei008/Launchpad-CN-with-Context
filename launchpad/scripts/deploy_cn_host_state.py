@@ -90,7 +90,7 @@ def _outputs(stack: dict) -> dict[str, str]:
     return {o["OutputKey"]: o["OutputValue"] for o in stack.get("Outputs") or []}
 
 
-def _stack_or_none(cfn, name: str):
+def stack_or_none(cfn, name: str):
     try:
         return cfn.describe_stacks(StackName=name)["Stacks"][0]
     except ClientError as exc:
@@ -117,7 +117,7 @@ def inspect_state(cfn, ec2, cfg: dict, state: dict, host_instance: str | None, *
     complete, or its volume is not usable by this host — which includes a volume in
     another availability zone than `zone`, the one the host's subnet is in."""
     name = state_stack_name(cfg)
-    stack = _stack_or_none(cfn, name)
+    stack = stack_or_none(cfn, name)
     if stack is None:
         if state.get("state_stack_id"):
             raise RuntimeError(

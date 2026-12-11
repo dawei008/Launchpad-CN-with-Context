@@ -228,6 +228,10 @@
 #                   exit status is 3 — the checkout is updated, the backend still runs the
 #                   previous code; re-run the same command (or restart the unit) once the job
 #                   is done. --interrupt-jobs restarts over it
+#  14a. chat channel on a host with a registered chat channel (/etc/launchpad-feishu/
+#                   channel.env): refresh and restart its process
+#                   (scripts/install_feishu_channel.sh), after the back end. A failure
+#                   is a WARNING, never a failed update. No channel: skipped.
 #  14. health       poll /api/health, then count error/traceback lines in the journal;
 #                   once the restarted backend answered, write the Launchpad subtree it now
 #                   runs, and the digest of what it read when it started, to
@@ -1661,6 +1665,21 @@ else
     (umask 077 && printf '%s\n' "$LP_TREE $INPUTS_NOW" | as_owner_env tee "$BACKEND_TREE_FILE" >/dev/null) ||
       echo "  WARNING: could not write $BACKEND_TREE_FILE — the next update restarts the backend whatever it changes" >&2
   fi
+fi
+
+# ── 14a. chat channel ───────────────────────────────────────────
+# A host with a registered chat channel (docs/cn/interfaces/deploy.md §16) runs a second
+# process from its own copy of channels/feishu under /opt: refresh that copy and restart it,
+# after the back end. A host without one has nothing to do. A failure here is said and does
+# not fail the update — the console is updated and healthy either way.
+FEISHU_ETC="${LAUNCHPAD_FEISHU_ETC:-/etc/launchpad-feishu}"
+log "14a/14 chat channel ($FEISHU_ETC/channel.env)"
+if [ ! -e "$FEISHU_ETC/channel.env" ]; then
+  echo "  skipped — no chat channel is registered on this host"
+elif [ "$DRY_RUN" = 1 ]; then
+  printf '  + bash %s --root %s\n' "$ROOT/scripts/install_feishu_channel.sh" "$ROOT"
+elif ! bash "$ROOT/scripts/install_feishu_channel.sh" --root "$ROOT"; then
+  echo "  WARNING: the chat channel's process was not refreshed — the console itself is updated. Run: sudo $ROOT/scripts/install_feishu_channel.sh --root $ROOT" >&2
 fi
 
 # The summary always carries a `cdk:` field — `pending` is the one that needs a

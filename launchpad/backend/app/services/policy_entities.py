@@ -54,6 +54,9 @@ class Principal:
     # is the same principal on either entrance; it only says which kept sign-in a turn's
     # token for COA is traded from (``services/coa_delegation.py``).
     credential: str | None = None
+    # users only: the kind of chat channel a `/v1` call came through (`services/channels`)
+    # — a label for `coa/caller-ref.entry`, never part of the principal's identity.
+    channel: str | None = None
 
     @classmethod
     def from_identity(cls, identity: Any) -> Principal:
@@ -71,7 +74,8 @@ class Principal:
         attrs: dict[str, Any] = {"username": access.username, "role": access.role,
                                  "user_id": access.user_id}
         return cls(kind="user", id=access.username, label=access.username,
-                   role=access.role, attrs=attrs, credential=access.credential_id)
+                   role=access.role, attrs=attrs, credential=access.credential_id,
+                   channel=getattr(getattr(access, "via", None), "kind", None))
 
     @classmethod
     def from_agent(cls, agent: Agent) -> Principal:

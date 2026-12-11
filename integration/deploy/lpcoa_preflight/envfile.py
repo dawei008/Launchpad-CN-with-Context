@@ -199,7 +199,7 @@ VARIABLES: tuple[Variable, ...] = (
         Variable("LPCOA_UNPINNED_NAMESPACE_ID", "5a", ("5l",) + ("6",), "另一个命名空间 ID（专用服务没有固定它）：冒烟里“换命名空间应被拒”用"),
         Variable("LPCOA_CALLS_PER_MINUTE", "部署前定", ("5c", "5l") + ("6",), "每分钟限额（例如 300）"),
         Variable("LPCOA_CALLS_PER_DAY", "部署前定", ("5c", "5l") + ("6",), "每日限额（例如 50000）"),
-        Variable("SCL_MCP_SERVICE_IDENTITIES", "5b", ("5c",), "服务身份配置（JSON 数组）：5b 之后拼出，里面没有数据域，此后不再变；从有它起每次阶段二都要带"),
+        Variable("SCL_MCP_SERVICE_IDENTITIES", "5b", ("5c",), "服务身份配置（JSON 数组）：5b 之后拼出，里面没有数据域，此后不再变；从有它起每次阶段二都要带。里面有 userTokenSealerRoleArn、userTokenKeyAlias 两项（数据令牌由谁加密、钥叫什么）"),
         Variable("LPCOA_SERVICE_RUNTIME_NAME", "部署前定", ("5c", "5d", "5e") + _WIRING, "专用 runtime 名（例如 coa3_v3_mcp_svc_launchpad）"),
         Variable("LPCOA_SERVICE_RUNTIME_ARN", "5c", ("5c", "5d", "5e") + _WIRING + ("6",), "专用 runtime 的 ARN：mcp 栈输出 Service<Name>RuntimeArn"),
     )

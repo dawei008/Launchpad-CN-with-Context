@@ -46,7 +46,6 @@ the degradation so the controller can record a degraded source and continue.
 
 from __future__ import annotations
 
-import asyncio
 import os
 import re
 import threading
@@ -84,6 +83,7 @@ from ..templates import (
     normalize_edge_type,
 )
 from .base import ToolResult
+from .toolkit_store import ToolkitStoreTool
 
 logger = structlog.get_logger(__name__)
 
@@ -224,12 +224,15 @@ def _chunk_item(chunk: ChunkResult) -> dict:
     }
 
 
-class GraphTraversalTool:
+class GraphTraversalTool(ToolkitStoreTool):
     """openCypher traversal of the property graph via the toolkit ``GraphStore``.
 
     The toolkit ``GraphStore`` is built lazily on first
     use and cached for the tool's lifetime.
     """
+
+    _pool = _EXECUTOR
+    _store_built_event = "agentic_graph_store_built"
 
     def __init__(self, graph_store_uri: str, *, query_timeout_s: float = _GRAPH_QUERY_TIMEOUT_S) -> None:
         """Build the Tool over a graphrag-toolkit graph-store URI.
@@ -250,38 +253,6 @@ class GraphTraversalTool:
         self._store: Any = None
         self._store_lock = threading.Lock()
 
-    def _get_store(self) -> Any:
-        """Build (once) and return the toolkit ``GraphStore``; lazy toolkit import.
-
-        Blocking: the first call in a process imports graphrag-toolkit and builds the
-        embedding model (seconds). Async code reaches it through :meth:`_ensure_store`.
-        """
-        if self._store is not None:
-            return self._store
-        with self._store_lock:
-            if self._store is None:
-                from ....lexical.baseline_retriever import ensure_graphrag_configured  # lazy
-
-                # Same process-wide toolkit config (region, models) the lexical retriever
-                # applies; this store may be the first toolkit object the process builds.
-                ensure_graphrag_configured()
-
-                from graphrag_toolkit.lexical_graph.storage import GraphStoreFactory  # lazy
-
-                self._store = GraphStoreFactory.for_graph_store(self._graph_store_uri)
-                logger.info("agentic_graph_store_built", uri=self._graph_store_uri)
-        return self._store
-
-    async def _ensure_store(self) -> Any:
-        """Return the store, building it on the worker pool so the event loop never blocks.
-
-        The build imports the toolkit, which also makes the lazy ``TenantId`` import in
-        ``_format_label`` a cheap ``sys.modules`` lookup afterwards.
-        """
-        if self._store is not None:
-            return self._store
-        return await asyncio.get_running_loop().run_in_executor(_EXECUTOR, self._get_store)
-
     @staticmethod
     def _entity_label(namespace: str) -> str:
         """Tenant-scoped, backtick-wrapped ``__Entity__`` label for ``namespace``."""
@@ -291,21 +262,6 @@ class GraphTraversalTool:
     def _statement_label(namespace: str) -> str:
         """Tenant-scoped, backtick-wrapped ``__Statement__`` label for ``namespace``."""
         return GraphTraversalTool._format_label(namespace, "__Statement__")
-
-    @staticmethod
-    def _format_label(namespace: str, label: str) -> str:
-        """Format ``label`` for the namespace's graphrag tenant (authoritative).
-
-        Derives the tenant exactly as kg-build/`BaselineLexicalRetriever` do
-        (``to_graphrag_tenant_id``) and uses the toolkit ``TenantId.format_label``
-        so the label string matches what is stored in the graph. Both imports are
-        lazy (the toolkit one keeps module load toolkit-free; ``to_graphrag_tenant_id`` is toolkit-free
-        but kept local for symmetry).
-        """
-        from coa_common.constants import to_graphrag_tenant_id
-        from graphrag_toolkit.lexical_graph import TenantId  # lazy
-
-        return TenantId(to_graphrag_tenant_id(namespace)).format_label(label)
 
     async def find_entity_mentions(
         self,
@@ -368,20 +324,6 @@ class GraphTraversalTool:
             if isinstance(key, str) and key:
                 return key
         return ""
-
-    async def _run_cypher(self, cypher: str, params: dict) -> list[dict]:
-        """Execute openCypher on the toolkit store under the query timeout.
-
-        The toolkit call is synchronous; it runs on a bounded worker pool and is
-        awaited under :attr:`_query_timeout_s`. ``asyncio.shield`` ensures a
-        timeout abandons (rather than cancels) the in-flight worker, so the pool
-        is never left with a dangling cancellation.
-        """
-        store = await self._ensure_store()
-        loop = asyncio.get_running_loop()
-        fut = loop.run_in_executor(_EXECUTOR, lambda: store.execute_query_with_retry(cypher, params))
-        rows = await asyncio.wait_for(asyncio.shield(fut), timeout=self._query_timeout_s)
-        return list(rows or [])
 
     @staticmethod
     def _validated_limit(mode: str, limit: object) -> tuple[int | None, ToolResult | None]:

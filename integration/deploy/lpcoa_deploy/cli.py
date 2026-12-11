@@ -486,7 +486,7 @@ def _command_upgrade(
         override=(args.override, args.reason or "") if args.override else None,
         by_hand=(tuple(args.done_by_hand), args.reason or "") if args.done_by_hand else None,
     )  # fmt: skip
-    options = replace(options, **{key: overrides[key] for key in ("build_host", "console_host", "channel_sleep") if key in overrides})
+    options = replace(options, **{key: overrides[key] for key in ("build_host", "console_host", "channel_sleep", "settle_seconds") if key in overrides})
     steps = upgrade.build(options)
     identity = {"coa_prefix": location.coa_prefix, "env": location.env, "region": location.region, "tag": args.tag, "commit": commit}
     environment = engine.lower_environment(args.profile, location.region)

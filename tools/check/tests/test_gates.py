@@ -73,6 +73,82 @@ def test_every_test_directory_outside_the_products_is_in_a_section():
     assert {directory for directory in have if not any(directory == part or directory.startswith(part + "/") for part in run)} == set()
 
 
+# 门禁之外的测试目录：每一个写明为什么不在门禁里、在哪里怎么跑。别的测试目录都要有一道门禁跑它。
+OUTSIDE_THE_GATE = {
+    "coa/tests/engines": "起真的数据库引擎容器（要 Docker），COA_ENGINE_TESTS=1 时才跑：见它的 conftest.py",
+}
+
+
+def _coa_project_test_paths() -> set[str]:
+    """COA 各个 nx 项目的 test 目标里 pytest 收集的目录（命令在 coa/ 下执行）。"""
+    paths = set()
+    for project in (REPO / "coa").rglob("project.json"):
+        if "node_modules" in project.parts:
+            continue
+        target = json.loads(project.read_text(encoding="utf-8")).get("targets", {}).get("test", {})
+        words = str(target.get("command") or target.get("options", {}).get("command", "")).split()
+        paths.update(f"coa/{words[at + 1]}" for at, word in enumerate(words[:-1]) if word == "pytest")
+    return paths
+
+
+def _launchpad_verify_paths() -> set[str]:
+    """Launchpad 的 make verify（scripts/verify.sh）跑的 pytest：后端、infra 和飞书渠道的进程按各自的
+    testpaths 收集，scripts/tests 逐个文件点名，BYOC 样例经 samples/byoc/check.sh。"""
+    verify = (REPO / "launchpad/scripts/verify.sh").read_text(encoding="utf-8")
+    paths = set()
+    for project in ("backend", "infra", "channels/feishu"):
+        settings = (REPO / f"launchpad/{project}/pyproject.toml").read_text(encoding="utf-8")
+        assert 'testpaths = ["tests"]' in settings, project
+        assert f'(cd "$ROOT/{project}" && "$VIA"' in verify and "uv run pytest -q" in verify, project
+        paths.add(f"launchpad/{project}/tests")
+    scripts = REPO / "launchpad/scripts/tests"
+    if all(f"../scripts/tests/{test.name}" in verify for test in scripts.glob("test_*.py")):
+        paths.add("launchpad/scripts/tests")
+    if "samples/byoc/check.sh" in verify and '-m pytest -q -p no:cacheprovider "$HERE/tests"' in (
+            REPO / "launchpad/samples/byoc/check.sh").read_text(encoding="utf-8"):
+        paths.add("launchpad/samples/byoc/tests")
+    return paths
+
+
+def _gated_test_paths() -> set[str]:
+    by_id = {section.id: section for section in G.sections()}
+    paths = {part for section in G.sections() if not section.heavy for step in section.steps for part in step.argv
+             if "/" in part and (REPO / part).is_dir()}
+    for section in ("coa-infra-py", "coa-test-repo"):
+        for step in by_id[section].steps:
+            paths.update(f"{step.cwd}/{part}" for part in step.argv if "/" in part and (REPO / step.cwd / part).is_dir())
+    return paths | _coa_project_test_paths() | _launchpad_verify_paths()
+
+
+def test_every_test_directory_of_the_repository_is_run_by_a_gate_or_says_why_not():
+    """仓库里任何一个放着 test_*.py 的目录，都由某一道门禁收集（点名的目录连同子目录），或者在 OUTSIDE_THE_GATE 里写着为什么不。
+
+    数据服务自带验收的脚本测试（coa/e2e-cn/tests）原来不在任何一道门禁里：验收第 2 项的脚本没跟上控制台的登录页，
+    门禁没有一处拦得住，到新装的环境上验收才红。"""
+    out = subprocess.run(["git", "-C", str(REPO), "ls-files", "*.py"], capture_output=True, text=True, check=True).stdout
+    have = {str(pathlib.PurePosixPath(name).parent) for name in out.splitlines()
+            if pathlib.PurePosixPath(name).name.startswith("test_") and "/node_modules/" not in name}
+    gated = _gated_test_paths()
+
+    def under(directory: str, roots) -> bool:
+        return any(directory == root or directory.startswith(root + "/") for root in roots)
+
+    assert {directory for directory in have if not under(directory, gated | set(OUTSIDE_THE_GATE))} == set()
+    # 门禁外的每一条都还在，而且确实没有门禁跑它
+    for directory in OUTSIDE_THE_GATE:
+        assert under(directory, have) and not under(directory, gated), directory
+
+
+def test_the_data_service_s_acceptance_scripts_are_tested_in_the_light_gate():
+    """它们用系统的解释器跑（要 playwright 和 chromium，RUNBOOK 第 8 节），所以在轻的那几段里，不在 COA 的 uv 环境里。"""
+    [integration] = [section for section in G.sections() if section.id == "integration"]
+    assert [step.name for step in integration.steps] == ["integration/tests", "integration/deploy/tests", "coa/e2e-cn/tests"]
+    assert integration.steps[-1].argv[:3] == integration.steps[0].argv[:3] and integration.steps[0].argv[0] == sys.executable
+    # 它们的 lint：e2e-cn 不是 nx 项目，make lint 不查它；用 COA 自己的 ruff 和配置（e2e-cn/ruff.toml 接着 ../ruff.toml）
+    [lint] = [section for section in G.sections() if section.id == "coa-lint"]
+    assert [(step.argv[-3:], step.cwd) for step in lint.steps if "e2e-cn" in step.argv] == [(("ruff", "check", "e2e-cn"), "coa")]
+
+
 def test_the_synth_names_the_new_environment_and_placeholder_addresses():
     [synth] = [section for section in G.sections() if section.id == "coa-synth"]
     argv = " ".join(synth.steps[0].argv)
@@ -84,7 +160,19 @@ def test_the_synth_names_the_new_environment_and_placeholder_addresses():
 def test_launchpad_is_verified_through_its_own_gate():
     [verify] = [section for section in G.sections() if section.id == "lp-verify"]
     assert (verify.steps[0].argv, verify.steps[0].cwd) == (("make", "verify"), "launchpad")
-    assert [step.name for step in verify.steps] == ["make verify", "names at their longest"]
+    assert [step.name for step in verify.steps] == ["make verify", "names at their longest", "console walk"]
+
+
+def test_the_browser_driven_items_are_walked_on_the_real_console_in_the_whole_gate():
+    """数据服务自带验收里由浏览器走的几项，在 make verify 构建了控制台的页面之后，对这个检出的控制台和真的 Keycloak
+    走一遍（coa/e2e-cn/tests/console_local/gate.sh）。coa/e2e-cn/tests 的替身是手写的，验收的各项只有在这里碰到
+    控制台本身。它不在轻量门禁里；整套门禁里只有它可以说“没跑”（没有 Docker 时）。"""
+    [verify] = [section for section in G.sections() if section.id == "lp-verify"]
+    walk = verify.steps[-1]
+    assert walk.argv == ("bash", "coa/e2e-cn/tests/console_local/gate.sh") and walk.cwd == "." and walk.may_skip
+    assert (REPO / walk.argv[1]).is_file()
+    assert [step.name for section in G.sections() for step in section.steps if step.may_skip] == ["console walk"]
+    assert "lp-verify" not in G.GROUPS["light"]
 
 
 def test_the_checks_that_read_a_synthesis_run_where_the_toolchain_is_installed():
@@ -233,6 +321,12 @@ def test_a_blocked_section_fails_the_run_and_makes_it_incomplete():
     assert (summary["result"], summary["complete"]) == ("failed", False)
 
 
+def test_a_section_with_a_step_that_did_not_run_is_not_passed_and_the_run_is_incomplete():
+    statuses = dict.fromkeys(ORDER, "passed") | {"lp-verify": "skipped"}
+    summary = _summary(ORDER, statuses)
+    assert (summary["result"], summary["complete"]) == ("failed", False)
+
+
 # ---- 残留的字节码 ----
 
 
@@ -322,6 +416,29 @@ def test_a_green_run_writes_a_summary_and_exits_zero(run, repo):
     assert second["status"] == "passed" and second["rc"] == 0 and second["steps"][0]["pytest"] == {"passed": 3}
     assert "two" in pathlib.Path(second["log"]).read_text(encoding="utf-8")
     assert pathlib.Path(second["log"]) == out / "logs" / "b.log"
+
+
+def _skipping(name: str, script: str, *, may_skip: bool, **options) -> G.Section:
+    return G.Section(name, name, (G.Step("first", ("sh", "-c", "echo first")),
+                                  G.Step("walk", ("sh", "-c", script), may_skip=may_skip)), **options)
+
+
+def test_a_step_that_says_it_did_not_run_leaves_its_section_not_passed(run, repo, tmp_path, monkeypatch):
+    """可以说“没跑”的那一步以 77 退出：这一步没跑（它说了为什么），这一段记为 skipped，这一次不算通过、也不是整套，
+    打发布标签会拒绝它。别的步骤退出 77 照样是失败。"""
+    out = tmp_path / "out"
+    env = {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/")}
+    monkeypatch.setattr(G, "GROUPS", {"light": ("a", "b")})
+    monkeypatch.setattr(G, "sections", lambda: (_skipping("a", "echo no docker >&2; exit 77", may_skip=True),
+                                                _skipping("b", "exit 77", may_skip=False)))
+    code = G.main(["--repo", str(repo), "--out", str(out)], env)
+    summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+    a, b = summary["sections"]
+    assert code == 1 and (summary["result"], summary["complete"]) == ("failed", False)
+    assert (a["status"], a["rc"], a["skipped"]) == ("skipped", 0, ["walk"])
+    assert [step.get("skipped") for step in a["steps"]] == [None, True]
+    assert (b["status"], b["rc"]) == ("failed", 77)
+    assert "no docker" in pathlib.Path(a["log"]).read_text(encoding="utf-8")
 
 
 def test_a_failure_does_not_stop_the_sections_after_it(run):

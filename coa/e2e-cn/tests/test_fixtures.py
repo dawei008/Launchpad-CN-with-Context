@@ -78,7 +78,8 @@ def test_create_in_a_vpc_the_deployment_was_handed_takes_the_subnets_of_its_grap
 def test_create_stops_when_neither_the_tag_nor_the_subnet_group_gives_two_zones(account, tmp_path, capsys):
     account.handed_vpc = True
     account.subnet_groups["coa3-v3-neptune-subnet-group"] = [("subnet-given-a", f"{fakes.REGION}a")]
-    status, said = run("create", *TARGET, "--profile", "p", "--output", str(tmp_path / "f.json"), "--execute", capsys=capsys)
+    output = str(tmp_path / "f.json")
+    status, said = run("create", *TARGET, "--profile", "p", "--output", output, "--execute", capsys=capsys)
     assert status != 0
     assert "private subnets in 1 zone(s)" in said.err and "coa3-v3-neptune-subnet-group" in said.err
     assert "coa3-v3-e2e-jdbc" not in account.stacks

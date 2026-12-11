@@ -119,7 +119,10 @@ def _dry_run(repo: Path, *flags: str, env: dict | None = None) -> subprocess.Com
                # step 9a: never this machine's policy engine — a test that wants one writes
                # it here first (see _engine)
                "LAUNCHPAD_POLICY_ENGINE_INSTALLED": str(_engine_path(repo)),
-               "LAUNCHPAD_POLICY_ENGINE_ENV": str(_scratch(repo) / "engine.env")}
+               "LAUNCHPAD_POLICY_ENGINE_ENV": str(_scratch(repo) / "engine.env"),
+               # step 14a: never this machine's chat channel — a test that wants one writes
+               # its settings file here first
+               "LAUNCHPAD_FEISHU_ETC": str(_scratch(repo) / "etc-feishu")}
     for key in (
         "LAUNCHPAD_CDK_CONTEXT", "LAUNCHPAD_ENV_NAME", "LAUNCHPAD_CONSOLE_ENTRY",
     ):
@@ -2447,3 +2450,37 @@ def test_certificate_step_is_skipped_by_a_checkout_without_the_library(scratch_r
     out = _cert_run(scratch_repo, _scratch(scratch_repo) / "none", _scratch(scratch_repo) / "tls")
     assert out.returncode == 0, out.stderr
     assert "skipped — no infra/ec2/entry-tls-refresh.sh in this checkout" in out.stdout
+
+
+# ─── step 14a: the chat channel's process follows the back end (deploy.md §16.6) ───
+
+
+def _an_update_outside_launchpad(repo: Path) -> None:
+    old = _head(repo)
+    _stamped_dist(repo, old)
+    _restarted_on(repo, _subtree(repo, old))
+    _incoming(repo, _commit_outside_launchpad(repo), old)
+
+
+def test_a_host_without_a_chat_channel_has_nothing_to_refresh(scratch_repo):
+    _an_update_outside_launchpad(scratch_repo)
+    out = _dry_run(scratch_repo)
+    assert out.returncode == 0, out.stderr
+    step = out.stdout[out.stdout.index("14a/14 chat channel"):]
+    assert out.stdout.index("14/14 health") < out.stdout.index("14a/14 chat channel")
+    assert "skipped — no chat channel is registered on this host" in step
+    assert "install_feishu_channel.sh" not in step
+
+
+def test_a_host_with_a_chat_channel_refreshes_its_process_after_the_back_end(scratch_repo):
+    _an_update_outside_launchpad(scratch_repo)
+    settings = _scratch(scratch_repo) / "etc-feishu"
+    settings.mkdir()
+    (settings / "channel.env").write_text("LAUNCHPAD_CHANNEL_ID=ch-1\n")
+    out = _dry_run(scratch_repo)
+    assert out.returncode == 0, out.stderr
+    step = out.stdout[out.stdout.index("14a/14 chat channel"):]
+    installer = f"{scratch_repo}/scripts/install_feishu_channel.sh"
+    assert f"+ bash {installer} --root {scratch_repo}" in step
+    assert "skipped" not in step.split("══")[0]
+

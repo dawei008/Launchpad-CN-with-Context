@@ -132,7 +132,7 @@
 | `LPCOA_UNPINNED_NAMESPACE_ID` | 另一个没有开放给 Agent 的数据域的 ID：验证“查没开放的数据域应当被拒”用。不能与上一项相同 | 只有总验收用，跑它之前写进输入文件 | `<UUID>` | 必填 | `5l` `6` |
 | `LPCOA_CALLS_PER_MINUTE` | 经网关调用 COA 的每分钟限额（所有用户合计） | 固定写入 `300` | `300` | 必填 | `5c` `5l` `6` |
 | `LPCOA_CALLS_PER_DAY` | 经网关调用 COA 的每日限额 | 固定写入 `50000` | `50000` | 必填 | `5c` `5l` `6` |
-| `SCL_MCP_SERVICE_IDENTITIES` | 服务身份的配置（一行 JSON 数组）：名字、主体、调用方角色、限额。**里面没有数据域**（带着 `namespaces` 的会被拒绝）。**此后每次阶段二都要带**，漏了的话部署会删掉专用运行时 | 部署命令写入（`service-identity` 一步） | `[{"name":…}]` | 必填 | `5c` |
+| `SCL_MCP_SERVICE_IDENTITIES` | 服务身份的配置（一行 JSON 数组）：名字、主体、调用方角色、限额，1.0.11 起还有数据令牌由谁加密（`userTokenSealerRoleArn`，控制台主机的角色）和那把钥的别名（`userTokenKeyAlias`），两项都由环境的名字决定。**里面没有数据域**（带着 `namespaces` 的会被拒绝）。**此后每次阶段二都要带**，漏了的话部署会删掉专用运行时 | 部署命令写入（`service-identity` 一步） | `[{"name":…}]` | 必填 | `5c` |
 | `LPCOA_SERVICE_RUNTIME_NAME` | 专用运行时的名字：`<前缀>_<环境>_mcp_svc_<服务身份名>` | 由前缀和环境名推出 | `coa3_v3_mcp_svc_launchpad` | 必填 | `5c` `5d` `5e` `5p` `5j` `5l` `5m` `5n` |
 | `LPCOA_SERVICE_RUNTIME_ARN` | 专用运行时的 ARN | 部署命令写入（`service-runtime` 一步） | `arn:aws-cn:bedrock-agentcore:cn-northwest-1:<账户号>:runtime/<名字>-<后缀>` | 必填 | `5c` `5d` `5e` `5p` `5j` `5l` `5m` `5n` `6` |
 | `LPCOA_MODEL_PROVIDER_NAME` | 模型提供方在控制台里的名字 | 只有总验收用，跑它之前写进输入文件 | `litellm` | 必填 | `6` |

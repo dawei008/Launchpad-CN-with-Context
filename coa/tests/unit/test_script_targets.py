@@ -560,6 +560,7 @@ _ASKS = {
     "scripts/cn_deploy_config.py": "target_refusal(",
     "scripts/cn_data_protection.py": "target_refusal(",
     "scripts/cn_service_runtime_policy.py": "target_refusal(",
+    "scripts/cn_serve_runtime_policy.py": "target_refusal(",
     "e2e-cn/run.py": "cmd.require_same_deployment(",
     "e2e-cn/tools/explore.py": "cmd.require_same_deployment(",
     "e2e-cn/tools/fixtures.py": "fx.names_for(",

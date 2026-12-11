@@ -105,3 +105,79 @@ def test_it_refuses_what_it_does_not_know_and_a_place_without_a_backend(host, tm
     (host / "env").unlink()
     done, log = _run(host)
     assert done.returncode == 1 and "not readable" in done.stderr and log == ""
+
+
+# ── the data service's key (contract amendment 20) ────────────────────────────
+
+KEY = "arn:aws-cn:kms:cn-northwest-1:111122223333:key/11111111-2222-4333-8444-555555555555"
+STEP = "argv=run --frozen python scripts/attach_policy_interceptor.py"
+
+
+def test_the_key_goes_with_the_dry_run_and_with_the_attach(host):
+    done, log = _run(host, "--coa-user-token-key", KEY)
+    assert done.returncode == 0 and f"{STEP} --coa-user-token-key {KEY}\n" in log
+    assert "dry run" in done.stderr
+    done, log = _run(host, "--apply", "--coa-user-token-key", KEY)
+    assert done.returncode == 0 and f"{STEP} --apply --coa-user-token-key {KEY}\n" in log
+    # the order of the two options does not matter
+    done, log = _run(host, "--coa-user-token-key", KEY, "--apply")
+    assert f"{STEP} --apply --coa-user-token-key {KEY}\n" in log
+
+
+def test_check_may_require_the_key_and_names_the_runtime_as_before(host):
+    done, log = _run(host, "--check", "--require-data-key")
+    assert done.returncode == 0 and f"{STEP} --verify --require-data-key\n" in log
+    done, log = _run(host, "--check", "--coa-runtime-arn", "arn:x", "--require-data-key")
+    assert f"{STEP} --verify --coa-runtime-arn arn:x --require-data-key\n" in log
+    # with the key the deployment tool read from the data service's stack: compared, not recorded
+    done, log = _run(host, "--check", "--require-data-key", "--coa-user-token-key", KEY)
+    assert done.returncode == 0
+    assert f"{STEP} --verify --require-data-key --coa-user-token-key {KEY}\n" in log
+    done, log = _run(host, "--check", "--require-data-key", exit_code=1)
+    assert done.returncode == 1 and "the sealed path is not whole" in done.stderr
+
+
+def test_forgetting_the_key_is_a_dry_run_unless_told_to_apply(host):
+    done, log = _run(host, "--forget-data-key")
+    assert done.returncode == 0 and f"{STEP} --forget-data-key\n" in log
+    assert "dry run" in done.stderr
+    done, log = _run(host, "--forget-data-key", "--apply")
+    assert done.returncode == 0 and f"{STEP} --forget-data-key --apply\n" in log
+    assert "dry run" not in done.stderr
+
+
+def test_forgetting_passes_on_that_the_operator_looked_at_the_logs(host):
+    done, log = _run(host, "--forget-data-key", "--application-logs-checked")
+    assert done.returncode == 0
+    assert f"{STEP} --forget-data-key --application-logs-checked\n" in log
+    done, log = _run(host, "--application-logs-checked", "--apply", "--forget-data-key")
+    assert done.returncode == 0
+    assert f"{STEP} --forget-data-key --apply --application-logs-checked\n" in log
+
+
+@pytest.mark.parametrize("args", [
+    ("--coa-user-token-key",),
+    ("--coa-user-token-key", ""),
+    ("--check", "--apply"),
+    ("--require-data-key",),
+    ("--apply", "--require-data-key"),
+    ("--forget-data-key", "--coa-user-token-key", KEY),
+    ("--forget-data-key", "--require-data-key"),
+    ("--forget-data-key", "--coa-runtime-arn", "arn:x"),
+    ("--application-logs-checked",),
+    ("--apply", "--application-logs-checked"),
+    ("--check", "--application-logs-checked"),
+])
+def test_options_that_do_not_go_together_run_nothing(host, args):
+    done, log = _run(host, *args)
+    assert done.returncode == 1 and done.stderr.startswith("attach-interceptor: ")
+    assert log == ""
+
+
+def test_the_help_is_the_whole_header(host):
+    done, _log = _run(host, "--help")
+    assert done.returncode == 0
+    assert done.stdout.splitlines()[0].startswith("attach-interceptor.sh — on the console host")
+    assert "--forget-data-key takes the gateway back to sealing the clear token" in done.stdout
+    assert done.stdout.rstrip().endswith("LAUNCHPAD_OWNER_HOME.")
+    assert "set -euo pipefail" not in done.stdout

@@ -17,6 +17,7 @@ stays the agent row's business (`invoke._agent_workspace`) — the two agree bec
 only ever resolves agents from its own workspace.
 """
 
+import dataclasses
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -30,11 +31,12 @@ from app.core.db import get_db
 from app.core.errors import AppError, NotFoundError
 from app.models.ledger import Agent
 from app.schemas.attachments import AttachmentRequest
-from app.services import agent_access, api_access, creators, login_guard, visibility
+from app.services import agent_access, api_access, channels, creators, login_guard, visibility
 from app.services.agentcore.runtime import new_session_id
 from app.services.attachments import attachment_capability, prepare_attachments
 from app.services.chat import chat_stream, sse_encode
 from app.services.chat_ledger import (
+    SOURCE_FEISHU,
     SOURCE_PUBLIC_API,
     claim_session,
     record_stream,
@@ -59,6 +61,11 @@ class Caller:
 
     workspace_id: str
     access: api_access.Access
+
+    def source(self) -> str:
+        """How the conversation is ledgered: a chat channel's turn names the channel.
+        Decided by what the credential was confirmed for, never by the request."""
+        return SOURCE_FEISHU if self.access.via is not None else SOURCE_PUBLIC_API
 
     def principal(self) -> Principal:
         """The policy principal — the user — and the account whose token an Agent's call
@@ -85,6 +92,8 @@ def _bearer(authorization: str | None) -> str | None:
 def require_caller(
     request: Request,
     authorization: str | None = Header(default=None),
+    channel_key: str | None = Header(default=None, alias="X-Launchpad-Channel"),
+    channel_subject: str | None = Header(default=None, alias="X-Launchpad-Channel-Subject"),
     db: Session = Depends(get_db),
 ) -> Caller:
     """The caller behind this request — and with it, the workspace it is scoped to.
@@ -121,6 +130,12 @@ def require_caller(
                 api_access.CODE_INVALID, "invalid or expired access credential",
                 status_code=401, headers={"WWW-Authenticate": "Bearer"},
             ) from None
+        # a credential confirmed for a chat channel works only with that channel's key
+        # (sent from the host itself) and for the sender it was confirmed for; a channel
+        # key goes with no other credential (`services/channels.admit`)
+        via = channels.admit(db, access, channel_key, channel_subject, request)
+        if via is not None:
+            access = dataclasses.replace(access, via=via)
     except AppError:
         login_guard.note_invalid_credential(peer)
         raise
@@ -157,6 +172,9 @@ def _turn(
     agent = agent_access.agent_in(
         db, caller.workspace_id, agent_id, viewer=caller.viewer(db)
     )
+    # a chat channel's credential reaches the channel's own Agent and no other
+    if caller.access.via is not None and agent_id != caller.access.via.agent_id:
+        agent = None
     if agent is None:
         raise NotFoundError("agent.not_found", "agent not found")
     session = own_session(agent, session_id, caller.principal())
@@ -190,8 +208,11 @@ def v1_logout(db: Session = Depends(get_db),
     """A program gives its credential back: the row is deleted, the same string is a 401
     from the next request on. Only ever the credential the request carries — a program
     cannot end another one, nor the person's console session."""
-    api_access.delete_credential(db, caller.access.credential_id,
-                                 user_id=caller.access.user_id, is_admin=False)
+    api_access.delete_credential(
+        db, caller.access.credential_id, user_id=caller.access.user_id, is_admin=False,
+        # through a chat channel this is the sender's "unbind": the record keeps it apart
+        # from a credential its owner revoked in the console
+        why=channels.WHY_UNBOUND if caller.access.via is not None else None)
     return {"ended": True}
 
 
@@ -210,6 +231,7 @@ def v1_list_agents(
         )
         .all()
         if invoke_capability(agent)["eligible"]
+        and (caller.access.via is None or agent.id == caller.access.via.agent_id)
     ]
     return {
         "agents": [
@@ -244,7 +266,7 @@ def v1_invoke(
     workspace_id = agent.workspace_id or caller.workspace_id or ""
     # — and stays theirs when the turn fails: it may have reached the runtime
     claim_session(workspace_id, agent.id, session_id, actor,
-                  runtime_version=agent.version, source=SOURCE_PUBLIC_API,
+                  runtime_version=agent.version, source=caller.source(),
                   creator=caller.creator())
     result = invoke_agent_text(
         agent, req.prompt, session_id=session_id,
@@ -264,7 +286,7 @@ def v1_invoke(
             actor, req.prompt, result.get("text") or "",
             runtime_version=agent.version,
             attachments=prepared.metadata if prepared else None,
-            source=SOURCE_PUBLIC_API,
+            source=caller.source(),
             truncated=bool(result.get("truncated")),  # the ledger row too
             creator=caller.creator(),
         )
@@ -311,7 +333,7 @@ def v1_invoke_stream(
         for event in record_stream(
             events, workspace_id=workspace_id, agent_id=agent.id, actor_id=actor,
             prompt=req.prompt, runtime_version=agent.version,
-            attachments=prepared.metadata if prepared else None, source=SOURCE_PUBLIC_API,
+            attachments=prepared.metadata if prepared else None, source=caller.source(),
             creator=creator,
         ):
             yield sse_encode(event)

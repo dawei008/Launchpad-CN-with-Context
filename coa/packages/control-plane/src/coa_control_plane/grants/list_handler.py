@@ -1,5 +1,6 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
+# Modified from the upstream original. See NOTICE at the repository root.
 
 """List Grants handler.
 
@@ -12,14 +13,11 @@ base64-encoded DynamoDB LastEvaluatedKey).
 
 from __future__ import annotations
 
-import base64
-import binascii
-import json
 import os
 from typing import Any
 
 import structlog
-from coa_common.constants import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, validate_namespace_id
+from coa_common.constants import validate_namespace_id
 from coa_common.dao import DynamoDBDAO, QueryParams
 from coa_common.logging import setup_logging
 from coa_common.pagination import check_start_key, is_rejected_start_key
@@ -27,6 +25,7 @@ from coa_common.response import api_response
 
 from .contract import validate_list_query
 from .grant_id import encode_grant_id
+from .paging import decode_next_token, encode_next_token, page_size
 from .schema_visibility import withhold_namespace_grant_overrides
 
 setup_logging(os.environ.get("LOG_LEVEL", "INFO"))
@@ -36,25 +35,6 @@ logger = structlog.get_logger(__name__)
 # resume key must be exactly one of these, in the partition being queried.
 _PRINCIPAL_INDEX_KEY_ATTRS = ("PK", "SK", "principalKey", "resourceRoleKey")
 _NAMESPACE_INDEX_KEY_ATTRS = ("PK", "SK", "namespaceKey", "principalRoleKey")
-
-
-def _decode_next_token(token: str) -> dict[str, Any]:
-    """Decode a pagination token, raising ValueError with a specific reason."""
-    try:
-        raw = base64.b64decode(token, validate=True)
-    except (binascii.Error, ValueError) as exc:
-        raise ValueError("not valid base64") from exc
-    try:
-        decoded = json.loads(raw)
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise ValueError("not valid JSON") from exc
-    if not isinstance(decoded, dict):
-        raise ValueError("must decode to a key object")
-    return decoded
-
-
-def _encode_next_token(key: dict[str, Any]) -> str:
-    return base64.b64encode(json.dumps(key).encode()).decode()
 
 
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # noqa: ARG001
@@ -74,13 +54,9 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # noqa: ARG
     query_params = event.get("queryStringParameters") or {}
     principal = query_params.get("principal")
 
-    raw_max = query_params.get("maxResults")
-    try:
-        max_results = int(raw_max) if raw_max is not None else DEFAULT_PAGE_SIZE
-    except (TypeError, ValueError):
-        return api_response(400, {"message": "maxResults must be an integer"})
-    if max_results < 1 or max_results > MAX_PAGE_SIZE:
-        return api_response(400, {"message": f"maxResults must be between 1 and {MAX_PAGE_SIZE}"})
+    max_results = page_size(query_params)
+    if isinstance(max_results, str):
+        return api_response(400, {"message": max_results})
 
     next_token = query_params.get("nextToken")
     bounds_error = validate_list_query(principal, next_token)
@@ -89,7 +65,7 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # noqa: ARG
     exclusive_start_key: dict[str, Any] | None = None
     if next_token:
         try:
-            exclusive_start_key = _decode_next_token(next_token)
+            exclusive_start_key = decode_next_token(next_token)
             if principal:
                 check_start_key(
                     exclusive_start_key,
@@ -144,7 +120,7 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # noqa: ARG
         grants = withhold_namespace_grant_overrides(grants, event)
         body: dict[str, Any] = {"grants": grants}
         if result.last_evaluated_key:
-            body["nextToken"] = _encode_next_token(result.last_evaluated_key)
+            body["nextToken"] = encode_next_token(result.last_evaluated_key)
         return api_response(200, body)
 
     except Exception as exc:

@@ -136,6 +136,10 @@ lasts 15 minutes (5 for BYOC), and the sealed value opens only with the gateway'
 which no runtime role can read. Code the platform did not render (a converted bundle, BYOC)
 sees the payload as it arrives — and is sealed nothing (`unsupported_runtime`).
 
+**A turn through a chat channel** (`docs/cn/interfaces/channels.md`) is a `/v1` call with a
+credential confirmed for that channel: everything in the next paragraph holds, and the
+caller reference's `entry` is the channel's kind (`feishu`) instead of `api` — a label.
+
 **A person's `/v1` call** (`docs/cn/interfaces/api-access.md`). A `/v1` call that carries an
 access credential is that person's turn exactly as a console turn is: the same client, the
 same audience, the same 15 minutes, the same renewal. One thing differs: the token is traded
@@ -383,7 +387,7 @@ gateway, until it is attached again.
 
 The console tells an administrator: `GET /api/governance/gateways/{id}/policy-engine`
 carries `data_identity: {target, has_target, target_problem, interceptor_attached, path:
-sealed | none, needs_attach}` — and, on a gateway that has the COA target,
+sealed | none, sealed_for_data_service, needs_attach}` — and, on a gateway that has the COA target,
 `application_logs: {state: on | off | unknown, resources, destination_types}` (below) — and
 the gateway page warns where the gateway has the COA target and no interceptor: nobody reads
 data there. The hub checks and reports; it never attaches.
@@ -463,6 +467,103 @@ token sealed, and the gateway redeems it only for the agent it was signed for, f
 minutes. Removing a delivery and what to do about lines already recorded: the deployment
 guide's FAQ, "网关的应用日志".
 
+**Encrypted for the data service before it is sealed (1.0.11; amendment 20).** What the
+interceptor writes onto a call is what the hub sealed. Until 1.0.11 that was the token
+itself, which is why a delivery of the gateway's application logs records it. Where the
+attach step has recorded the data service's KMS key for the gateway, the hub encrypts the
+token under that key first (`services/coa_data_seal.py`: `kms:Encrypt`, the key named by
+its ARN, the answer's `KeyId` compared with it) and seals the result. The interceptor is
+not changed: it opens its layer and writes the envelope it finds (`lpe1.<context>.<KMS
+ciphertext>`), which only the data service's runtime role can have KMS decrypt. From the
+hub's process to the data service's, nothing holds the token — not the interceptor
+function, not what AgentCore records of the request.
+
+On the console host:
+
+```
+sudo scripts/attach-interceptor.sh --root /home/ubuntu/launchpad --apply --coa-user-token-key <key ARN>
+sudo scripts/attach-interceptor.sh --root /home/ubuntu/launchpad --check --require-data-key
+sudo scripts/attach-interceptor.sh --root /home/ubuntu/launchpad --forget-data-key [--apply]
+```
+
+* **The key** is the data service's (COA's MCP stack, one per service identity; its ARN is
+  in `<coa ssm prefix>/mcp/service/<name>/user-token-key-arn`). The option takes a key's
+  ARN of this environment's account and region and nothing else — not an alias, which can
+  be pointed at another key.
+* **Attach** probes it before it changes anything: one `kms:Encrypt` of random bytes for the
+  real use, under a context whose expiry is 0, whose answer must name that key. A key this
+  host cannot encrypt under stops the step (`…(data_key_unavailable)…this step changed
+  nothing`): the host's role needs its statement (`EncryptUserTokensForTheDataService` of
+  the host template — a host stack older than 1.0.11 is updated in place first) and the
+  key's policy must name this host's role. Then the key is recorded, before the ledger says
+  attached. No restart: the next token the hub seals is encrypted for the data service.
+* **Attaching again without the option keeps the key.** So does detaching and attaching.
+  A recorded key that stops answering does not make the hub seal the clear token: the
+  turn's data calls are refused, `seal_unavailable`, until KMS answers again.
+* **`--check`** probes the recorded key and fails when it does not answer. A gateway without
+  a recorded key passes as before and prints `NOT SEALED FOR THE DATA SERVICE: …`; with
+  `--require-data-key` that is a finding (exit 1). With `--coa-user-token-key <key ARN>`
+  the recorded key must be exactly that one — a hub that encrypts under another key reads
+  no data. `lpcoa-deploy` passes both, the ARN read from the parameter the data service's
+  stack writes.
+* **`--forget-data-key`** is the one way back to sealing the clear token, and exists for
+  one situation: the data service is about to be taken back to a release that opens no
+  envelope. A dry run unless `--apply`; journalled (`coa.data_key.forgotten`, with the
+  key's ARN and who ran it). Nothing else clears the key. It forgets the key for the
+  environment — on every row of the ledger that holds one, a replaced gateway's included.
+  It is refused, in a dry run too, while AgentCore delivers the application logs of the
+  gateway or of the data service's runtime, exactly as attaching is: this is the command
+  that puts the clear token back on the way, and those records would hold it again.
+  It is refused as well when that state cannot be read (attaching goes on then, and says
+  "not confirmed"; this command does not — a read that failed is not "no delivery"). An
+  operator who has looked themselves adds `--application-logs-checked`: it counts only
+  where the state could not be read, never against a delivery that was, and the step's
+  output and its journal line say that it went on the operator's word.
+  Remove the delivery first.
+* **Only the platform gateway carries a person's token to the data service.** A turn's
+  token is delegated for one gateway, the one the workspace's bootstrap recorded; a
+  gateway an administrator adopted is never sealed for. A sealed token is opened only by
+  the interceptor of the gateway it was sealed for, and the interceptor function exists
+  for the hub's own workspace alone (the hub bootstrap's stage makes it; the console
+  attaches no policy engine where there is none). So the attach step, which takes a
+  platform gateway and nothing else, is the only place a key needs recording
+  (`tests/coa_delegation/test_only_the_platform_gateway_reads_data.py` pins each of these).
+* **A gateway without a key, in an environment that has one, reads no data.** The ledger
+  says "attached" for a gateway from two places: this step, and a policy engine attached
+  in the console — which records no key. So after a gateway is made anew, attach it here
+  with `--coa-user-token-key` before anything else. Until then the hub seals nothing for
+  it (the turn says `seal_unavailable`, the back end's log `data_key_missing`), and
+  `--check` reports it whether or not `--require-data-key` is given.
+
+**Which form the data service takes** is not the hub's to say: the service identity's
+control item says it (`userTokenForm`, written with COA's
+`cn_service_runtime_policy.py token-form`), and the hub does not read it. An upgrade to
+1.0.11 goes: the data service is updated (it takes both forms) — the host stack is updated
+in place (the role's statement) — the host is updated — attach with the key — `--check
+--require-data-key` — the smoke test reads data once — and at the finish gate the upgrade
+command switches the data service to sealed only and reads the switch back. Until that
+last step a hub without a key still reads data, with the clear token; after it, it reads
+none (`coa.identity.token_malformed`; COA's audit line says `user_token_not_sealed`).
+
+Taking one side back, each direction in this order:
+
+| Going back | First | Then |
+|---|---|---|
+| the hub, to a release before 1.0.11 | `cn_service_runtime_policy.py token-form --form either` (the data service verifies clear tokens again) | the hub |
+| the data service, to a release before 1.0.11 | `attach-interceptor.sh --forget-data-key --apply` on the host (the hub seals the clear token again), and `token-form --form either` | the data service |
+
+In the other order nobody reads data until the first step is done; nothing is read that
+should not be.
+
+**What is recorded then, and by whom it can be used.** With a key recorded and the data
+service on sealed only, a delivery of the gateway's or the data service runtime's
+application logs records the envelope where it recorded the token. Whoever only reads
+those logs cannot use it. It is not nothing: the gateway's log still holds each call's
+whole response — the data that was read — beside the question, and the envelope replays
+for its lifetime for somebody who can put a request in front of the data service as the
+gateway's role without the interceptor (amendment 20 lists who). So the refusal to attach
+while such a delivery exists, the check and the notice above stay exactly as they are.
+
 **The seal key — where it is, how it is rotated.** A key is 32 random bytes in the artifacts
 bucket at `policy/gateway/<gateway>/seal-keys/<kid>` (SSE-S3, never rewritten). The bucket
 policy lets the interceptor's role and the hub's role read that prefix and nobody else; the
@@ -487,6 +588,10 @@ gateway bundle names the key ids the function may open with.
   where the bootstrap stage made none.
 * Nothing prints key material; the commands show ids and ages.
 
+(Since amendment 20 the seal key no longer guards the token's secrecy where the data
+service's key is recorded: what it opens is ciphertext. It still keeps the envelope away
+from the runtime and bound to its principal token.)
+
 **Why not KMS, and how to change that later.** The function runs in private subnets behind
 a security group whose only ways out are the policy engine on the host and HTTPS to the S3
 prefix list (whatever else the subnets route to, the group does not let it leave), so it
@@ -508,7 +613,8 @@ token, opening the sealed token, the rewrite; cold and warm); the Lambda invocat
 network are only measurable on a real gateway.
 
 **Tests.** `tests/coa_delegation/test_sealed_turn.py`, `test_replay.py`,
-`test_interceptor_identity.py`; `tests/policy_principal/test_coa_seal_codec.py`,
+`test_interceptor_identity.py`, `test_data_seal.py`, `test_data_seal_leaks.py`;
+`tests/policy_principal/test_data_key_attach.py`, `test_coa_seal_codec.py`,
 `test_coa_seal_keys.py`, `test_coa_interceptor_attach.py`, `test_gateway_application_logs.py`,
 `test_interceptor_real_engine.py`; `tests/test_attach_interceptor_script.py`. End to end with
 both products' code, a real Keycloak, the attach command and the function's own handler over

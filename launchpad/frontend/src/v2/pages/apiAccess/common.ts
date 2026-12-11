@@ -19,6 +19,8 @@ const KNOWN_ERRORS = new Set([
   "api_access.provider_unavailable",
   "auth.oidc_invalid_token",
   "workspace.not_found",
+  "channel.binding_not_found",
+  "channel.no_environment_grant",
 ]);
 
 /** What to say for an error code that came back in the address bar or from the API. The
@@ -41,6 +43,17 @@ export function tidyCode(value: string): string {
 
 export function isWholeCode(value: string): boolean {
   return /^[A-Z]{4}-[A-Z]{4}$/.test(value);
+}
+
+/** A binding code of a chat channel: TEN letters, shown 5-5 (`bcdfg hjklm` → `BCDFG-HJKLM`).
+ *  A program's user code has eight: neither is well-formed on the other's page. */
+export function tidyBindCode(value: string): string {
+  const letters = value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 10);
+  return letters.length > 5 ? `${letters.slice(0, 5)}-${letters.slice(5)}` : letters;
+}
+
+export function isWholeBindCode(value: string): boolean {
+  return /^[A-Z]{5}-[A-Z]{5}$/.test(value);
 }
 
 export const days = (seconds: number) => Math.round(seconds / 86400);

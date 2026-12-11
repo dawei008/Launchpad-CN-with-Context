@@ -18,6 +18,7 @@ import { SCLStack } from "../../constructs/scl-stack";
 import { resolveContext } from "../../context";
 import { fromRoot, Paths } from "../../paths";
 import { bundlePython } from "../../utils/python-bundling";
+import { registerServeCallers } from "../../utils/serve-callers";
 import {
   GRAPH_SOURCES_ENV,
   graphSourcesEnabled,
@@ -113,6 +114,11 @@ export class DataLayerStack extends SCLStack {
         resources: [`${runtimeArn}`, `${runtimeArn}/*`],
       }),
     );
+    // ... and the function's role is recorded as a caller, for the serve
+    // runtime's resource policy.
+    registerServeCallers(this, "ServeCallersDataLayer", "data-layer", [
+      this.apiFn.role!.roleArn,
+    ]);
 
     // ── IAM: invoke the discovery Lambda direct-through (bypass CM) ──
     // Schema queries hit the ontology-api-proxy. It is a pure read with no

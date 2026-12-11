@@ -408,6 +408,8 @@ def service_identities(values: dict[str, str]) -> str:
         "callsPerDay": int(values["LPCOA_CALLS_PER_DAY"]),
         "defaultMaxResults": 25,
         "defaultIncludeProperties": False,
+        # 一个人的数据令牌封给专用服务用的那把钥：谁加密、叫什么（mcp 栈照它建钥；1.0.11 起）
+        **(guard.user_token_key(values) or {}),
     }
     return json.dumps([identity], separators=(",", ":"))
 

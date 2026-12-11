@@ -2,8 +2,8 @@
 """The signed-in user's identity on an Agent's calls to COA: both products' code, end to end
 on one machine.
 
-Contract: launchpad/docs/cn/interfaces/coa-delegation.md and amendments 17
-and 18 of launchpad/docs/cn/interfaces/policy-principal-contracts.md; the operations are in
+Contract: launchpad/docs/cn/interfaces/coa-delegation.md and amendments 17,
+18 and 20 of launchpad/docs/cn/interfaces/policy-principal-contracts.md; the operations are in
 coa-delegation.md §7. `env.sh up` gives a real Keycloak (realm
 and `launchpad-web` created by the platform's own initializer) and this checkout's Launchpad
 backend behind the product's nginx. This script adds what a deployed environment has behind
@@ -14,9 +14,11 @@ interceptor puts it on the call.
     console user ──sign-in──▶ Keycloak            real; HTTP walk of its pages
     console ──turn──▶ backend                     real process: routes, refresh grant, the
                                                    seal, the renewal of a long turn
-    backend ──▶ S3, KMS                            loopback (`aws_local.py`, `Kms` below): the
-                                                   artifacts bucket with the gateway's seal
-                                                   key and bundle, the hub's signing key
+    backend ──▶ S3, KMS                            loopback (`aws_local.py`, `kms_local.py`):
+                                                   the artifacts bucket with the gateway's
+                                                   seal key and bundle, the hub's signing key,
+                                                   and the data service's symmetric key with
+                                                   its key policy
     the attach command                             REAL: `backend/scripts/
                                                    attach_policy_interceptor.py --apply` (and
                                                    `--detach`), against a loopback control
@@ -66,17 +68,26 @@ What is walked, each once:
   is detached with the product's command, one Harness turn and one `zip_runtime` turn are
   walked — the hub hands neither a token, the call reaches COA with the reason
   `interceptor_missing` and is refused although the service identity holds a grant — and it
-  is attached again.
+  is attached again;
+* the token ENCRYPTED FOR THE DATA SERVICE before it is sealed (amendment 20; section 11,
+  in `delegation_sealed.py`): until there the hub holds no key of the data service, as an
+  environment before the attach step of 1.0.11; the attach command is given the key, and
+  the turns read as the person while none of the records AgentCore would keep holds the
+  token; the data service on sealed only and the spellings of its switch; both states of a
+  rollback; a request copied out of the gateway's log presented again in every way — and
+  the remainder that is accepted, stated; the key service failing, the key rotated in
+  flight and replaced.
 
 NOT covered: the real AgentCore Runtime and Gateway — in particular whether
 an invocation of a runtime session reaches the process that is in the middle of a turn, and
 whether what the function writes reaches the target unchanged —, the Lambda service, a
 policy engine on the gateway (the bundle says `attachment: null`), IAM, the bucket policy
-of the seal keys, and serve's query engine.
+of the seal keys, the real KMS (its key policy is the stand-in's reading of it), and serve's
+query engine.
 
     (cd ../../../../coa && uv sync --frozen --all-packages)   # once; needs smithy-generated/
     ./env.sh up
-    ../../../backend/.venv/bin/python delegation.py                      # about six minutes
+    ../../../backend/.venv/bin/python delegation.py                      # about eight minutes
     ../../../backend/.venv/bin/python delegation.py --full-length-turn   # 17 minutes more
     ./env.sh down
 
@@ -131,6 +142,9 @@ GATEWAY_ROLE = f"arn:aws-cn:iam::{ACCOUNT}:role/launchpad-gateway-role-{ENV}"
 # the console host's own role, and the access key id its requests are signed with here
 HUB_ROLE = f"arn:aws-cn:iam::{ACCOUNT}:role/launchpad-cn-ops-{REGION}-{ENV}"
 HUB_KEY = "e2e-none"
+# the data service's runtime: its execution role and the access key that names it
+SERVICE_ROLE = f"arn:aws-cn:iam::{ACCOUNT}:role/coa-{ENV}-mcp-service-launchpad"
+SERVICE_KEY = "e2e-coa-service"
 PRINCIPAL_KEY = "launchpad/principal"
 AUDIENCE = "coa-mcp-delegated"
 CLIENT = "launchpad-web"
@@ -147,6 +161,7 @@ sys.path.insert(0, str(COA_DIR / "idp" / "init"))
 sys.path.insert(0, str(HERE))
 
 from aws_local import Aws  # noqa: E402 — the loopback S3, IAM and AgentCore control plane
+from kms_local import Kms  # noqa: E402 — the loopback KMS: the hub's signing key, symmetric keys
 
 RESULTS: list[dict[str, Any]] = []
 
@@ -199,74 +214,14 @@ def unverified(token: str) -> tuple[dict[str, Any], dict[str, Any]]:
     return part(head), part(payload)
 
 
-# ── KMS: the hub's principal-token key ─────────────────────────────────────────
-
-
-class Kms:
-    """`DescribeKey` / `Sign` / `GetPublicKey` on loopback (`AWS_ENDPOINT_URL_KMS`) over a
-    P-256 key made for this run: the backend mints its principal tokens with it, and the
-    Gateway below verifies them with its public half, as the interceptor does."""
-
-    KEY_ID = "11111111-2222-4333-8444-555555555555"
-
-    def __init__(self) -> None:
-        from cryptography.hazmat.primitives import hashes, serialization
-        from cryptography.hazmat.primitives.asymmetric import ec, utils
-
-        key = ec.generate_private_key(ec.SECP256R1())
-        self._digest_signer = lambda digest: key.sign(
-            digest, ec.ECDSA(utils.Prehashed(hashes.SHA256())))
-        self.public_key = key.public_key()
-        spki = self.public_key.public_bytes(
-            serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
-        kms = self
-
-        class Handler(http.server.BaseHTTPRequestHandler):
-            def do_POST(self) -> None:  # noqa: N802
-                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
-                action = self.headers.get("X-Amz-Target", "").rsplit(".", 1)[-1]
-                if action == "DescribeKey":
-                    answer: dict[str, Any] = {"KeyMetadata": {
-                        "KeyId": kms.KEY_ID, "KeySpec": "ECC_NIST_P256",
-                        "KeyUsage": "SIGN_VERIFY", "Enabled": True}}
-                elif action == "Sign":
-                    signature = key.sign(base64.b64decode(body["Message"]),
-                                         ec.ECDSA(utils.Prehashed(hashes.SHA256())))
-                    answer = {"KeyId": kms.KEY_ID, "SigningAlgorithm": "ECDSA_SHA_256",
-                              "Signature": base64.b64encode(signature).decode()}
-                elif action == "GetPublicKey":
-                    answer = {"KeyId": kms.KEY_ID, "PublicKey": base64.b64encode(spki).decode()}
-                else:
-                    answer = {"__type": "UnsupportedOperationException"}
-                raw = json.dumps(answer).encode()
-                self.send_response(400 if "__type" in answer else 200)
-                self.send_header("Content-Type", "application/x-amz-json-1.1")
-                self.send_header("Content-Length", str(len(raw)))
-                self.end_headers()
-                self.wfile.write(raw)
-
-            def log_message(self, *args: Any) -> None:
-                pass
-
-        self.server = serve(Handler)
-        self.endpoint = f"http://127.0.0.1:{port_of(self.server)}"
-
-    def signed(self, claims: dict[str, Any]) -> str:
-        """A principal token of `claims` under the hub's key, framed by the product's own
-        codec — what nobody but the hub can make. The walk uses it to show that a token the
-        interceptor accepts as the hub's still opens only the sealed value made for it."""
-        from app.policy.contracts import codec
-
-        return codec.encode_token(claims, kid=self.KEY_ID, signer=self._digest_signer)
-
-
 # ── COA's dedicated MCP service: the real one, in its own process ──────────────
 
 
 class CoaService:
     """`coa_service.py` on COA's interpreter; reached over HTTP as the Gateway reaches it."""
 
-    def __init__(self, v: dict[str, str], state: Path, out_dir: Path) -> None:
+    def __init__(self, v: dict[str, str], state: Path, out_dir: Path,
+                 extra: tuple[str, ...] = ()) -> None:
         python = COA_DIR / ".venv" / "bin" / "python"
         if not python.exists():
             raise SystemExit(f"{python} is missing: run `uv sync --frozen --all-packages` in {COA_DIR}")
@@ -280,7 +235,8 @@ class CoaService:
              "--issuer", v["ISSUER"], "--ca-file", str(state / "certs" / "ca.pem"),
              "--keycloak-internal", v["KC_INTERNAL"], "--entry-origin", v["KC_ORIGIN"],
              "--realm", v["REALM"], "--bootstrap-secret-file", str(state / "secrets" / "kc-bootstrap"),
-             "--namespace", NAMESPACE, "--ready-file", str(ready), "--log-file", str(self.log_file)],
+             "--namespace", NAMESPACE, "--ready-file", str(ready), "--log-file", str(self.log_file),
+             *extra],
             cwd=COA_DIR, stdout=self._out, stderr=subprocess.STDOUT,
             env={k: v_ for k, v_ in os.environ.items() if not k.startswith(("LAUNCHPAD_", "AWS_"))})
         deadline = time.time() + 120
@@ -840,16 +796,15 @@ def live_bundle(aws: Aws) -> dict[str, Any]:
     return json.loads(aws.object(json.loads(pointer)["key"]) or b"{}") if pointer else {}
 
 
-def behind_the_backend(coa: CoaService) -> tuple[Kms, Aws, Gateway, Runtime, dict[str, str]]:
+def behind_the_backend(coa: CoaService, kms: Kms) -> tuple[Aws, Gateway, Runtime, dict[str, str]]:
     """Everything this walk puts behind the backend — as a bootstrap leaves it: the keys in
     the bucket, nothing attached — and the settings that point the backend there."""
-    kms = Kms()
     aws = Aws(account=ACCOUNT, region=REGION, bucket=BUCKET, gateway_id=GATEWAY_ID,
               gateway_name=f"launchpad-gw-{ENV}", gateway_role=GATEWAY_ROLE)
     gateway = Gateway(coa, kms, aws)
     runtime = Runtime(gateway.url)
     interceptor_stage(aws)
-    return kms, aws, gateway, runtime, backend_settings(kms, aws, gateway, runtime)
+    return aws, gateway, runtime, backend_settings(kms, aws, gateway, runtime)
 
 
 def backend_environment(settings: dict[str, str]) -> dict[str, str]:
@@ -880,9 +835,18 @@ def main() -> int:  # noqa: PLR0915 — one walk, read top to bottom
         "AWS_DEFAULT_REGION": REGION, "NO_PROXY": "*", "no_proxy": "*"})
     publish_model()
 
-    coa = CoaService(v, state, out_dir)
+    # the key service, and in it the data service's key as COA's stack makes it: the
+    # console host's role may encrypt under it, the service runtime's role decrypt, nobody
+    # else anything. The data service is configured with it from its start (COA is upgraded
+    # before the console); the hub learns of it in section 11, from the attach command.
+    kms = Kms()
+    kms.callers.update({HUB_KEY: HUB_ROLE, SERVICE_KEY: SERVICE_ROLE})
+    data_key = kms.create_key(encrypt={HUB_ROLE}, decrypt={SERVICE_ROLE})
+    coa = CoaService(v, state, out_dir, extra=(
+        "--kms-endpoint", kms.endpoint, "--user-token-keys", data_key,
+        "--access-key", SERVICE_KEY))
     try:
-        return walk(v, state, out_dir, ca_file, secret, users, sub, coa,
+        return walk(v, state, out_dir, ca_file, secret, users, sub, coa, kms, data_key,
                     full_length="--full-length-turn" in sys.argv[1:])
     finally:
         coa.stop()
@@ -890,8 +854,8 @@ def main() -> int:  # noqa: PLR0915 — one walk, read top to bottom
 
 def walk(v: dict[str, str], state: Path, out_dir: Path, ca_file: str,  # noqa: PLR0915, PLR0913
          secret: Callable[[str], str], users: dict[str, Any], sub: dict[str, str],
-         coa: CoaService, *, full_length: bool = False) -> int:
-    kms, aws, gateway, runtime, settings = behind_the_backend(coa)
+         coa: CoaService, kms: Kms, data_key: str, *, full_length: bool = False) -> int:
+    aws, gateway, runtime, settings = behind_the_backend(coa, kms)
     function = gateway.function
     subprocess.run([ENV_SH, "backend"], check=True, env=backend_environment(settings),
                    capture_output=True)
@@ -1644,9 +1608,21 @@ def walk(v: dict[str, str], state: Path, out_dir: Path, ca_file: str,  # noqa: P
           {"again": again.get("action"), "handed": sorted(handed),
            "audit": {k: audit.get(k) for k in ("identity", "outcome", "reason")}})
 
-    # 11 ── nothing of a token, a sealed value or a seal key is written anywhere ────────
+    # 11 ── the token encrypted for the data service before it is sealed ───────────────
+    import delegation_sealed
+
+    sealed = delegation_sealed.walk(SimpleNamespace(
+        d=sys.modules[__name__], v=v, state=state, settings=settings, coa=coa, kms=kms,
+        key=data_key, service_key=SERVICE_KEY, aws=aws, gateway=gateway, runtime=runtime,
+        function=function, agents=agents, sub=sub, admin=admin, sign_in=sign_in, invoke=invoke,
+        text_of=text_of, last=last, keycloak=keycloak, config=config,
+        login_client=login_client))
+
+    # 12 ── nothing of a token, a sealed value or a seal key is written anywhere ────────
+    # (what the gateway handed COA: tokens before section 11, envelopes in it; and the
+    # tokens serve was handed while they travelled encrypted)
     user_tokens = {meta[TOKEN_KEY] for meta in gateway.shown_to_coa() if TOKEN_KEY in meta}
-    tokens = user_tokens | {expired_token, id_token, carols_token}
+    tokens = user_tokens | {expired_token, id_token, carols_token} | set(sealed["clear_tokens"])
     tokens |= {m["principal"]["token"] for m in gateway.received if m["principal"]}
     parts = {part for token in tokens for part in token.split(".")[1:] if len(part) > 20}
     sealed_values = {m["principal"]["coa"]["v"] for m in gateway.received
@@ -1672,7 +1648,7 @@ def walk(v: dict[str, str], state: Path, out_dir: Path, ca_file: str,  # noqa: P
           f"none of the {len(sealed_values)} sealed values and nothing of the seal key is in the "
           "backend log, the ledger, the nginx logs, COA's log lines or its trace records, the "
           "interceptor's own log lines or the bundles in the bucket",
-          len(tokens) >= 12 and len(sealed_values) >= 12 and len(key_forms) == 3
+          len(tokens) >= 24 and len(sealed_values) >= 24 and len(key_forms) == 3
           and not in_ledger
           and not any(p in log or p in nginx_logs or p in coa_log or p in function_log
                       or p in published for p in secrets_),
@@ -1702,6 +1678,8 @@ def walk(v: dict[str, str], state: Path, out_dir: Path, ca_file: str,  # noqa: P
         "interceptor_decisions": function.decisions(),
         "runtime_turns": [{k: t[k] for k in ("arn", "session", "template")} for t in runtime.turns],
         "renewals": [{k: r.get(k) for k in ("session", "answer")} for r in runtime.renewals],
+        "sealed_for_the_data_service": {
+            "sizes": sealed["sizes"], "key_service_record": sealed["key_service_record"]},
     }, indent=2, default=str))
     print(f"\n{len(RESULTS) - len(failed)}/{len(RESULTS)} checks passed; "
           f"results: {out_dir / 'results.json'}")

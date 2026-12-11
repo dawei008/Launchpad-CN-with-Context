@@ -38,6 +38,7 @@ import botocore.exceptions
 import httpx
 from coa_common import validate_namespace_name
 from coa_common.constants import VOCAB_URI, StructuredBackend
+from coa_common.graph_uris import graph_uri_base
 from coa_common.label_language import LabelPreference
 from coa_common.opensearch import retry_call
 
@@ -87,30 +88,13 @@ class NeptuneMemoryLimitError(httpx.HTTPStatusError):
 # (``https://spec.edmcouncil.org/fibo/ontology/FND``) can be dropped in
 # directly without breaking URI structure.
 #
-# ``NDB_GRAPH_URI_BASE`` is the preferred env var. For backward compat with
-# deployments that set ``NDB_GRAPH_URI=<base>/graph/catalog`` (the legacy
-# form), if ``NDB_GRAPH_URI_BASE`` is unset we derive the base by stripping
-# the trailing ``/graph/<anything>`` segment from ``NDB_GRAPH_URI``.
-
-
-def _resolve_graph_base() -> str:
-    """Return the base URL under which per-namespace graph URIs live."""
-    base = os.getenv("NDB_GRAPH_URI_BASE", "").strip().rstrip("/")
-    if base:
-        return base
-    legacy = os.getenv("NDB_GRAPH_URI", "").strip()
-    if legacy:
-        # Strip trailing "/graph/<name>" if present, else drop the last path segment.
-        if "/graph/" in legacy:
-            legacy = legacy.rsplit("/graph/", 1)[0]
-        return legacy.rstrip("/")
-    return "https://ontology-workbench.local"
+# The base comes from ``coa_common.graph_uris``.
 
 
 def _namespace_graph_prefix(namespace: str | None = None) -> str:
     """Return the ``{base}/{namespace}`` prefix the namespace's graphs live under."""
     ns = namespace or DEFAULT_NAMESPACE
-    return f"{_resolve_graph_base()}/{ns}"
+    return f"{graph_uri_base()}/{ns}"
 
 
 def _ontology_graph_uri(ontology_id: str, namespace: str | None = None) -> str:

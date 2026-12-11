@@ -609,6 +609,22 @@ def _identity_provider_problems(v: dict[str, str]) -> list[str]:
     return ["SCL_IDENTITY_PROVIDER 只能是 bundled 或 external（不填就是 bundled）；写错的值不能悄悄当成默认值"]
 
 
+def user_token_key(v: dict[str, str]) -> dict[str, str] | None:
+    """服务身份里说“一个人的数据令牌由谁封给专用服务、那把钥叫什么”的两项（1.0.11 起；COA 的 mcp 栈照它建钥）。
+
+    封的是控制台主机的角色（名字是 ``launchpad/infra/ec2/launchpad-cn-ec2.yaml`` 定的 ``launchpad-cn-ops-<区域>-<控制台环境名>``），
+    钥的别名带控制台的环境名，主机角色的那条 ``kms:Encrypt`` 按这个别名限定。算不出来（缺网关角色、区域或控制台环境名）时是 ``None``。
+    """
+    match = _ROLE_ARN.fullmatch(v.get("LPCOA_GATEWAY_ROLE_ARN", ""))
+    region, console = v.get("LPCOA_REGION"), v.get("LPCOA_LAUNCHPAD_ENV")
+    if match is None or not region or not console:
+        return None
+    return {
+        "userTokenSealerRoleArn": f"arn:{match['partition']}:iam::{match['account']}:role/launchpad-cn-ops-{region}-{console}",
+        "userTokenKeyAlias": f"alias/launchpad-coa-user-token-{console}",
+    }
+
+
 def _identity_problems(v: dict[str, str]) -> list[str]:
     """``SCL_MCP_SERVICE_IDENTITIES`` 与其余变量逐项一致。"""
     if "SCL_MCP_SERVICE_IDENTITIES" not in v:
@@ -640,6 +656,16 @@ def _identity_problems(v: dict[str, str]) -> list[str]:
     for key, variable in (("callsPerMinute", "LPCOA_CALLS_PER_MINUTE"), ("callsPerDay", "LPCOA_CALLS_PER_DAY")):
         if variable in v and str(item.get(key)) != v[variable]:
             problems.append(f"{what} 的 {key} 不等于 {variable}（不写就是代码默认值 120 / 10000）")
+    wanted = user_token_key(v)
+    if wanted is not None and any(item.get(key) != value for key, value in wanted.items()):
+        # 1.0.11 起必须有：没有它 COA 不建那把钥，控制台封的是明文令牌，升级命令挂接那一步会停下。
+        # 把改好的整行给出来：这是一行 JSON，手改容易错。
+        fixed = json.dumps([{**entry, **wanted} if entry is item else entry for entry in identities], separators=(",", ":"))
+        problems.append(
+            f"{what} 里没有这套环境的 userTokenSealerRoleArn 和 userTokenKeyAlias，或者写的不是这套环境的（1.0.11 起："
+            "一个人的数据令牌由控制台主机的角色用 COA 的一把钥加密，只有专用服务解得开；这两项说的是谁加密、钥叫什么）。"
+            f"整项应当是：{what}='{fixed}'"
+        )
     return problems
 
 

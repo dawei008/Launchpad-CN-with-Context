@@ -29,8 +29,10 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../../../.." && pwd)"
 L1="$REPO/launchpad/tests/e2e/oidc-local/env.sh"
+# Names and state are given from outside for a copy that runs beside another one (gate.sh gives
+# each run its own); the defaults are the copy a person starts by hand.
 export OIDC_E2E_STATE="${OIDC_E2E_STATE:-/dev/shm/lpcoa/coa-e2e-console-local}"
-export OIDC_E2E_PG_NAME=coa-e2e-console-pg OIDC_E2E_KC_NAME=coa-e2e-console-kc
+export OIDC_E2E_PG_NAME="${OIDC_E2E_PG_NAME:-coa-e2e-console-pg}" OIDC_E2E_KC_NAME="${OIDC_E2E_KC_NAME:-coa-e2e-console-kc}"
 export OIDC_E2E_PORT_SHIFT="${OIDC_E2E_PORT_SHIFT:-80}"     # next to a copy another session started
 FAKE_PORT=$((28801 + OIDC_E2E_PORT_SHIFT))                   # the harness's port for "behind the entry"
 PREFIX="${COA_E2E_LOCAL_PREFIX:-coa9}" ENVNAME="${COA_E2E_LOCAL_ENV:-local}"

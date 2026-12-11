@@ -29,6 +29,7 @@ import structlog
 from coa_common.language_tags import describe_language
 
 from .controller import TOOL_PREFERENCE_INSTRUCTION
+from .json_reply import extract_json_object
 from .models import NAMED_TERM_KINDS, PlannerDecision, ReplySignals, StopSignalConfig
 from .tools.document_tool import (
     ANCHOR_CENTER_RE,
@@ -543,7 +544,7 @@ class BedrockStepPlanner:
             return None
         decisions = self._parse_candidates(result.text)
         # A non-empty list whose entries are all unusable is a failed reply, not a stop.
-        payload = self._extract_json_object(result.text) or {}
+        payload = extract_json_object(result.text) or {}
         if not decisions and payload.get("candidates"):
             return None
         if elicit:
@@ -558,7 +559,7 @@ class BedrockStepPlanner:
 
     def _unparseable(self, text: str) -> bool:
         """Whether a propose reply has no JSON object with a ``candidates`` list."""
-        payload = self._extract_json_object(text or "")
+        payload = extract_json_object(text or "")
         return payload is None or not isinstance(payload.get("candidates"), list)
 
     async def assess(self, *, sub_question: SubQuestion, context: AccumulatedContext) -> tuple[bool, str]:
@@ -586,7 +587,7 @@ class BedrockStepPlanner:
             return False, ""
 
         sufficient, working = self._parse_assessment(result.text)
-        payload = self._extract_json_object(result.text) if elicit else None
+        payload = extract_json_object(result.text) if elicit else None
         if payload is not None:
             context.last_stop_signals = ReplySignals(
                 confidence=parse_confidence(payload.get("confidence")),
@@ -618,7 +619,7 @@ class BedrockStepPlanner:
         except Exception as exc:  # noqa: BLE001 - planner must never raise.
             logger.warning("planner_sql_check_error", error=str(exc), error_type=type(exc).__name__)
             return ""
-        verdict = self._extract_json_object(result.text or "")
+        verdict = extract_json_object(result.text or "")
         if verdict is None or verdict.get("ok") is not False:
             return ""
         return str(verdict.get("problem") or "").strip()[:500]
@@ -953,7 +954,7 @@ class BedrockStepPlanner:
         ``{ … }`` JSON object. Returns an empty list when no usable
         ``candidates`` list can be recovered or when every entry is unusable.
         """
-        payload = self._extract_json_object(text)
+        payload = extract_json_object(text)
         if payload is None:
             logger.warning("planner_propose_unparseable")
             return []
@@ -997,36 +998,10 @@ class BedrockStepPlanner:
         defaults to ``False`` so the loop keeps retrieving on an unparseable
         response.
         """
-        payload = self._extract_json_object(text)
+        payload = extract_json_object(text)
         if payload is None:
             return False, ""
         sufficient = payload.get("sufficient") is True
         working = payload.get("working_answer")
         working = working.strip() if isinstance(working, str) else ""
         return sufficient, working
-
-    @staticmethod
-    def _extract_json_object(text: str) -> dict[str, Any] | None:
-        """Extract and parse the first JSON object from ``text``.
-
-        Handles a bare JSON object, one wrapped in fences, or one embedded in
-        surrounding prose by slicing from the first ``{`` to the last ``}``.
-        Returns ``None`` on any parse failure.
-        """
-        if not text:
-            return None
-        candidate = text.strip()
-        try:
-            parsed = json.loads(candidate)
-            return parsed if isinstance(parsed, dict) else None
-        except (ValueError, TypeError):
-            pass
-        first = candidate.find("{")
-        last = candidate.rfind("}")
-        if first == -1 or last == -1 or last <= first:
-            return None
-        try:
-            parsed = json.loads(candidate[first : last + 1])
-        except (ValueError, TypeError):
-            return None
-        return parsed if isinstance(parsed, dict) else None

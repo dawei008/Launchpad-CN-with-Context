@@ -31,7 +31,7 @@ import urllib.parse
 from typing import Any, Callable, Mapping, TextIO
 
 from . import TOOL_NAME, coa, steps
-from .console import ConsoleClient, ConsoleError, UrllibHttp, check_base_url
+from .console import ConsoleClient, ConsoleError, check_base_url
 from .guard import LIST_TOOL, Identifiers, Refused, enforce, static_checks
 from .mcp import McpClient, SigV4Transport
 from .report import DRY_RUN, EXECUTE, READ_ONLY, Report, utc_text
@@ -250,13 +250,19 @@ def real_deps(args: argparse.Namespace, ids: Identifiers) -> steps.Deps:
         ssm=session.client("ssm"),
         iam=session.client("iam"),
         mcp=lambda url: McpClient(SigV4Transport(url, ids.region, frozen, args.call_timeout_seconds)),
-        console=lambda base, ca_file, workspace: ConsoleClient(base, workspace, UrllibHttp(ca_file, 60)),
+        console=_console_client,
         sso=_signed_in_user,
         now=_utcnow,
         monotonic=time.monotonic,
         sleep=time.sleep,
         log=log,
     )
+
+
+def _console_client(base: str, ca_file: str, workspace: str) -> ConsoleClient:
+    from .sso import UrllibTransport  # 只有调控制台的这一步用得到验收驱动
+
+    return ConsoleClient(base, workspace, UrllibTransport(ca_file))
 
 
 def _signed_in_user(base: str, ca_file: str, workspace: str) -> Any:

@@ -52,6 +52,7 @@ PRODUCT_MANIFEST_GLOBS = (
     "coa/packages/*/src/*/*/__init__.py",
     "launchpad/backend/pyproject.toml",
     "launchpad/infra/pyproject.toml",
+    "launchpad/channels/*/pyproject.toml",
     "launchpad/frontend/package.json",
 )
 
@@ -61,7 +62,8 @@ EXCLUDED_PARTS = frozenset(
 )
 
 # uv 的锁文件：本地包（editable / virtual）的条目带着版本号。
-UV_LOCKS = ("coa/uv.lock", "launchpad/backend/uv.lock", "launchpad/infra/uv.lock")
+UV_LOCKS = ("coa/uv.lock", "launchpad/backend/uv.lock", "launchpad/infra/uv.lock",
+            "launchpad/channels/feishu/uv.lock")
 # npm 的锁文件：开头和 packages[""] 各记一次自己的版本号。
 NPM_LOCKS = ("launchpad/frontend/package-lock.json",)
 

@@ -2235,11 +2235,13 @@ def test_iam_statement_lets_the_console_host_write_and_delete_provider_key_param
                and "ssm:PutParameter" in (s["Action"] if isinstance(s["Action"], list)
                                           else [s["Action"]])]
     assert {s["Sid"] for s in writers} == {"SsmWriteLaunchpadSecretParameters"}
-    # ...and SecureStrings use the default key: no KMS grant for them, and no statement
-    # of the role names a kms: action at all
+    # ...and SecureStrings use the default key: no KMS grant for them. The one statement
+    # of the role that names a kms: action encrypts and nothing else (a person's COA token,
+    # for the data service: contract amendment 20) — it reads no parameter
     with_kms = [s for s in statements if any("kms:" in a for a in (
         s["Action"] if isinstance(s["Action"], list) else [s["Action"]]))]
-    assert with_kms == []
+    assert [(s["Sid"], s["Action"]) for s in with_kms] == [
+        ("EncryptUserTokensForTheDataService", "kms:Encrypt")]
 
 
 def test_ops_role_reads_no_bucket_outside_its_environment():

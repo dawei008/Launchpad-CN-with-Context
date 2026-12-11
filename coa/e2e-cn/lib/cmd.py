@@ -62,7 +62,10 @@ def console_parameter_problem(name: str | None, launchpad_env: str | None) -> st
     if not launchpad_env or guard.launchpad_env_frozen(launchpad_env, frozen):
         return f"the Launchpad environment {launchpad_env!r} is not given or is a frozen live environment"
     if not re.fullmatch(r"[a-z][a-z0-9]{0,2}", launchpad_env):
-        return f"'{launchpad_env}' is not a Launchpad environment name (1 to 3 lower-case letters or digits, the first a letter)"
+        return (
+            f"'{launchpad_env}' is not a Launchpad environment name"
+            " (1 to 3 lower-case letters or digits, the first a letter)"
+        )
     if not name or not name.endswith(f"-{launchpad_env}"):
         return (
             f"the parameter {name!r} does not end with '-{launchpad_env}': a name without the environment's "

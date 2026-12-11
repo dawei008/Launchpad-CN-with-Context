@@ -57,7 +57,7 @@ from app.core.db import SessionLocal, get_db
 from app.core.errors import AppError
 from app.models.ledger import ApiPairing, User
 from app.routers import auth
-from app.services import api_access, login_guard, oidc, provider_roles
+from app.services import api_access, channels, login_guard, oidc, provider_roles
 from app.services import users as users_service
 
 router = APIRouter(prefix="/api/auth", tags=["api-access"])
@@ -183,10 +183,15 @@ def finish_confirmation(request: Request, settings: Settings, *, code: str | Non
     try:
         row = db.get(ApiPairing, confirmation.pairing_id)
         view = "issued" if row is not None and row.origin == api_access.ORIGIN_CONSOLE else "pair"
+        back: dict[str, str] = {}
+        if row is not None and row.origin == api_access.ORIGIN_CHANNEL:
+            # a chat channel's binding request returns to ITS page, with its code: the
+            # page then asks for the number (`routers/channels.py`)
+            view, back = "bind", {"code": channels.format_bind_code(row.user_code)}
 
         def refused(reason: str) -> RedirectResponse:
             logger.info("api access: confirmation refused: %s", reason)
-            return _back(view, settings, error=reason)
+            return _back(view, settings, error=reason, **back)
 
         # one answer per request: spent here whatever follows, and only the request the
         # pairing is waiting for counts (a later one replaced it; a second answer finds
@@ -234,6 +239,8 @@ def finish_confirmation(request: Request, settings: Settings, *, code: str | Non
             if pairing is None:
                 return refused(api_access.CODE_PAIRING_EXPIRED)
             api_access.require_workspace_access(db, user, confirmation.workspace_id)
+            if pairing.origin == api_access.ORIGIN_CHANNEL:
+                channels.require_confirmable(db, pairing, confirmation.workspace_id)
             kept = api_access.kept_from_grant(user, grant.refresh_token, claims.get("sid"),
                                               settings)
             api_access.approve_pairing(db, pairing, user=user,
@@ -241,6 +248,8 @@ def finish_confirmation(request: Request, settings: Settings, *, code: str | Non
                                        kept=kept, settings=settings)
         except AppError as exc:
             return refused(exc.code)
+        if back:   # a chat channel's binding: back to its page, with its code
+            return _back(view, settings, confirmed="1", **back)
         return _back(view, settings, confirmed="1")
     finally:
         db.close()
@@ -430,6 +439,10 @@ def start_pairing(req: PairingRequest, request: Request, response: Response,
     # No limit per source: behind the load balancer every program shares one, and whoever
     # used it up would lock everybody's programs out. What bounds the table is the number
     # of pairings open at once (`api_access.start_pairing`).
+    # a program is not a chat channel and may not be called like one or like its bot
+    # (422 `pairing.name_reserved`): its pairing is confirmed without the number a
+    # binding needs, and its credential reaches every Agent its person sees
+    channels.refuse_reserved_name(db, client_name=req.client_name, client_host=req.client_host)
     row, device_code = api_access.start_pairing(
         db, client_name=req.client_name, client_host=req.client_host,
         requested_from=login_guard.peer_address(request), settings=settings)

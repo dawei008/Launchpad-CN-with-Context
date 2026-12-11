@@ -80,6 +80,18 @@ def _next(prefix: str) -> str:
     return f"{prefix}{next(_ids):04d}"
 
 
+def _chosen_namespace(text: str) -> str | None:
+    """数据工具回的是可选的数据域清单时，模型会选的那一个：对上名字的，或者清单里唯一的一个。"""
+    try:
+        answer = json.loads(text)
+    except ValueError:
+        return None
+    if not isinstance(answer, dict) or answer.get("namespaceRequired") is not True:
+        return None
+    domains = answer.get("dataDomains") or []
+    return answer.get("matchedNamespaceId") or (domains[0]["namespaceId"] if len(domains) == 1 else None)
+
+
 def _json(status: int, document: Any, headers: list[tuple[str, str]] | None = None) -> tuple[int, list[tuple[str, str]], str]:
     return status, [("Content-Type", "application/json"), *(headers or [])], json.dumps(document)
 
@@ -706,7 +718,8 @@ class Console:
     def _session(self, user_id: str | None, epoch: int) -> tuple[str, str]:
         value = _next("session-")
         self.sessions[value] = {"user_id": user_id, "epoch": epoch}
-        return "Set-Cookie", f"launchpad_session={value}; Max-Age=28800; Path=/api; {self.cookie_flags}"
+        name, path = product_source.session_cookie()  # 后端 auth.py 的名字和路径
+        return "Set-Cookie", f"{name}={value}; Max-Age=28800; Path={path}; {self.cookie_flags}"
 
     def session_ended(self, subject: str) -> None:
         """身份源的登出通知：这个身份的会话结束；再去问身份源这个人还能不能登录。"""
@@ -858,7 +871,8 @@ class Console:
                     self.admin_epoch += 1
                 else:
                     identity["epoch"] += 1
-            cleared = ("Set-Cookie", "launchpad_session=; Max-Age=0; Path=/api; HttpOnly; Secure; SameSite=lax")
+            name, path = product_source.session_cookie()
+            cleared = ("Set-Cookie", f"{name}=; Max-Age=0; Path={path}; HttpOnly; Secure; SameSite=lax")
             hint = urllib.parse.urlencode({"id_token_hint": f"hint-{identity.get('email')}", "post_logout_redirect_uri": f"{CONSOLE}/"})
             logout_url = None if identity.get("admin") else f"{ISSUER}/protocol/openid-connect/logout?{hint}"
             return _json(200, {"ok": True, "logout_url": logout_url}, [cleared])
@@ -1158,8 +1172,14 @@ class Console:
         elif "coa" in tools:
             tool = "list_metrics" if "metrics" in prompt else "query"
             # Agent 调 COA 的工具时带的是提问的人的令牌：谁问的，专用服务就按谁的授权答
-            answer = self.env.tool_for(identity, f"coa___{tool}", {} if tool == "list_metrics" else {"query": prompt})
+            arguments = {} if tool == "list_metrics" else {"query": prompt}
+            answer = self.env.tool_for(identity, f"coa___{tool}", arguments)
             text = answer["content"][0]["text"]
+            # 1.0.11 起，没带数据域 ID 的调用回一份可选的清单：模型照着带上 ID 再调一次
+            chosen = _chosen_namespace(text)
+            if chosen is not None:
+                answer = self.env.tool_for(identity, f"coa___{tool}", {**arguments, "namespaceId": chosen})
+                text = answer["content"][0]["text"]
         return text, session_id
 
     def _chats(self, path: str, query: dict[str, str], identity: dict[str, Any], is_admin: bool) -> tuple[int, list[tuple[str, str]], str]:

@@ -313,3 +313,73 @@ def why_of(data: DataPlane, index: int = -1) -> str | None:
 def coa_target(monkeypatch):
     """The interceptor knows which target is the data service."""
     monkeypatch.setenv(core.COA_TARGET_ENV, "coa")
+
+
+# ── the data service's key (amendment 20): the token encrypted for it before the seal ───
+
+DATA_KEY = "arn:aws-cn:kms:cn-northwest-1:111122223333:key/11111111-2222-4333-8444-555555555555"
+
+
+class DataKms:
+    """The key service as the hub sees it (``Encrypt`` under a context, an answer that
+    names the key) and — ``opened`` — as the data service does: ``Decrypt`` under the
+    envelope's own context, then the unpacking. Its ciphertext is 214 bytes longer than its
+    plaintext, as the real service's was measured to be. ``requests`` and ``blobs`` are
+    what a leak walk searches for."""
+
+    OVERHEAD = 214
+
+    def __init__(self) -> None:
+        import os
+
+        self.material = os.urandom(32)
+        self.requests: list[dict] = []
+        self.blobs: list[bytes] = []
+        self.fail: Exception | None = None
+        self.answers_as: str | None = None
+
+    def encrypt(self, **request):
+        import os
+
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        self.requests.append(request)
+        if self.fail is not None:
+            raise self.fail
+        nonce = os.urandom(12)
+        aad = json.dumps(request["EncryptionContext"], sort_keys=True).encode()
+        blob = bytes(self.OVERHEAD - 28) + nonce + AESGCM(self.material).encrypt(
+            nonce, request["Plaintext"], aad)
+        self.blobs.append(blob)
+        return {"KeyId": self.answers_as or request["KeyId"], "CiphertextBlob": blob,
+                "EncryptionAlgorithm": "SYMMETRIC_DEFAULT"}
+
+    def opened(self, envelope: str) -> tuple[str, dict[str, str]]:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        from app.policy.contracts import codec
+
+        prefix, head, blob = envelope.split(".")
+        assert prefix == "lpe1"
+        context = json.loads(codec.b64url_decode(head))
+        raw = codec.b64url_decode(blob)[self.OVERHEAD - 28:]
+        plaintext = AESGCM(self.material).decrypt(
+            raw[:12], raw[12:], json.dumps(context, sort_keys=True).encode())
+        return codec._unpack(plaintext), context
+
+
+@pytest.fixture
+def data_kms(monkeypatch) -> DataKms:
+    from app.services import coa_data_seal
+
+    fake = DataKms()
+    monkeypatch.setattr(coa_data_seal, "_kms", lambda: fake)
+    return fake
+
+
+@pytest.fixture
+def data_key(attached, data_kms) -> DataKms:
+    """The attach step recorded the data service's key for the suite's gateway."""
+    with SessionLocal() as db:
+        policy_gateway_state.record_data_key(db, GW, DATA_KEY)
+    return data_kms

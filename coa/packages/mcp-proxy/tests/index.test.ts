@@ -11,11 +11,13 @@ vi.mock("node:fs", () => ({ existsSync: (p: string) => existsSyncMock(p) }));
 vi.mock("node:os", () => ({ homedir: () => "/home/tester" }));
 // getToken/resolveConfig/spawn are only used by main() (guarded, not run under test),
 // but the imports must resolve — stub them so importing index.ts is side-effect free.
-vi.mock("../src/auth.js", () => ({ getToken: vi.fn() }));
+vi.mock("../src/auth.js", () => ({ getToken: vi.fn(), renewSignIn: vi.fn() }));
 vi.mock("../src/config.js", () => ({ resolveConfig: vi.fn() }));
 vi.mock("node:child_process", () => ({ spawn: vi.fn() }));
 
-const { findUvx, buildPath, buildProxyArgs, buildProxyEnv, launchBridge } = await import("../src/index.js");
+const { findUvx, uvxSearchDirs, uvxNotFound, buildPath, buildProxyArgs, buildProxyEnv, launchBridge } = await import(
+  "../src/index.js"
+);
 
 describe("findUvx", () => {
   beforeEach(() => existsSyncMock.mockReset());
@@ -33,6 +35,45 @@ describe("findUvx", () => {
   it("returns null when uvx is nowhere on the candidate list", () => {
     existsSyncMock.mockReturnValue(false);
     expect(findUvx()).toBeNull();
+  });
+
+  it("also finds uv's older install place and any directory of PATH", () => {
+    existsSyncMock.mockImplementation((p: string) => p === "/home/tester/.cargo/bin/uvx");
+    expect(findUvx("/usr/bin")).toBe("/home/tester/.cargo/bin/uvx");
+    existsSyncMock.mockImplementation((p: string) => p === "/opt/tools/uv/bin/uvx");
+    expect(findUvx("/usr/bin:/opt/tools/uv/bin")).toBe("/opt/tools/uv/bin/uvx");
+  });
+
+  it("never looks in the working directory: an empty or relative PATH entry is skipped", () => {
+    expect(uvxSearchDirs(".:bin:./node_modules/.bin::/usr/bin")).toEqual([
+      "/home/tester/.local/bin",
+      "/usr/local/bin",
+      "/opt/homebrew/bin",
+      "/home/tester/.cargo/bin",
+      "/usr/bin",
+    ]);
+    // A program of that name lies in the working directory and nowhere else: it is not found.
+    existsSyncMock.mockImplementation((p: string) => ["uvx", "bin/uvx", "node_modules/.bin/uvx"].includes(p));
+    expect(findUvx(".:bin:./node_modules/.bin")).toBeNull();
+  });
+
+  it("looks in the usual places first, then PATH, each once", () => {
+    expect(uvxSearchDirs("/usr/bin:/usr/local/bin::/opt/x")).toEqual([
+      "/home/tester/.local/bin",
+      "/usr/local/bin",
+      "/opt/homebrew/bin",
+      "/home/tester/.cargo/bin",
+      "/usr/bin",
+      "/opt/x",
+    ]);
+  });
+
+  it("says where it looked and what to do when uvx is missing", () => {
+    const message = uvxNotFound(uvxSearchDirs("/usr/bin"));
+    expect(message).toContain("uvx (part of uv) was not found");
+    expect(message).toContain("/home/tester/.local/bin, /usr/local/bin, /opt/homebrew/bin, /home/tester/.cargo/bin, /usr/bin");
+    expect(message).toContain("https://docs.astral.sh/uv/");
+    expect(message).toContain("add the directory that holds uvx to PATH in this connector's environment");
   });
 });
 
@@ -94,58 +135,78 @@ describe("buildPath", () => {
   });
 });
 
+const FORWARDER = "http://127.0.0.1:41234/";
+
 describe("buildProxyArgs", () => {
-  it("runs mcp-proxy 0.13.3 over streamablehttp and names no credential", () => {
-    expect(buildProxyArgs("https://rt.example/mcp")).toEqual([
-      "mcp-proxy==0.13.3",
-      "--transport", "streamablehttp",
-      "https://rt.example/mcp",
-    ]);
+  it("runs mcp-proxy 0.13.3 over streamablehttp against the loopback forwarder and names no credential", () => {
+    expect(buildProxyArgs(FORWARDER)).toEqual(["mcp-proxy==0.13.3", "--transport", "streamablehttp", FORWARDER]);
   });
 
   it("leaves the mcp SDK version to mcp-proxy instead of pinning it", () => {
-    expect(buildProxyArgs("https://rt.example/mcp")).not.toContain("--with");
+    expect(buildProxyArgs(FORWARDER)).not.toContain("--with");
   });
 
-  it("passes a private CA as an absolute path only", () => {
-    expect(buildProxyArgs("https://rt.example/mcp", "/etc/ca.pem")).toContain("/etc/ca.pem");
-    expect(() => buildProxyArgs("https://rt.example/mcp", "ca.pem")).toThrow(/absolute path/);
+  it.each([
+    "https://203.0.113.10:8443/agentcore/mcp/",
+    "http://203.0.113.10:8443/agentcore/mcp/",
+    "https://127.0.0.1:41234/",
+    "http://localhost:41234/",
+    "http://0.0.0.0:41234/",
+  ])("refuses any address but the forwarder's (%s)", (url) => {
+    expect(() => buildProxyArgs(url)).toThrow(/forwarder on the loopback address/);
+  });
+
+  it("gives the bridge no certificate option: TLS to the entry is the forwarder's", () => {
+    const args = buildProxyArgs(FORWARDER);
+    expect(args).not.toContain("--verify-ssl");
+    expect(args).not.toContain("--no-verify-ssl");
   });
 });
 
-// On a shared machine a command line is readable by every account (`ps`), so the
-// bridge's command line must not hold the signed-in person's token while the proxy
-// runs. A process's environment is readable by its own account only.
-describe("the token never reaches a command line", () => {
-  const TOKEN = "eyJhbGciOi.the-persons-token.signature";
+// On a shared machine a command line is readable by every account (`ps`), so neither the person's token nor the
+// forwarder's secret may be on the bridge's command line. A process's environment is readable by its own account
+// only. The token itself never leaves this process: the bridge has the secret, which is good only at the forwarder.
+describe("neither the token nor the forwarder's secret reaches a command line", () => {
+  const SECRET = "the-forwarders-secret-for-this-start";
 
-  it("goes to the bridge in its environment, under the name the bridge reads", () => {
-    const env = buildProxyEnv(TOKEN, { PATH: "/usr/bin", HOME: "/home/tester" });
-    expect(env.API_ACCESS_TOKEN).toBe(TOKEN);
+  it("the secret goes to the bridge in its environment, under the name the bridge reads", () => {
+    const env = buildProxyEnv(SECRET, { PATH: "/usr/bin", HOME: "/home/tester" });
+    expect(env.API_ACCESS_TOKEN).toBe(SECRET);
     // What the bridge needs to start is kept.
     expect(env.PATH).toBe("/usr/bin");
     expect(env.HOME).toBe("/home/tester");
   });
 
-  it("does not put the token into the proxy's own environment", () => {
+  it("does not put the secret into the proxy's own environment", () => {
     const own = { PATH: "/usr/bin" };
-    buildProxyEnv(TOKEN, own);
+    buildProxyEnv(SECRET, own);
     expect(own).toEqual({ PATH: "/usr/bin" });
   });
 
-  it("starts the bridge with no argument that holds the token", async () => {
+  it("keeps a proxy server configured for the machine away from the loopback address", () => {
+    expect(buildProxyEnv(SECRET, {}).NO_PROXY).toBe("127.0.0.1");
+    expect(buildProxyEnv(SECRET, {}).no_proxy).toBe("127.0.0.1");
+    const env = buildProxyEnv(SECRET, { NO_PROXY: "corp.example, .internal", no_proxy: "127.0.0.1" });
+    expect(env.NO_PROXY).toBe("corp.example,.internal,127.0.0.1");
+    expect(env.no_proxy).toBe("127.0.0.1");
+  });
+
+  it("starts the bridge with no argument that holds the secret", async () => {
     const { spawn } = await import("node:child_process");
     const spawnMock = vi.mocked(spawn);
     spawnMock.mockReset();
     spawnMock.mockReturnValue({ on: vi.fn() } as never);
 
-    launchBridge("/usr/local/bin/uvx", TOKEN, { runtimeUrl: "https://rt.example/mcp" });
+    launchBridge("/usr/local/bin/uvx", { url: FORWARDER, secret: SECRET });
 
     expect(spawnMock).toHaveBeenCalledTimes(1);
     const [command, args, options] = spawnMock.mock.calls[0] as [string, string[], { env: NodeJS.ProcessEnv }];
     expect(command).toBe("/usr/local/bin/uvx");
-    expect(args.join(" ")).not.toContain(TOKEN);
+    expect(args.join(" ")).not.toContain(SECRET);
     expect(args.join(" ")).not.toMatch(/Bearer|Authorization/);
-    expect(options.env.API_ACCESS_TOKEN).toBe(TOKEN);
+    expect(options.env.API_ACCESS_TOKEN).toBe(SECRET);
+    // The proxy's own environment does not keep it.
+    expect(process.env.API_ACCESS_TOKEN).toBeUndefined();
+    expect(JSON.stringify(process.env)).not.toContain(SECRET);
   });
 });

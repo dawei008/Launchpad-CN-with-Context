@@ -742,7 +742,7 @@ def logout(request: Request, response: Response) -> dict[str, Any]:
         if identity.user_id is not None:
             user = db.get(User, identity.user_id)
             if user is not None:
-                users_service.end_sessions(db, user)
+                users_service.end_sessions(db, user, why="signed_out")
                 db.commit()
         elif enabled(settings):
             end_admin_sessions(settings)

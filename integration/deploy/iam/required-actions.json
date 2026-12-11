@@ -101,9 +101,11 @@
   },
   "bedrock-agentcore:DeleteResourcePolicy": {
    "tasks": [
-    "up"
+    "up",
+    "upgrade"
    ],
    "from": [
+    "coa/scripts/cn_serve_runtime_policy.py",
     "coa/scripts/cn_service_runtime_policy.py"
    ]
   },
@@ -161,6 +163,7 @@
     "acceptance"
    ],
    "from": [
+    "coa/scripts/cn_serve_runtime_policy.py",
     "coa/scripts/cn_service_runtime_policy.py",
     "integration/deploy/lpcoa_preflight/aws.py",
     "integration/scripts/coa_wiring/coa.py"
@@ -168,9 +171,11 @@
   },
   "bedrock-agentcore:InvokeAgentRuntime": {
    "tasks": [
-    "up"
+    "up",
+    "upgrade"
    ],
    "from": [
+    "coa/scripts/cn_serve_runtime_policy.py",
     "coa/scripts/cn_service_runtime_policy.py"
    ]
   },
@@ -254,9 +259,11 @@
   },
   "bedrock-agentcore:PutResourcePolicy": {
    "tasks": [
-    "up"
+    "up",
+    "upgrade"
    ],
    "from": [
+    "coa/scripts/cn_serve_runtime_policy.py",
     "coa/scripts/cn_service_runtime_policy.py"
    ]
   },
@@ -578,7 +585,8 @@
   },
   "dynamodb:UpdateItem": {
    "tasks": [
-    "up"
+    "up",
+    "upgrade"
    ],
    "from": [
     "coa/scripts/cn_service_runtime_policy.py"
@@ -1356,6 +1364,7 @@
    ],
    "from": [
     "coa/scripts/destroy.sh",
+    "docs/deployment-guide/faq.md",
     "integration/deploy/lpcoa_preflight/aws.py",
     "integration/deploy/lpcoa_preflight/steps.py",
     "launchpad/scripts/host_stack_update.py",
@@ -3883,6 +3892,7 @@
    ],
    "from": [
     "coa/scripts/cn_deploy_config.py",
+    "coa/scripts/cn_serve_runtime_policy.py",
     "coa/scripts/cn_service_runtime_policy.py",
     "coa/scripts/destroy.sh",
     "docs/deployment-guide/faq.md",
@@ -3946,6 +3956,7 @@
    ],
    "from": [
     "coa/scripts/cn_deploy_config.py",
+    "docs/deployment-guide/feishu-bot.md",
     "docs/deployment-guide/install.md",
     "integration/deploy/lpcoa_deploy/store.py",
     "launchpad/infra/ec2/launchpad-cn-ec2.yaml AWS::SSM::Parameter"
@@ -3978,15 +3989,18 @@
    ],
    "from": [
     "docs/deployment-guide/faq.md",
+    "docs/deployment-guide/feishu-bot.md",
     "docs/deployment-guide/uninstall.md"
    ]
   },
   "sts:AssumeRole": {
    "tasks": [
     "up",
+    "upgrade",
     "down"
    ],
    "from": [
+    "coa/scripts/cn_serve_runtime_policy.py",
     "coa/scripts/cn_service_runtime_policy.py",
     "coa/scripts/destroy.sh"
    ]
@@ -3999,6 +4013,7 @@
     "acceptance"
    ],
    "from": [
+    "coa/scripts/cn_serve_runtime_policy.py",
     "coa/scripts/cn_service_runtime_policy.py",
     "coa/scripts/destroy.sh",
     "coa/scripts/lib/retained_resources.py",

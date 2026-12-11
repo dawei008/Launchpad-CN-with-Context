@@ -167,6 +167,12 @@
   "launchpad-memory-domain-v3",
   "launchpad-memory-v3"
  ],
+ "AWS::KMS::Alias": [
+  "coa3-v3-mcp"
+ ],
+ "AWS::KMS::Key": [
+  "coa3-v3-mcp"
+ ],
  "AWS::Lambda::EventSourceMapping": [
   "coa3-v3-api",
   "coa3-v3-metric-service",

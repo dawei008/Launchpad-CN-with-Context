@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 
+import product_source
 import pytest
 from wiring_fakes import AWS_ARGS, BASE_ARGS, CONSOLE_URL, GATEWAY_ID, PASSWORD, WORKSPACE, check, failed
 
 from coa_wiring import steps
-from coa_wiring.console import ConsoleClient, ConsoleError, UrllibHttp, check_base_url, record_tools
+from coa_wiring import cli
+from coa_wiring.console import ConsoleClient, ConsoleError, check_base_url, record_tools
+from lpcoa_acceptance.http import UrllibTransport
 
 PARAMETER = "launchpad-console-password-v3"
 
@@ -134,8 +137,8 @@ def test_an_import_error_item_fails(world, run):
     world.add_target()
     original = world.console_http
 
-    def held(method, url, headers, body):
-        status, response_headers, text = original(method, url, headers, body)
+    def held(method, url, headers, body, timeout=None):
+        status, response_headers, text = original(method, url, headers, body, timeout)
         if url.endswith("/import-gateway"):
             document = json.loads(text)
             document["results"][0].update(error="name 'coa' is held", error_code="registry.name_held", status="DRAFT", record_id=None)
@@ -182,10 +185,20 @@ def test_console_client_sends_workspace_and_session_cookie(world):
         client.record("missing")
 
 
-def test_login_without_a_cookie_is_an_error():
-    client = ConsoleClient(CONSOLE_URL, WORKSPACE, lambda *request: (200, [], "{}"))
+@pytest.mark.parametrize("set_cookie", [[], [("Set-Cookie", "another=x; Path=/api")]])
+def test_login_without_a_session_cookie_is_an_error(set_cookie):
+    client = ConsoleClient(CONSOLE_URL, WORKSPACE, lambda *request: (200, set_cookie, "{}"))
     with pytest.raises(ConsoleError, match="Cookie"):
         client.login("local-admin", "x")
+
+
+def test_the_fake_console_sends_the_session_cookie_as_the_backend_does(world):
+    """替身的会话 Cookie 取自后端 auth.py：1.0.11 的候选里替身发 Path=/，login() 对真控制台全错，测试却是绿的。"""
+    name, path = product_source.session_cookie()
+    assert (name, path) == ("launchpad_session", "/api")
+    body = json.dumps({"username": "local-admin", "password": PASSWORD}).encode()
+    _, headers, _ = world.console_http("POST", CONSOLE_URL + "/api/auth/login", {}, body)
+    assert [value for key, value in headers if key == "Set-Cookie" and value.startswith(f"{name}=") and f"Path={path};" in value]
 
 
 def test_record_tools_tolerates_records_without_a_tool_list():
@@ -194,19 +207,24 @@ def test_record_tools_tolerates_records_without_a_tool_list():
     assert record_tools({"descriptors": {"mcp": {"tools": {"inlineContent": json.dumps({"tools": [{"name": "a"}]})}}}}) == [{"name": "a"}]
 
 
-def test_urllib_http_returns_error_statuses_as_results():
+def test_error_statuses_over_the_real_transport_are_console_errors():
     import io
+    import types
     import urllib.error
 
     def opener(request, timeout):
         raise urllib.error.HTTPError(request.full_url, 403, "Forbidden", {"X-A": "b"}, io.BytesIO(b'{"code": "x"}'))
 
-    assert UrllibHttp("unused", 5, opener)("GET", "https://c.example/api", {}, None) == (403, [("X-A", "b")], '{"code": "x"}')
+    transport = UrllibTransport.__new__(UrllibTransport)  # 不建校验上下文：只换掉发请求的那一个
+    transport._opener = types.SimpleNamespace(open=opener)
+    assert transport("GET", "https://c.example/api", {}, None, 5) == (403, [("X-A", "b")], '{"code": "x"}')
+    with pytest.raises(ConsoleError, match=r"^读目录记录: HTTP 403 \(x\)$"):
+        ConsoleClient(CONSOLE_URL, WORKSPACE, transport).record("record-1")
 
 
-def test_urllib_http_needs_a_readable_ca_file(tmp_path):
+def test_the_real_console_client_needs_a_readable_ca_file(tmp_path):
     with pytest.raises(Exception):  # noqa: B017, PT011 - 不是证书的文件建不出校验上下文
-        UrllibHttp(str(tmp_path / "missing.pem"), 5)
+        cli._console_client(CONSOLE_URL, str(tmp_path / "missing.pem"), WORKSPACE)
 
 
 # ---- 控制台属于哪套环境 ----
@@ -244,8 +262,8 @@ def test_a_console_without_a_platform_gateway_is_refused(world, run):
     world.add_target()
     original = world.console_http
 
-    def none_marked(method, url, headers, body):
-        status, response_headers, text = original(method, url, headers, body)
+    def none_marked(method, url, headers, body, timeout=None):
+        status, response_headers, text = original(method, url, headers, body, timeout)
         if url.endswith("/preview"):
             text = json.dumps({"gateways": [{"gateway_id": GATEWAY_ID, "platform": False}]})
         return status, response_headers, text

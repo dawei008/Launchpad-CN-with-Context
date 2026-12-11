@@ -114,7 +114,7 @@ def rehearsal(action: str, names: fx.Names, args) -> dict:
                     (
                         "the deployment's VPC and two of its private subnets",
                         ["ssm:GetParameter " + names.vpc_parameter, "ec2:DescribeVpcs", "ec2:DescribeSubnets"]
-                        + ["rds:DescribeDBSubnetGroups " + names.graph_subnet_group + " (a VPC the deployment was handed)"],
+                        + [f"rds:DescribeDBSubnetGroups {names.graph_subnet_group} (a VPC the deployment was handed)"],
                     ),
                     ("loader package (pip download of the pinned files, on this machine)", ["s3:PutObject"]),
                     (

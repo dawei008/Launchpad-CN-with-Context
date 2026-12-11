@@ -46,6 +46,13 @@ DEFAULT_CONTEXT_ALLOWED = {
     # hub role may KMS Sign, every workspace's interceptor verifies against its public key —
     # so `hub_signer` builds the KMS client in the hub's own account, never a workspace's.
     "services/principal_token.py",
+    # the data service's key (contract amendment 20): its policy lets ONE role encrypt, the
+    # console host's own — named there by ARN — and the host role's statement covers keys of
+    # its own account and region only. So `_kms` builds the KMS client as the hub itself,
+    # whatever workspace the gateway belongs to: a workspace's assumed role is not that
+    # principal and would be refused. The key's ARN is still checked against the gateway's
+    # own workspace (`key_problem`).
+    "services/coa_data_seal.py",
     # Unified sign-in: the identity provider's directory is one thing for the whole console.
     # Accounts and sign-in are hub-global (no workspace is involved in a logout notification
     # or in the periodic check), and `Settings.oidc_directory_function` names a function in
@@ -119,6 +126,12 @@ def test_the_principal_token_module_builds_the_default_context_only_in_hub_signe
     second use in the module (a workspace-scoped read defaulting to the hub) must not hide
     behind it."""
     assert _default_context_users("services/principal_token.py") == (["hub_signer"], 1)
+
+
+def test_the_data_seal_module_builds_the_default_context_only_for_its_kms_client():
+    """Same rule for the data service's key: the exemption is the one KMS client that
+    encrypts as the console host's role."""
+    assert _default_context_users("services/coa_data_seal.py") == (["_kms"], 1)
 
 
 def test_the_identity_provider_module_builds_the_default_context_only_for_its_lambda_client():

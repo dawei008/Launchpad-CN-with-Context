@@ -81,7 +81,32 @@ export interface McpServiceIdentity {
   readonly maxLifetimeSeconds: number;
   /** Tool calls in a day that raise the identity's volume alarm. */
   readonly dailyCallsAlarmThreshold: number;
+  /**
+   * The key a user's access token is encrypted under before it reaches the
+   * runtime (`coa_mcp.sealed_token`): who may encrypt with it, and the alias it
+   * carries. Absent: no key is made and the runtime opens no sealed token.
+   */
+  readonly userTokenKey?: McpServiceUserTokenKey;
 }
+
+export interface McpServiceUserTokenKey {
+  /**
+   * The one IAM role that may ENCRYPT with the key: the calling console's
+   * host. The key's policy names it in a condition, so the role need not exist
+   * when the key is made; the role itself needs an IAM statement as well.
+   */
+  readonly sealerRoleArn: string;
+  /**
+   * The alias the key carries. Nothing resolves it: it is what the calling
+   * console's IAM statement is limited by (`kms:ResourceAliases`).
+   */
+  readonly alias: string;
+}
+
+/** What a ciphertext of the key is: its policy allows no other use (`coa_mcp.sealed_token.USE`). */
+export const MCP_SERVICE_USER_TOKEN_USE = "coa-user-token/1";
+/** The variable that names the runtime's key(s) (`coa_mcp.service_mode.USER_TOKEN_KEYS_ENV`). */
+export const MCP_SERVICE_USER_TOKEN_KEYS_ENV = "MCP_SERVICE_USER_TOKEN_KEYS";
 
 /** Volume alarm threshold when an identity does not set its own. */
 export const MCP_SERVICE_DAILY_CALLS_ALARM_THRESHOLD = 1000;
@@ -130,6 +155,8 @@ const NUMERIC_LIMITS: Record<string, { variable: string; max: number }> = {
 /** The server's cap when an identity names no `maxResults` (`DEFAULT_MAX_RESULTS` in `coa_mcp.service_mode`). */
 const MAX_RESULTS_WHEN_UNSET = 200;
 const REQUIRED = ["name", "principal", "callerRoleArn"];
+// An alias of ours: never one of AWS's own (`alias/aws/…`).
+const KEY_ALIAS = /^alias\/(?!aws\/)[A-Za-z0-9/_-]{1,240}$/;
 const KNOWN = new Set([
   ...REQUIRED,
   ...Object.keys(NUMERIC_LIMITS),
@@ -138,6 +165,8 @@ const KNOWN = new Set([
   "idleSessionTimeoutSeconds",
   "maxLifetimeSeconds",
   "dailyCallsAlarmThreshold",
+  "userTokenSealerRoleArn",
+  "userTokenKeyAlias",
 ]);
 
 function parseOne(
@@ -272,6 +301,34 @@ function parseOne(
   if (maxLifetimeSeconds < idleSessionTimeoutSeconds) {
     fail('"maxLifetimeSeconds" must not be below "idleSessionTimeoutSeconds"');
   }
+  // The key a user's token is sealed under: both keys or neither. The role is
+  // written into the key's policy as it stands, so it is one role of this
+  // partition and nothing wider.
+  let userTokenKey: McpServiceUserTokenKey | undefined;
+  if ("userTokenSealerRoleArn" in entry || "userTokenKeyAlias" in entry) {
+    const sealer = entry.userTokenSealerRoleArn;
+    const alias = entry.userTokenKeyAlias;
+    const sealerMatch = ROLE_ARN.exec(typeof sealer === "string" ? sealer : "");
+    if (!sealerMatch) {
+      fail(
+        '"userTokenSealerRoleArn" must be one IAM role ARN (arn:<partition>:iam::<account>:role/<name>), ' +
+          'not a session ARN and not a pattern; it goes with "userTokenKeyAlias"',
+      );
+    } else if (sealerMatch[1] !== partition) {
+      fail(
+        `"userTokenSealerRoleArn" is in partition "${sealerMatch[1]}", the deployment in "${partition}"`,
+      );
+    }
+    if (typeof alias !== "string" || !KEY_ALIAS.test(alias)) {
+      fail(
+        '"userTokenKeyAlias" must be a key alias of your own (alias/<name>); it goes with "userTokenSealerRoleArn"',
+      );
+    }
+    userTokenKey = {
+      sealerRoleArn: sealer as string,
+      alias: alias as string,
+    };
+  }
   return {
     name: name as string,
     principal: principal as string,
@@ -280,6 +337,7 @@ function parseOne(
     idleSessionTimeoutSeconds,
     maxLifetimeSeconds,
     dailyCallsAlarmThreshold,
+    ...(userTokenKey ? { userTokenKey } : {}),
   };
 }
 
@@ -318,6 +376,16 @@ export function resolveMcpServiceIdentities(
         `${MCP_SERVICE_IDENTITIES_KEY}: two identities share a ${key}`,
       );
     }
+  }
+  // One key per identity (a key shared by two would let one runtime open what
+  // was sealed for the other), and an alias names one key.
+  const aliases = identities.flatMap((identity) =>
+    identity.userTokenKey ? [identity.userTokenKey.alias] : [],
+  );
+  if (new Set(aliases).size !== aliases.length) {
+    throw new Error(
+      `${MCP_SERVICE_IDENTITIES_KEY}: two identities share a userTokenKeyAlias`,
+    );
   }
   return identities;
 }

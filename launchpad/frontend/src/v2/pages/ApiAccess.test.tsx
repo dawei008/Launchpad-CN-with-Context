@@ -12,7 +12,7 @@ import en from "../../locales/en/common.json";
 import { WorkspaceContext } from "../../workspace/workspace-context";
 import { ToastContext } from "../hooks";
 import { V2ApiAccess } from "./ApiAccess";
-import { errorText, isWholeCode, tidyCode } from "./apiAccess/common";
+import { errorText, isWholeBindCode, isWholeCode, tidyBindCode, tidyCode } from "./apiAccess/common";
 
 /**
  * API 访问: the credential list, the pairing confirmation and the one-time display
@@ -360,5 +360,159 @@ describe("an administrator ends somebody else's credential", () => {
     open("/v2/api-access");
     await screen.findByTestId("v2-api-access-table");
     expect(screen.queryByTestId("v2-api-access-ended-n-1")).toBeNull();
+  });
+});
+
+/**
+ * 绑定飞书 (`docs/cn/interfaces/channels.md` §2, §3): binding the account to a sender of a
+ * chat channel is not connecting a program. Its own page and code; what it shows is what the
+ * console knows about a registered channel; nothing is chosen; and after the password page
+ * it shows the number that goes back to the bot — and says what handing it over gives away.
+ */
+const BINDING = {
+  code: "BCDFG-HJKLM", channel: { kind: "feishu", name: "Data helper" },
+  agent: { id: "a-1", name: "sales analyst" }, workspace: { id: "teaching", name: "Teaching" },
+  sender: "…st0001", requested_at: "2026-12-01T02:00:00+08:00", expires_at: "2026-12-01T02:10:00+08:00",
+  credential_ttl_seconds: 7 * 86400,
+};
+const NUMBER = {
+  number: "482913", tries: 5, expires_at: "2026-12-01T02:10:00+08:00",
+  channel: { kind: "feishu", name: "Data helper" }, sender: "…st0001", credential_ttl_seconds: 7 * 86400,
+};
+
+describe("binding a Feishu sender", () => {
+  it("has its own page and code, and shows what the console knows — with nothing to choose", async () => {
+    const binding = vi.spyOn(apiAccessApi, "binding").mockResolvedValue(BINDING);
+    const program = vi.spyOn(apiAccessApi, "pairing");
+    const approve = vi.spyOn(apiAccessApi, "approveBinding");
+    open("/v2/api-access?view=bind");
+    fireEvent.change(screen.getByTestId("v2-api-bind-code"), { target: { value: "bcdfg hjklm" } });
+    fireEvent.click(screen.getByTestId("v2-api-bind-lookup"));
+    const details = await screen.findByTestId("v2-api-bind-details");
+    expect(binding).toHaveBeenCalledWith("BCDFG-HJKLM");
+    expect(program).not.toHaveBeenCalled(); // never the program's lookup
+    expect(screen.getByTestId("v2-api-bind-usercode").textContent).toBe("BCDFG-HJKLM");
+    const text = details.textContent ?? "";
+    for (const shown of ["Data helper", "sales analyst", "Teaching", "…st0001", "2026-12-01 02:00:00"]) {
+      expect(text).toContain(shown);
+    }
+    expect(text).toContain("a Feishu channel registered in this environment"); // a fact, not a claim
+    expect(text).not.toContain("as it reports itself");
+    expect(details.querySelector("select")).toBeNull(); // no environment to pick
+    const warning = screen.getByTestId("v2-api-bind-warning").textContent ?? "";
+    expect(warning).toContain("If somebody sent you this code, decline");
+    expect(warning).toContain("…st0001");
+    expect(warning).toContain("up to 7 days");
+    expect(approve).not.toHaveBeenCalled();
+  });
+
+  it("a program's eight-letter code is not a binding code: nothing is looked up", () => {
+    const binding = vi.spyOn(apiAccessApi, "binding");
+    open("/v2/api-access?view=bind");
+    fireEvent.change(screen.getByTestId("v2-api-bind-code"), { target: { value: "BCDF-GHJK" } });
+    expect((screen.getByTestId("v2-api-bind-lookup") as HTMLButtonElement).disabled).toBe(true);
+    expect(binding).not.toHaveBeenCalled();
+  });
+
+  it("confirming needs the tick, names no environment and leaves for the password page", async () => {
+    vi.spyOn(apiAccessApi, "binding").mockResolvedValue(BINDING);
+    const approve = vi.spyOn(apiAccessApi, "approveBinding").mockResolvedValue({ redirect: "https://idp.test/auth?z=3" });
+    open("/v2/api-access?view=bind", { workspace: null }); // even with no environment selected
+    fireEvent.change(screen.getByTestId("v2-api-bind-code"), { target: { value: "BCDFG-HJKLM" } });
+    fireEvent.click(screen.getByTestId("v2-api-bind-lookup"));
+    const confirm = (await screen.findByTestId("v2-api-bind-confirm")) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("v2-api-bind-tick"));
+    fireEvent.click(confirm);
+    await waitFor(() => expect(approve).toHaveBeenCalledWith("BCDFG-HJKLM"));
+    await waitFor(() => expect(browserNavigation.assign).toHaveBeenCalledWith("https://idp.test/auth?z=3"));
+  });
+
+  it("back from the password page: the number, to whom it goes and what it gives away", async () => {
+    const number = vi.spyOn(apiAccessApi, "bindingNumber").mockResolvedValue(NUMBER);
+    const binding = vi.spyOn(apiAccessApi, "binding");
+    open("/v2/api-access?view=bind&confirmed=1&code=BCDFG-HJKLM");
+    expect((await screen.findByTestId("v2-api-bind-number")).textContent).toBe("482913");
+    expect(number).toHaveBeenCalledTimes(1);
+    expect(number).toHaveBeenCalledWith("BCDFG-HJKLM");
+    expect(binding).not.toHaveBeenCalled(); // nothing is looked up again
+    const card = screen.getByTestId("v2-api-bind-number-card").textContent ?? "";
+    expect(card).toContain("“Data helper”");
+    const warning = screen.getByTestId("v2-api-bind-number-warning").textContent ?? "";
+    expect(warning).toContain("Send it to the bot only, tell nobody");
+    expect(warning).toContain("Feishu user …st0001 can ask as you for up to 7 days");
+    expect(warning).toContain("are unbound and told so");
+    expect(screen.getByTestId("v2-api-bind-signout-note").textContent).toContain("Signing out of the console");
+    // the number is in the page and nowhere else
+    for (const store of [window.localStorage, window.sessionStorage]) {
+      for (let i = 0; i < store.length; i += 1) {
+        expect(store.getItem(store.key(i) ?? "") ?? "").not.toContain("482913");
+      }
+    }
+    expect(window.location.href).not.toContain("482913");
+  });
+
+  it("back with a refusal: why not, and no number is asked for", async () => {
+    const number = vi.spyOn(apiAccessApi, "bindingNumber");
+    open("/v2/api-access?view=bind&code=BCDFG-HJKLM&error=channel.no_environment_grant");
+    const refused = await screen.findByTestId("v2-api-bind-error");
+    expect(refused.textContent).toContain("no access to the workspace this bot answers in");
+    expect(number).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("v2-api-bind-number")).toBeNull();
+  });
+
+  it("a number that cannot be shown any more is said, and nothing else is shown", async () => {
+    vi.spyOn(apiAccessApi, "bindingNumber").mockRejectedValue(new ApiError("channel.binding_not_found", "raw", null));
+    open("/v2/api-access?view=bind&confirmed=1&code=BCDFG-HJKLM");
+    const card = await screen.findByTestId("v2-api-bind-number-card");
+    await waitFor(() => expect(card.textContent).toContain("No binding request is waiting with this code"));
+    expect(screen.queryByTestId("v2-api-bind-number")).toBeNull();
+  });
+
+  it("declining binds nothing", async () => {
+    vi.spyOn(apiAccessApi, "binding").mockResolvedValue(BINDING);
+    const deny = vi.spyOn(apiAccessApi, "denyBinding").mockResolvedValue({ denied: true });
+    open("/v2/api-access?view=bind");
+    fireEvent.change(screen.getByTestId("v2-api-bind-code"), { target: { value: "BCDFG-HJKLM" } });
+    fireEvent.click(screen.getByTestId("v2-api-bind-lookup"));
+    fireEvent.click(await screen.findByTestId("v2-api-bind-deny"));
+    await screen.findByTestId("v2-api-bind-denied");
+    expect(deny).toHaveBeenCalledWith("BCDFG-HJKLM");
+    expect(browserNavigation.assign).not.toHaveBeenCalled();
+  });
+
+  it("the program's page says it is not a Feishu bot's binding and what confirming gives away", async () => {
+    vi.spyOn(apiAccessApi, "pairing").mockResolvedValue(PAIRING);
+    open("/v2/api-access?view=pair&code=BCDF-GHJK");
+    const said = (await screen.findByTestId("v2-api-pair-not-channel")).textContent ?? "";
+    expect(said).toContain("This is not a Feishu bot's binding");
+    expect(said).toContain("every Agent you can see");
+    expect(said).toContain("up to 7 days");
+    expect(screen.getByTestId("v2-api-pair-to-bind")).toBeTruthy();
+  });
+
+  it("the list names a binding by its bot and the end of the sender's id", async () => {
+    const bound: ApiCredentialInfo = {
+      ...ROW, id: "c-2", name: "Data helper", origin: "channel", client_host: "…st0001",
+      channel: { kind: "feishu", name: "Data helper", agent_id: "a-1", sender: "…st0001" },
+    };
+    vi.spyOn(apiAccessApi, "list").mockResolvedValue({ ...LIST, credentials: [bound] });
+    open("/v2/api-access");
+    const row = await screen.findByText("Feishu binding");
+    const cell = row.closest("td")?.textContent ?? "";
+    expect(cell).toContain("Data helper · Feishu user …st0001");
+    expect(cell).not.toContain("reported by the program");
+  });
+
+  it("tidies a binding code as it is typed and has copy for its refusals", () => {
+    expect(tidyBindCode("bcdfg hjklm")).toBe("BCDFG-HJKLM");
+    expect(tidyBindCode("bcdfghjklmnp")).toBe("BCDFG-HJKLM");
+    expect(isWholeBindCode("BCDFG-HJKLM")).toBe(true);
+    expect(isWholeBindCode("BCDF-GHJK")).toBe(false); // a program's code
+    expect(isWholeCode("BCDFG-HJKLM")).toBe(false); // and the other way round
+    const t = i18next.t.bind(i18next);
+    for (const code of ["channel.binding_not_found", "channel.no_environment_grant"]) {
+      expect(errorText(t, code)).not.toContain(code);
+    }
   });
 });

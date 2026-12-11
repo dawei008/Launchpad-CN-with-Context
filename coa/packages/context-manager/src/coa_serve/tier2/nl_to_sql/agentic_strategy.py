@@ -26,7 +26,7 @@ from coa_common.constants import StructuredBackend
 
 from ...agents import SqlAgent
 from ...clients.base import GraphClient, QueryExecutor, VectorClient
-from ...config import env_with_legacy_name
+from ...config import read_env
 from ...exceptions import AccessDeniedError
 from ...identity import display_principal
 from ...sql_execution import SqlExecutionService
@@ -73,8 +73,7 @@ def _graph_traversal_enabled(options: dict | None = None) -> bool:
     2. ``options.deepReasoningGraphTraversal`` turns it on for one request, the same
        per-request shape as the FK-evidence, reranker and sample-row flags.
        ``options.agenticGraphTraversal`` is the accepted deprecated spelling.
-    3. ``SERVE_DEEP_REASONING_GRAPH_TRAVERSAL`` sets the deployment default (off);
-       ``SERVE_AGENTIC_GRAPH_TRAVERSAL`` is read as well.
+    3. ``SERVE_DEEP_REASONING_GRAPH_TRAVERSAL`` sets the deployment default (off).
     """
     if "explore_graph" in ((options or {}).get("excludeTools") or ()):
         return False
@@ -83,7 +82,7 @@ def _graph_traversal_enabled(options: dict | None = None) -> bool:
         for key in ("deepReasoningGraphTraversal", "agenticGraphTraversal")
     ):
         return True
-    return env_with_legacy_name("SERVE_DEEP_REASONING_GRAPH_TRAVERSAL").strip().lower() in _TRUTHY
+    return read_env("SERVE_DEEP_REASONING_GRAPH_TRAVERSAL").strip().lower() in _TRUTHY
 
 
 class AgenticStrategy:

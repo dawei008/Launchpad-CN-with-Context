@@ -139,7 +139,7 @@ class _Verifier:
         self._journal = journal
         self.refusal: ServiceRefusal | None = None
 
-    def identify(self, meta: Any) -> CallIdentity:
+    def identify(self, meta: Any, *, sealed_only: bool = False) -> CallIdentity:
         self._journal.append("user")
         if self.refusal:
             raise self.refusal
@@ -274,7 +274,8 @@ class TestOrderOfChecks:
         (attempt,) = [node for node in function.body if isinstance(node, ast.Try)]
         assert [ast.unparse(statement) for statement in attempt.body[:3]] == [
             "control = await asyncio.to_thread(self._gate.control)",
-            "namespace = pinned_namespace(control, requested)",
+            "namespace = pinned_namespace(control, requested) if self._may_view is None "
+            "else namespace_to_choose(control, requested)",
             "arguments = options()",
         ]
         # Nothing before the try touches the gate, the verifier or a stock tool either.
@@ -1487,6 +1488,17 @@ class TestServerStartUp:
         done = _import_server(env, _DUMP)
         assert done.returncode == 0, done.stderr
         assert json.loads(done.stdout) == json.loads(STOCK_SCHEMAS.read_text())
+
+    def test_the_deployed_registration_asks_the_grant_resolver(self) -> None:
+        """A deployed endpoint passes ``may_view``: without it a call that names nothing reads the pinned one."""
+        done = _import_server(
+            SERVICE_ENV,
+            "tools = server.mcp._tool_manager\n"
+            "print(json.dumps({name: tools.get_tool(name).fn.__self__._may_view is server._service_caller_may_view"
+            f" for name in {sorted(SERVICE_TOOL_NAMES)!r}}}))\n",
+        )
+        assert done.returncode == 0, done.stderr
+        assert json.loads(done.stdout) == dict.fromkeys(SERVICE_TOOL_NAMES, True)
 
     def test_service_mode_starts_and_lists_tools_without_touching_anything(self) -> None:
         """No secret, no identity provider, no table at start-up, ``initialize`` or ``tools/list``."""

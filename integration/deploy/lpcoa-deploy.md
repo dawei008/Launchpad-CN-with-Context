@@ -123,7 +123,7 @@ $D status --work <工作目录> --tag v<版本>
 后端的设置由部署脚本写进主机，登记模型时管理员（或验收工具）把提供方指向它。这一项在建主机栈时定：装好之后才往部署输入里
 加它，`post 4b` 的预检会说主机栈上没有它。不填时控制台读 `launchpad-<提供方名>-<环境>-api-key`，那一份是登记模型时才要的，`up` 不管。
 
-**做什么**（79 步，其中四个 `gate-` 关口只在换标签续跑时做；`--plan` 逐步列出命令）：
+**做什么**（83 步，其中四个 `gate-` 关口只在换标签续跑时做；`--plan` 逐步列出命令）：
 
 | 段 | 步骤 | 说明 |
 |---|---|---|
@@ -136,11 +136,11 @@ $D status --work <工作目录> --tag v<版本>
 | 服务身份 | `pre-5b`、`service-identity`、`post-5b`、`coa-config`、`host-inputs-2`、`validate-5c`、`pre-4a` | 排在阶段二之前，阶段二一次建好专用 runtime。写 `/<前缀>/config` 之前确认它不存在或是自己写过的 |
 | 阶段二和 Launchpad | `launchpad-config`、`pre-4b`、`launchpad-plan`、`coa-phase-2-start`、`launchpad-apply`、`post-4b`、`coa-phase-2`、`coa-phase-2-log`、`protect-2`、`post-4a` | Launchpad 的只读步骤先做。阶段二启动后看它两分半钟过了开头的检查，然后不等它，部署 Launchpad，再回来跟那个作业。部署 Launchpad 的那一步做着的时候每两分钟看一眼这个作业：它失败了当时就在屏幕上说，那一步照常做完，命令之后停在 `coa-phase-2` |
 | 控制台 | `gate-console`、`console-plan`、`console-update`、`console-updated`、`console-health` | 前四步只在换标签续跑、主机是按旧标签建的时候做。健康检查核对版本和提交 |
-| 专用 runtime | `pre-5c`、`service-runtime`、`post-5c`、`log-retention`、`post-5d`、`pre-5e`、`service-policy-put`、`post-5e`、`service-policy-verify`、`service-policy-show`、`service-enable` | 日志组还不在就先建。启用之后仍然拒绝一切调用，直到有数据域在控制台里开放给 Agent |
+| 专用 runtime | `pre-5c`、`service-runtime`、`post-5c`、`log-retention`、`post-5d`、`pre-5e`、`service-policy-put`、`post-5e`、`service-policy-verify`、`service-policy-show`、`serve-policy-put`、`serve-policy-verify`、`serve-policy-show`、`service-enable` | 日志组还不在就先建。serve 的资源策略也在这一段放上并验证（见升级一节的“serve 的资源策略”）。启用之后仍然拒绝一切调用，直到有数据域在控制台里开放给 Agent |
 | 收尾 | `snapshot-after`、`gate-finish`、`record`、`buildhost-stop` | 与部署前的快照比对；记录改成完成；关构建主机（每次运行到这里都做） |
 | 接线（不需要数据域） | `pre-5j`、`gateway-target`、`channel-smoke`、`register-catalog` | 第一次运行就做完：建网关目标、通道冒烟、登记七个工具。通道冒烟不带用户令牌调一次“列出数据域”，必须被拒——一个数据域都没开放时原因是“没有数据域开放”，这同时说明网关到控制项一路是通的；它不过就不登记工具目录，也不能带理由放行。**开放哪个数据域不在这条命令里**：在数据语义中心新建数据域时“开放给 Agent”默认勾着，已有的数据域在它的页面上开放或收回 |
 | 读数据的冒烟（给了一个已经开放的数据域才做） | `data-smoke` | 两半：不带用户令牌的调用被拒；以测试账户本人的令牌读得到数据（给了测试账户的两项输入才做，没给就写明没有做）。见下面“读数据的冒烟” |
-| 网关拦截器（不需要数据域） | `interceptor-plan`、`interceptor-attach`、`interceptor-check`、`interceptor-smoke` | 排在接线之后，跟着数据目标走：第一次运行就在控制台主机上演练、挂接并读回、只读核对密封路是完整的（与升级的同名步骤相同）。最后一步以测试账户经密封路读一次数据，和读数据的冒烟一样要一个已经开放的数据域，还要测试账户的两项输入；没给时这一步记为跳过，并写明没有做的是什么。排在通道冒烟之后，是因为通道冒烟里“不带用户令牌的调用被拒”核对的是 COA 自己的拒绝，拦截器挂上之后这样的调用到不了 COA；从零部署的环境这时还没有 Agent。以后补了数据域再跑同一条命令、或换标签续跑时，拦截器已经挂着，接线工具看到网关上有拦截器，改核对它的拒绝 |
+| 网关拦截器（不需要数据域） | `interceptor-plan`、`interceptor-attach`、`interceptor-check`、`interceptor-smoke`、`user-token-form` | 最后一步让专用服务只认封给它的用户令牌（见升级一节的“数据令牌封给数据服务”）。排在接线之后，跟着数据目标走：第一次运行就在控制台主机上演练、挂接并读回、只读核对密封路是完整的（与升级的同名步骤相同）。最后一步以测试账户经密封路读一次数据，和读数据的冒烟一样要一个已经开放的数据域，还要测试账户的两项输入；没给时这一步记为跳过，并写明没有做的是什么。排在通道冒烟之后，是因为通道冒烟里“不带用户令牌的调用被拒”核对的是 COA 自己的拒绝，拦截器挂上之后这样的调用到不了 COA；从零部署的环境这时还没有 Agent。以后补了数据域再跑同一条命令、或换标签续跑时，拦截器已经挂着，接线工具看到网关上有拦截器，改核对它的拒绝 |
 | | `finish` | 控制台地址怎么取、第一个管理员怎么登录、CA 证书在哪、下一步、放行过哪些核对 |
 
 **与升级相同的**：固定顺序；每个大步骤前后是预检；失败即停、下层输出原样打出并存一份；不重试、不回滚、不解除保护、不删除；
@@ -173,7 +173,8 @@ $D up $E --tag v<版本> --work <工作目录> --override <步骤> --reason "<�
 只能用于只读的核对，只能放行上一次运行停下的那一步；这次它自己过了就什么都不记。可以放行的步骤停下时，末尾会写出这条命令。
 放行的记进状态文件和参数库（`…/deploy/record/overrides`）：哪一步、谁（调用者身份）、什么时候、理由、当时不过的是什么；
 `status` 和做完时的小结里都标出来。参数库那一份写不进时（上限 4 KB，按字节）命令照常往下做，并说明这一条只在状态文件里有。
-不能放行的两种：会改东西的步骤（处理完原因重跑，它会重做）；核对的工具自己出了错——预检的退出码 2（拒绝运行）和 3
+不能放行的三种：会改东西的步骤（处理完原因重跑，它会重做）；守着谁能调到数据的核对（`service-policy-verify`、
+`serve-policy-verify`、`interceptor-check`，理由见“升级”一节的“不能放行的”），核对不过只能修；核对的工具自己出了错——预检的退出码 2（拒绝运行）和 3
 （云上的只读调用报错，比如凭证过期）不是“核对了、不过”，先解决它。
 **已知的限制**（有意保持，两条命令都是）：预检的某一项对真实接口的调用本身写错了时，表现也是退出码 3，同样不能放行。
 那时的出路只有修预检、打新标签——从零部署用 `--continue-from` 接着做，升级用新标签带 `--supersede <没做完的那个标签>` 重新升。
@@ -298,7 +299,7 @@ $D up $E --tag v<新标签> --work <同一个工作目录> --continue-from v<旧
 在**发布标签的检出**里跑（检出要在那个提交上、干净、`VERSION` 对得上），工作目录在仓库之外：
 
 ```bash
-$D upgrade $E --tag v<版本> --work <工作目录> --plan     # 只列出 37 步和每一步的命令；不连云
+$D upgrade $E --tag v<版本> --work <工作目录> --plan     # 只列出 41 步和每一步的命令；不连云
 $D upgrade $E --tag v<版本> --work <工作目录>            # 做到"读差异"停下（COA 还没动）
 $D upgrade $E --tag v<版本> --work <工作目录> --confirm <版本>:coa-diff-read   # 读过差异之后：一路做完
 $D status  --work <工作目录> --tag v<版本>               # 做到哪了；只读状态文件
@@ -321,10 +322,30 @@ $D status  --work <工作目录> --tag v<版本>               # 做到哪了；
 | 12–17 | `pre-3`、`coa-diff`、`gate-coa`、`coa-phase-1`、`protect-1`、`post-3` | 本机、构建主机 | 预检；只读差异；关口（读过差异，加这个版本的一次性步骤）；COA 阶段一；身份源数据的删除保护；预检 |
 | 18 | `service-pin-check` | 本机 | 专用 MCP 服务开放的数据域（见下面“专用服务开放的数据域”）：只读核对控制项读得懂（`coa-wiring check-namespaces`）。没有配置服务身份时不做 |
 | 19–23 | `pre-5c`、`coa-phase-2`、`protect-2`、`post-5c`、`post-4a` | 本机、构建主机 | 预检；COA 阶段二；全部的删除保护；两项预检（含终止保护和删除保护的读回）。没有配置服务身份时不做两个 5c |
-| 24–27 | `gate-console`、`console-plan`、`console-update`、`console-health` | 控制台主机 | 关口；从制品桶取代码包并核对校验值，从包里取回标签并核对提交，新版更新脚本取到检出之外、与本机的逐字相同，演练；更新（带 `--with-cdk`，脚本自己再从制品桶取一次包）；健康检查里的版本和正在运行的提交 |
-| 28–32 | `post-4b`、`interceptor-plan`、`interceptor-attach`、`interceptor-check`、`interceptor-smoke` | 本机、控制台主机 | 预检；给网关挂拦截器（见下面“网关拦截器”）：演练、挂接并读回、只读核对密封路是完整的、以测试账户经密封路读一次数据。没有配置服务身份时不做这四步 |
-| 33–35 | `wiring-precheck`、`snapshot-after`、`gate-finish` | 本机 | 接过线的环境：接线工具的只读核对；再拍快照并与升级前比对（什么停、什么只记，见“快照比对的规则”）；关口 |
-| 36–37 | `record`、`buildhost-stop` | 参数库、本机 | 升级记录改成完成；关构建主机（`--keep-buildhost` 时不关） |
+| 24–26 | `serve-policy-put`、`serve-policy-verify`、`serve-policy-show` | 本机 | serve 的资源策略（见下面“serve 的资源策略”）：放上、等一分钟验证别人被拒、打出来存档 |
+| 27–30 | `gate-console`、`console-plan`、`console-update`、`console-health` | 控制台主机 | 关口；从制品桶取代码包并核对校验值，从包里取回标签并核对提交，新版更新脚本取到检出之外、与本机的逐字相同，演练；更新（带 `--with-cdk`，脚本自己再从制品桶取一次包）；健康检查里的版本和正在运行的提交 |
+| 31–35 | `post-4b`、`interceptor-plan`、`interceptor-attach`、`interceptor-check`、`interceptor-smoke` | 本机、控制台主机 | 预检；给网关挂拦截器（见下面“网关拦截器”）：演练、挂接并读回、只读核对密封路是完整的、以测试账户经密封路读一次数据。没有配置服务身份时不做这四步 |
+| 36–39 | `wiring-precheck`、`snapshot-after`、`user-token-form`、`gate-finish` | 本机 | 接过线的环境：接线工具的只读核对；再拍快照并与升级前比对（什么停、什么只记，见“快照比对的规则”）；关口 |
+| 40–41 | `record`、`buildhost-stop` | 参数库、本机 | 升级记录改成完成；关构建主机（`--keep-buildhost` 时不关） |
+
+**数据令牌封给数据服务**（`launchpad/docs/cn/interfaces/coa-delegation.md` 第 7 节，`coa/docs/cn/interfaces/mcp-service-identity.md` 第 3a 节）：
+1.0.11 起控制台把一个人的数据令牌封进主体令牌之前，先用数据服务的一把 KMS 钥加密，只有专用运行时的角色解得开。命令里有四处跟着它：
+服务身份的配置多两项（`userTokenSealerRoleArn`、`userTokenKeyAlias`，由环境的名字算出，COA 阶段二照它建钥；静态检查缺了会把改好的整行打出来）；
+挂拦截器的演练和挂接都带 `--coa-user-token-key <钥的 ARN>`（钥的 ARN 读自参数库 `/<前缀>/mcp/service/<身份名>/user-token-key-arn`，读不到就停下，不挂）；
+`interceptor-check` 带 `--require-data-key` 和同一把钥的 ARN（台账里没有记钥、主机此刻不能用它加密、或者记着的不是参数库里的那一把，都是一项不完整）；
+`user-token-form` 排在做完关口之前，把专用服务的控制项 `userTokenForm` 写成 `sealed` 并读回（`cn_service_runtime_policy.py token-form`），
+从此一枚明文的用户令牌到了专用服务会被拒绝。主机角色要先有这一版主机栈模板里的那条 `kms:Encrypt`：1.0.11 的升级清单里的
+`host-stack-lets-the-host-encrypt`（控制台关口）；没换模板时挂接的探测失败，命令停在那一步，什么都没改。
+回退两个方向都是先放宽、后收回：先 `token-form --form either`，再退控制台或者 `attach-interceptor.sh --forget-data-key --apply`
+（开着应用日志投递时它拒绝；读不到投递的配置时也拒绝，操作者自己看过之后加 `--application-logs-checked`）。
+
+**serve 的资源策略**（`coa/docs/cn/interfaces/serve-runtime-callers.md`）：serve 的运行时入站是 IAM，没有资源策略时，账户里身份策略允许调用它
+（或者允许调用所有运行时）的角色都调得到它。三步跑的是 `coa/scripts/cn_serve_runtime_policy.py`：`put` 只放行这一版的栈记在参数库里的
+调用方（入口的任务角色、数据层函数的角色、MCP 的各个运行时的角色，`/<前缀>/<环境>/serve/callers/…`），别人一律显式拒绝；`verify` 先比对
+两份策略，再以操作者自己的身份调三次，三次都要被资源策略拒绝；`show` 存档。每次升级、每次部署都做：阶段二可能换掉运行时（策略跟着没了），
+也可能多记一个调用方。验证证明的是“别人被拒”；调用方照常读得到，由排在后面的读数据冒烟和做完关口的那一条人工确认来证明。
+某条路升级后读不到数、错误里有 `explicit deny in a resource-based policy` 时：`show` 看那个角色在不在记下来的调用方里；要立刻恢复，
+`remove` 把策略拿掉，serve 回到 1.0.11 之前的样子。
 
 **网关拦截器**（`launchpad/docs/cn/interfaces/deploy.md` 第 15 节）：提问人的数据令牌封在后端签的主体令牌里，只有网关上的
 拦截器打得开，所以带着数据目标的网关上必须挂着它。后端不自己挂：三步都是控制台主机上的作业，跑的是检出里的
@@ -368,9 +389,10 @@ $D status  --work <工作目录> --tag v<版本>               # 做到哪了；
   `status` 和升级完成时的小结里列出来。可以放行的是九步：`console-before`、`pre-3`、`post-3`、`pre-5c`、`post-5c`、`post-4a`、
   `console-health`、`post-4b`、`snapshot-after`；它们停下时末尾会写出这条命令。
 - **不能放行的**：会改东西的步骤；四个关口（那是 `--confirm` 的事）；`coa-diff`（它不下结论，出不来就是没有差异可读）；
-  `service-pin-check` 和 `wiring-precheck`；核对的工具自己出了错（预检的退出码 2、3）。
-  `wiring-precheck` 不给放行的原因：它核对的是资源策略、网关角色、目标——谁能以什么身份调到数据域。它不过，要么接线真的
-  不是升级前的样子，要么核对判错了；两种都该修好再走（修、打新标签、带 `--supersede` 重新升），不由一句理由带过。
+  `service-pin-check`、`serve-policy-verify`、`interceptor-check` 和 `wiring-precheck`；核对的工具自己出了错（预检的退出码 2、3）。
+  这四个核对不给放行的原因：它们核对的是资源策略、拦截器、网关角色、目标、数据域的固定——谁能以什么身份调到数据。它们不过，
+  要么真的不是该有的样子，要么核对判错了；两种都该修好再走（修、打新标签、带 `--supersede` 重新升），不由一句理由带过。
+  它们不改东西，`--done-by-hand` 也不收：**这几步没有放行，核对不过只能修**。两个开关拒绝时说的是同一句。
 
 **一个会改东西的步骤工具做不了、由人手工做完时**：`--done-by-hand <步骤> --reason <做了什么、为什么>`，可以给多次。
 这一步这次不再执行，按通过记，谁、什么时候、理由记进状态文件和参数库（与放行记在同一处，`kind` 是 `done-by-hand`），

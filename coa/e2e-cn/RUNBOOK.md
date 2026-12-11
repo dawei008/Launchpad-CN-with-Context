@@ -344,8 +344,14 @@ browser's network panel open; record status and request for each.
 
 The scripts' own tests run without a deployment, with the system interpreter:
 `python3 -m pytest e2e-cn/tests -q` (about 4 minutes; `test_run_round.py` is the whole round on
-stand-ins), and `python3 e2e-cn/tests/run_mutations.py` (about 15 minutes; `judge evidence flows gather
-session` alone about two) to confirm the rules are held by tests. `tools/keycloak_local.sh` reruns the
+stand-ins). The repository's light gate runs them (`make verify-light`, section `integration`) and
+`coa-lint` runs `ruff check e2e-cn`. The stand-ins are hand-written: an item's flow is held against
+the console only as far as its stand-in follows the console, so a change of the console's pages
+that an item walks changes the stand-in in the same commit. The walk on the real console and
+Keycloak (§10), the one place the browser-driven items meet the console itself, is a step of the
+whole gate (`lp-verify`, `tests/console_local/gate.sh`). Outside every gate:
+`python3 e2e-cn/tests/run_mutations.py` (about 15 minutes; `judge evidence flows gather session`
+alone about two), which confirms the rules are held by tests. `tools/keycloak_local.sh` reruns the
 realm's sign-in form and the external MCP client's flow against the real Keycloak image on loopback
 (no console in it): useful when a sign-in step fails and the question is "script or deployment".
 
@@ -415,6 +421,14 @@ coa/e2e-cn/tests/console_local/walk.sh                        # the nine items i
 coa/e2e-cn/tests/console_local/walk.sh --run-id x --items 2,3,4   # any run.py arguments
 coa/e2e-cn/tests/console_local/env.sh down                    # removes the two containers and the state
 ```
+
+In the gate the same walk runs as `tests/console_local/gate.sh`, after `make verify` has built the
+console: it builds the Keycloak image under a tag of its own, gives the run its own container names
+and state directory (a suffix made for the run), takes one of the harness's ten port shifts that no
+other run holds (a lock file per shift under `/tmp/coa-e2e-walk-locks`, every port checked free),
+walks the nine items with teardown, then removes what it made and checks that nothing of it is left.
+Without Docker or nginx it does not walk, says so and exits 77: the gate records the step as not run
+and `lp-verify` as `skipped`, which is not a pass and keeps a release from being tagged.
 
 What a walk exercises for real: the console's sign-in page and the realm's forms (including a
 temporary password and the forced change), the pending account and its approval, the console's

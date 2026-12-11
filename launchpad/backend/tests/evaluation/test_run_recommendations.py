@@ -547,31 +547,11 @@ def test_accept_republishes_the_harness_with_the_recommended_prompt(client, monk
     assert len(started) == 1
 
 
-# The section a 1.0.9 deployer appended to the prompt of an agent that mounted a knowledge
-# base, as it rendered it: such an agent's LIVE prompt still carries it until it is re-published.
-KB_SECTION_1_0_9 = "\n".join([
-    "",
-    "## Knowledge bases",
-    "Two retrieval tools are mounted for you. Never answer from memory when a "
-    "question touches the content below.",
-    "- `kb_deep_search` — runs several similarity searches (the question "
-    "plus its clauses) across every mounted knowledge base and returns the "
-    "best-scoring passages with their sources, de-duplicated. Prefer it for "
-    "comparisons, exhaustive lists, and anything whose evidence is spread "
-    "across documents. Slower.",
-    "- `kb_search` — one similarity search. Prefer it for a single fact "
-    "you can name.",
-    "Mounted knowledge bases:",
-    "- earnings (kb_id `KB12345678`) — ",
-    "Ground answers on the retrieved passages and cite their sources; say so "
-    "explicitly when retrieval returns nothing relevant.",
-])
-
-
-def test_accept_drops_the_kb_section_a_1_0_9_deployer_appended(client, monkeypatch):
-    """The recommendation revises the LIVE prompt; for an agent published by 1.0.9 with a
-    knowledge base that prompt ends in the section its deployer appended. Stored verbatim it
-    would publish a section about tools the agent no longer has."""
+def test_accept_publishes_the_reviewed_prompt_as_it_was_written(client, monkeypatch):
+    """What the reviewer accepted is what the agent is published with, a section about
+    knowledge bases included: no part of a prompt is the platform's to cut any more (an agent
+    deployed by 1.0.9 carried such a section until the 1.0.10 upgrade list had it re-published,
+    and 1.0.11 is reached only through that list)."""
     from app.schemas.agent import AgentSpec
 
     _stub(monkeypatch)
@@ -581,28 +561,19 @@ def test_accept_drops_the_kb_section_a_1_0_9_deployer_appended(client, monkeypat
                       arn="arn:aws-cn:bedrock-agentcore:cn-northwest-1:1:runtime/rec_agent-abc",
                       resource_id="rec_agent-abcdefghij")
     run_id = _run(agent_id)
-    rec_id = _rec(run_id, result={"recommended_prompt": "revised prompt" + KB_SECTION_1_0_9})
+    written = ("revised prompt\n## Knowledge bases\nTwo retrieval tools are mounted for you. "
+               "Ground answers on the retrieved passages and cite their sources; say so "
+               "explicitly when retrieval returns nothing relevant.")
+    rec_id = _rec(run_id, result={"recommended_prompt": written})
 
     res = client.post(f"/api/eval/runs/{run_id}/recommendations/{rec_id}/accept")
 
     assert res.status_code == 202, res.text
     db = SessionLocal()
     try:
-        assert db.get(Agent, agent_id).spec["system_prompt"] == "revised prompt"
+        assert db.get(Agent, agent_id).spec["system_prompt"] == written
     finally:
         db.close()
-
-
-def test_strip_generated_prompt_tolerates_a_reflowed_kb_section():
-    from app.evaluation.generated_prompt import strip_generated_prompt
-
-    reflowed = ("keep me\n## Knowledge bases\nTwo retrieval tools are mounted for you. "
-                "(edited)\n- earnings …\nGround answers on the retrieved passages and cite "
-                "their sources; say so explicitly when retrieval returns nothing relevant."
-                "\nand this tail")
-    assert strip_generated_prompt(reflowed) == "keep me\nand this tail"
-    assert strip_generated_prompt("no section") == "no section"
-    assert strip_generated_prompt("p" + KB_SECTION_1_0_9) == "p"
 
 
 @pytest.mark.parametrize(("rec_fields", "code", "status"), [

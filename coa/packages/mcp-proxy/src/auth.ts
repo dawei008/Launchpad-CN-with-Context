@@ -11,17 +11,38 @@
 
 import { createServer } from "node:http";
 import { randomBytes, createHash } from "node:crypto";
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 
-import { http } from "./trust.js";
+import { BRIEF, describeFailure, detailOf, status, type Brief } from "./failure.js";
+import { http, type HttpResponse } from "./trust.js";
 
-// Cache location is overridable via SCL_CACHE_DIR (used by tests to avoid
-// touching the real ~/.scl token cache).
-const CACHE_DIR = process.env.SCL_CACHE_DIR || join(homedir(), ".scl");
-const CACHE_FILE = join(CACHE_DIR, "tokens.json");
+/**
+ * The directory of the token cache: `~/.scl`, or SCL_CACHE_DIR (used by tests to avoid touching the real cache).
+ *
+ * Some clients start a local command with only part of their own environment, sometimes without HOME. Node then
+ * takes the home directory from the account database, so the cache is found all the same; only an account that
+ * has none ends up here with a sentence instead of a stack trace.
+ */
+export function cacheDir(): string {
+  if (process.env.SCL_CACHE_DIR) return process.env.SCL_CACHE_DIR;
+  let home: string;
+  try {
+    home = homedir();
+  } catch (err) {
+    throw new Error(
+      "Cannot find the home directory for the sign-in cache (~/.scl): HOME is not set and the account has none " +
+        `(${err instanceof Error ? err.message : String(err)}). Set HOME in this connector's environment.`,
+    );
+  }
+  return join(home, ".scl");
+}
+
+export function cacheFile(): string {
+  return join(cacheDir(), "tokens.json");
+}
 const CALLBACK_PORT = 9876;
 const CALLBACK_PATH = "/oauth/callback";
 
@@ -66,9 +87,115 @@ export async function getToken(clientId: string, issuerUrl: string): Promise<str
   if (cached?.refresh_token) {
     const token = await refreshToken(clientId, issuerUrl, cached.refresh_token);
     if (token) return token;
+  } else {
+    process.stderr.write(`No sign-in is cached in ${cacheFile()}.\n`);
   }
 
   return pkceFlow(clientId, issuerUrl);
+}
+
+/**
+ * What a renewal with the cached refresh token came to.
+ *
+ * `expired`: the provider refused the refresh token (24 hours without use, 30 days after the sign-in, signed out,
+ * disabled), or no sign-in is cached; only a new sign-in helps. `unreachable`: the provider could not be asked, or
+ * answered with an error of its own; asking again later may help.
+ */
+export type Renewal =
+  | { kind: "token"; token: string }
+  | { kind: "expired"; reason: string }
+  | { kind: "unreachable"; reason: string; brief: Brief };
+
+/**
+ * How long a renewal may take, discovery and token call together. A provider that accepts the connection and never
+ * answers would otherwise hold the request until the bridge's own read limit (300 s) ends the bridge.
+ */
+export const RENEWAL_TIMEOUT_MS = 10_000;
+
+/** Renew with the refresh token in the cache file, read anew each time: another client may have signed in since. */
+export async function renewSignIn(
+  clientId: string,
+  issuerUrl: string,
+  timeoutMs = RENEWAL_TIMEOUT_MS,
+): Promise<Renewal> {
+  const cached = loadCache();
+  if (!cached?.refresh_token) return { kind: "expired", reason: `no sign-in is cached in ${cacheFile()}` };
+  return exchangeRefreshToken(clientId, issuerUrl, cached.refresh_token, timeoutMs);
+}
+
+const unreachable = (err: unknown): Renewal => ({
+  kind: "unreachable",
+  reason: detailOf(err),
+  brief: describeFailure(err),
+});
+
+/** `error` and `error_description` of an OAuth error answer (RFC 6749 §5.2), when the body has them. */
+async function oauthError(resp: HttpResponse): Promise<string> {
+  try {
+    const body: unknown = await resp.json();
+    if (isRecord(body) && typeof body.error === "string") {
+      const description = typeof body.error_description === "string" ? `: ${body.error_description}` : "";
+      return `${body.error}${description}`.slice(0, 200);
+    }
+  } catch {
+    // no JSON body: the status says enough
+  }
+  return `HTTP ${resp.status}`;
+}
+
+export async function exchangeRefreshToken(
+  clientId: string,
+  issuerUrl: string,
+  refreshTokenValue: string,
+  timeoutMs = RENEWAL_TIMEOUT_MS,
+): Promise<Renewal> {
+  const signal = AbortSignal.timeout(timeoutMs);
+  let resp: HttpResponse;
+  try {
+    const { token_endpoint } = await discoverEndpoints(issuerUrl, signal);
+    resp = await http(token_endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        client_id: clientId,
+        refresh_token: refreshTokenValue,
+      }),
+      signal,
+    });
+  } catch (err) {
+    return unreachable(err);
+  }
+
+  if (!resp.ok) {
+    // A refresh token that has expired, was revoked or belongs to a session that ended is refused with 400
+    // (`invalid_grant`; RFC 6749 §5.2); 401 is a client the provider no longer knows. Either way only a new
+    // sign-in helps. Any other status is the provider's own trouble.
+    const reason = await oauthError(resp);
+    return resp.status === 400 || resp.status === 401
+      ? { kind: "expired", reason }
+      : { kind: "unreachable", reason, brief: status(resp.status) };
+  }
+
+  let data: TokenResponse;
+  try {
+    data = parseTokenResponse(await resp.json());
+  } catch (err) {
+    return { kind: "unreachable", reason: detailOf(err), brief: BRIEF.malformed };
+  }
+  try {
+    saveCache({
+      access_token: data.access_token,
+      id_token: data.id_token || "",
+      refresh_token: data.refresh_token || refreshTokenValue,
+    });
+  } catch (err) {
+    // The renewed token works all the same; the next start may need the browser.
+    process.stderr.write(
+      `Could not write the sign-in cache ${cacheFile()}: ${detailOf(err)}. The renewed token is used from memory.\n`,
+    );
+  }
+  return { kind: "token", token: data.id_token || data.access_token };
 }
 
 function isOidcConfig(value: unknown): value is OidcConfig {
@@ -79,8 +206,9 @@ function isOidcConfig(value: unknown): value is OidcConfig {
   );
 }
 
-export async function discoverEndpoints(issuerUrl: string): Promise<OidcConfig> {
-  const resp = await http(`${issuerUrl}/.well-known/openid-configuration`);
+export async function discoverEndpoints(issuerUrl: string, signal?: AbortSignal): Promise<OidcConfig> {
+  const url = `${issuerUrl}/.well-known/openid-configuration`;
+  const resp = await (signal === undefined ? http(url) : http(url, { signal }));
   if (!resp.ok) throw new Error(`OIDC discovery failed: ${resp.status}`);
   const body: unknown = await resp.json();
   if (!isOidcConfig(body)) {
@@ -89,39 +217,15 @@ export async function discoverEndpoints(issuerUrl: string): Promise<OidcConfig> 
   return body;
 }
 
+/** The renewal at start: a token, or `null` (with the reason on stderr) to sign in through the browser instead. */
 export async function refreshToken(
   clientId: string,
   issuerUrl: string,
   refreshTokenValue: string,
 ): Promise<string | null> {
-  try {
-    const { token_endpoint } = await discoverEndpoints(issuerUrl);
-    const resp = await http(token_endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "refresh_token",
-        client_id: clientId,
-        refresh_token: refreshTokenValue,
-      }),
-    });
-
-    if (resp.ok) {
-      const data = parseTokenResponse(await resp.json());
-      saveCache({
-        access_token: data.access_token,
-        id_token: data.id_token || "",
-        refresh_token: data.refresh_token || refreshTokenValue,
-      });
-      return data.id_token || data.access_token;
-    }
-  } catch (err) {
-    // Refresh failed — fall through to the interactive PKCE flow. Surface the
-    // reason so an expired/revoked refresh token or network fault is diagnosable.
-    process.stderr.write(
-      `Token refresh failed, falling back to browser login: ${err instanceof Error ? err.message : String(err)}\n`,
-    );
-  }
+  const renewal = await exchangeRefreshToken(clientId, issuerUrl, refreshTokenValue);
+  if (renewal.kind === "token") return renewal.token;
+  process.stderr.write(`Token refresh failed, falling back to browser login: ${renewal.reason}\n`);
   return null;
 }
 
@@ -280,21 +384,36 @@ function isTokenCache(value: unknown): value is TokenCache {
 }
 
 export function loadCache(): TokenCache | null {
+  const file = cacheFile();
   // A missing cache file is the normal first-run case — stay silent.
-  if (!existsSync(CACHE_FILE)) return null;
+  if (!existsSync(file)) return null;
   try {
-    const parsed: unknown = JSON.parse(readFileSync(CACHE_FILE, "utf-8"));
+    const parsed: unknown = JSON.parse(readFileSync(file, "utf-8"));
     return isTokenCache(parsed) ? parsed : null;
   } catch (err) {
     // The file exists but is unreadable/corrupt — that is unexpected, so surface it.
     process.stderr.write(
-      `Token cache at ${CACHE_FILE} could not be read: ${err instanceof Error ? err.message : String(err)}\n`,
+      `Token cache at ${file} could not be read: ${err instanceof Error ? err.message : String(err)}\n`,
     );
     return null;
   }
 }
 
+/**
+ * Write the cache file: to a file of this process's own first, readable by this account only, then renamed over
+ * the old one. Another proxy reading the cache at that moment sees the old file or the new one, never half of one,
+ * and a cache file that was readable by others before is not any more.
+ */
 export function saveCache(tokens: Omit<TokenCache, "cached_at">): void {
-  mkdirSync(CACHE_DIR, { recursive: true, mode: 0o700 });
-  writeFileSync(CACHE_FILE, JSON.stringify({ ...tokens, cached_at: Date.now() }), { mode: 0o600 });
+  mkdirSync(cacheDir(), { recursive: true, mode: 0o700 });
+  const file = cacheFile();
+  const partial = `${file}.${process.pid}.tmp`;
+  try {
+    writeFileSync(partial, JSON.stringify({ ...tokens, cached_at: Date.now() }), { mode: 0o600 });
+    chmodSync(partial, 0o600);
+    renameSync(partial, file);
+  } catch (err) {
+    rmSync(partial, { force: true });
+    throw err;
+  }
 }

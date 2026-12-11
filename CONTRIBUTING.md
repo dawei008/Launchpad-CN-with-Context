@@ -37,12 +37,12 @@ git 低于 2.36 时 Launchpad infra 有 9 个用例跳过。两个产品各自�
 一个入口：
 
 ```sh
-make verify-light    # 提交前：约半分钟
-make verify          # 发布前：整套，机器不忙时约 35 分钟
+make verify-light    # 提交前：约 20 分钟（integration 一段约 18 分钟）
+make verify          # 发布前：整套，机器不忙时约一小时
 make <段>            # 单独一段，名字见下表；make coa、make launchpad 是一个产品的全部段
 ```
 
-各段按固定顺序跑，一段失败不停；装依赖的段失败时，靠它的几段记为 blocked。
+各段按固定顺序跑，一段失败不停；装依赖的段失败时，靠它的几段记为 blocked。可以不跑的一步（只有 `lp-verify` 里走控制台的那一步）以 77 退出时，它那一段记为 skipped：不算通过，也不算整套。
 
 | 顺序 | 段 | 内容 | 重 |
 |---|---|---|---|
@@ -50,15 +50,15 @@ make <段>            # 单独一段，名字见下表；make coa、make launchp
 | 2 | `version-check` | 版本号只有一个来源（`tools/release/version.py check`） | |
 | 3 | `tools` | `tools/check`、`tools/release` 的测试 | |
 | 4 | `platform` | 冻结名单、地址栈、构建主机、VPC 栈的测试 | |
-| 5 | `integration` | 接线工具、部署预检的测试 | |
+| 5 | `integration` | 接线工具、部署预检的测试；数据服务自带验收的脚本测试（`coa/e2e-cn/tests`，系统的解释器，要 playwright 和 chromium，约 4 分钟） | |
 | 6 | `coa-setup` | COA 按锁文件装依赖、Smithy 代码生成 | 是 |
-| 7 | `coa-lint` | `make lint`：版本副本、分区检查、Dockerfile 来源、各项目 lint | 是 |
+| 7 | `coa-lint` | `make lint`：版本副本、分区检查、Dockerfile 来源、各项目 lint；`ruff check e2e-cn`（它不是 nx 项目） | 是 |
 | 8 | `coa-test` | 各项目的测试（`nx run-many -t test`） | 是 |
 | 9 | `coa-infra-py` | infra 的 Python 测试 | 是 |
 | 10 | `coa-test-repo` | 仓库级测试 `coa/tests/unit` | 是 |
 | 11 | `coa-synth` | 宁夏区整套合成（前缀 `coa3`、环境名 `v3`、占位地址）；再按部署工具允许的最长名字合成，查名字长度、IAM 说明的字符、UserData 的大小 | 是 |
 | 12 | `lp-setup` | Launchpad 按锁文件装依赖 | 是 |
-| 13 | `lp-verify` | Launchpad 的 `make verify`（含并入的数据页面的测试）；再按最长的环境名合成，查同样三项 | 是 |
+| 13 | `lp-verify` | Launchpad 的 `make verify`（含并入的数据页面的测试）；再按最长的环境名合成，查同样三项；再在这个检出的控制台和真的 Keycloak 上走数据服务验收里由浏览器走的九项（`coa/e2e-cn/tests/console_local/gate.sh`，要 Docker 和 nginx；没有时这一步记为没跑，这一段记为 skipped，不算通过） | 是 |
 
 **提交前**：`make verify-light`，再加上你改到的那个产品的段：改了 `coa/` 跑 `make coa`，改了 `launchpad/` 跑 `make launchpad`，
 两边都改（`x:` 提交）两边都跑。依赖已经装过时加 `SKIP="coa-setup lp-setup"`。

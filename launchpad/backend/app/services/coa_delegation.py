@@ -212,11 +212,19 @@ class Delegation:
         try:
             return coa_seal.sealed_claim(dict(claims), token=self.token,
                                          sub=str(self.caller.get("userSub") or ""),
-                                         ref=self.caller, key=self.seal.key())
+                                         ref=self.caller, key=self.seal.key(),
+                                         data_key=getattr(self.seal, "data_key", None),
+                                         data_key_required=bool(getattr(
+                                             self.seal, "data_key_required", False)))
         except coa_seal.SealUnavailable as exc:
             logger.error("coa delegation: the person's token cannot be sealed for gateway "
                          "%s (%s)", self.seal.gateway_id, exc.code)
-            return coa_seal.reason_claim(REASON_SEAL_UNAVAILABLE)
+            # a token too long for KMS to encrypt is a token too large; everything else —
+            # no seal key, KMS not answering or answering for another key — is "cannot
+            # be sealed now". Neither hands the token on unsealed
+            return coa_seal.reason_claim(
+                REASON_TOKEN_TOO_LARGE if exc.code == REASON_TOKEN_TOO_LARGE
+                else REASON_SEAL_UNAVAILABLE)
 
     def refreshed(self) -> Delegation:
         """A turn that outlives its 15 minutes: this delegation with a token
@@ -590,7 +598,8 @@ def entry_of(principal: Any | None) -> str | None:
     only): ``api`` for the public ``/v1`` API, ``console`` for a console session."""
     kind = getattr(principal, "kind", None)
     if getattr(principal, "credential", None):
-        return ENTRY_API
+        # a chat channel's turn names the channel's kind (`feishu`); display only
+        return getattr(principal, "channel", None) or ENTRY_API
     return ENTRY_CONSOLE if kind == "user" else None
 
 

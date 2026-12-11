@@ -77,6 +77,24 @@ def test_the_whole_round_of_them_ends_with_the_pin_it_began_with(pinned: Any) ->
     assert (_control(pinned) or {})["enabled"] == {"BOOL": True}
 
 
+def test_no_action_of_the_initializer_touches_which_form_of_token_the_runtime_takes(pinned: Any) -> None:
+    """``userTokenForm`` is an operator's to write (``scripts/cn_service_runtime_policy.py token-form``):
+    the switch, the limits, a rotation and a change of the pin leave it where it was - an action
+    that rewrote the item would quietly bring clear tokens back."""
+    key = {"pk": {"S": f"SERVICE#{pinned.principal}"}, "sk": {"S": "CONTROL"}}
+    pinned.table.update_item(
+        TableName=RATE_TABLE,
+        Key=key,
+        UpdateExpression="SET userTokenForm = :form",
+        ExpressionAttributeValues={":form": {"S": "sealed"}},
+    )
+    for event in OTHER_ACTIONS:
+        pinned.handler({**event, "name": "launchpad"}, None)
+        assert (_control(pinned) or {}).get("userTokenForm") == {"S": "sealed"}, event["action"]
+    _set(pinned, [NS], [NS, OTHER_NS])
+    assert (_control(pinned) or {}).get("userTokenForm") == {"S": "sealed"}
+
+
 def test_deleting_the_identity_leaves_a_disabled_item_and_a_new_identity_of_the_name_starts_without_a_pin(
     pinned: Any,
 ) -> None:

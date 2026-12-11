@@ -2819,3 +2819,145 @@ hold the request payload, as AgentCore's documentation says (the gateway's own a
 logs do hold the rewritten request, where they are delivered — measured on the 1.0.10
 candidate); that an `UpdateGateway` of a gateway with the COA target leaves every
 other field unchanged; that a plain `zip_runtime` agent receives a renewal in a long turn.
+
+## 16. The chat channel's process (Feishu)
+
+The contract of the channel itself — the binding, the turn, what ends a binding — is
+`channels.md`. This section is the host's side: a second process on the console host, how
+it is kept apart from the console, the entrance's two rules, and the operator's command.
+
+A host without a registered channel runs nothing of this: no unit is enabled, no file
+under `/etc/launchpad-feishu` exists, and the only difference from before is the entrance
+answering `404` under `/v1/channel/`.
+
+### 16.1 What is on the host
+
+| What | Where | Whose |
+|---|---|---|
+| The process's user | `launchpad-feishu` — a system user: no login, no home, no group but its own | made by `scripts/install_feishu_channel.sh` |
+| The package | `/opt/launchpad-feishu/app/feishu_channel` (from `channels/feishu`) | root, read-only to the process |
+| Its dependencies | `/opt/launchpad-feishu/venv`, from `channels/feishu/uv.lock` with hashes, on the system's `/usr/bin/python3` | root |
+| Settings, none secret | `/etc/launchpad-feishu/channel.env`: the channel, its Agent, the application id, the organization, the back end's loopback address, the name of the secret's parameter, the region | root, world-readable |
+| The channel key | `/etc/launchpad-feishu/channel-key` | root, `0600` |
+| The application secret | `/run/launchpad-feishu-secret/app-secret` (a tmpfs), fetched at start by root | root, `0600` in a `0700` directory |
+| The process's store | `/var/lib/launchpad-feishu/store.db`: bound senders' credentials (encrypted under a key derived from the channel key), requests under way, message ids | `launchpad-feishu`, `0700` |
+| Units | `launchpad-feishu-secret.service` (root, oneshot) and `launchpad-feishu.service` | `channels/feishu/packaging/` |
+
+The system python, not one of uv's: uv keeps its interpreters under `/home`, which the
+process cannot see.
+
+### 16.2 The two secrets, and why the process has no cloud identity
+
+The application secret is a SecureString the environment's owner writes,
+`launchpad-feishu-<EnvName>-app-secret`, under the account's default key. The host role
+may read **that one parameter** (it is added to `ReadLaunchpadSecretParameters` and to the
+exceptions of `SsmReadsNoOtherParameter`; it is in no write statement — the host never
+writes, tags or deletes it).
+
+It is read by **root**, in `launchpad-feishu-secret.service`
+(`packaging/fetch-app-secret`): the one step of this feature that uses the host's role. The
+value goes into the unit's runtime directory and from there, with the channel key, to the
+process as **systemd credentials** (`LoadCredential=`): two files only that unit's
+processes can read, for as long as it runs. The process's code has no cloud SDK and reads
+no cloud setting (`channels/feishu/tests/test_process.py`); its environment file names no
+secret.
+
+A changed secret: overwrite the parameter, then `feishu-channel.sh restart` (the secret's
+unit runs again and, being what the process is `PartOf`, restarts it).
+
+### 16.3 What the process can reach
+
+The process parses what a chat platform sends it, with a third-party SDK. Taking it over
+must not be taking the host over. `launchpad-feishu.service` therefore gives it:
+
+| | The unit says | So that |
+|---|---|---|
+| Its own user | `User=` / `Group=launchpad-feishu` | it is neither root nor the back end's user |
+| No instance role | `IPAddressDeny=169.254.0.0/16`, `fd00:ec2::/32` | the instance metadata service (both addresses) does not answer it |
+| No VPC | `IPAddressDeny=` the private ranges (`10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `fc00::/7`, `fe80::/10`); `IPAddressAllow=localhost` | it reaches public addresses (the platform) and loopback (the back end, the resolver's stub) and nothing between |
+| Nothing listening | `SocketBindDeny=any` | it opens no port — only where systemd enforces the line (250 and later, built with the BPF framework). The host the deploy command builds runs Ubuntu 24.04, whose systemd 255 is built without it (`systemctl --version` shows `-BPF_FRAMEWORK`): there the line is accepted and does nothing, and the process can listen. Measured on a real host. The probe below tries to listen and says which it is |
+| Nothing of the console on disk | `ProtectHome=yes` (the checkout, the ledger, the session secret are under `/home`); `InaccessiblePaths=/etc/launchpad`, the data volume's mount point, the policy engine's directories, root's copy of the application secret; `ProtectSystem=strict`, `PrivateTmp=yes` | it reads neither the ledger nor a setting of the back end, and writes only its own state directory |
+| No system bus | `InaccessiblePaths=` the system bus's and snapd's sockets | `AF_UNIX` stays — the event loop's own socket pair is one — but the two sockets every local user reaches are out of its sight |
+| No privilege | `NoNewPrivileges=yes`, empty capability sets, `RestrictSUIDSGID`, `RestrictNamespaces`, the `Protect*` set, `SystemCallFilter=@system-service` without `@privileged` | it cannot become anything else |
+
+**What is left to it**, and is not closed:
+
+- **Listening, on hosts without BPF in systemd** (the deploy command's Ubuntu hosts). The
+  process can open a port. Nothing outside reaches it: `IPAddressAllow=localhost` and the
+  deny list leave only loopback. Taken over, it can open a port on `127.0.0.1` for other
+  local processes. A rule that does not need BPF (a seccomp filter on `bind` / `listen`)
+  is not done.
+- **Loopback.** The back end's port (every route of which asks for a session or a
+  credential) and whatever else listens on `127.0.0.1`. A port-level rule needs a packet
+  filter by user; not done.
+- **It is a neighbour the back end trusts for forwarding headers.** The back end's server
+  takes `X-Forwarded-For` from `127.0.0.1` (the entrance is there), and so is this
+  process. Taken over, it can state any source address on a request that carries no
+  channel key (a request WITH the key and a forwarding header is refused,
+  `channels.is_local`): it can trip, or stay under, the windows counted per source address
+  — the built-in administrator's sign-in above all, whose password is a generated secret
+  of twenty characters and more. It gains no identity by it; it can lock a source address
+  out of that sign-in for five minutes at a time.
+- **Other `AF_UNIX` sockets** a local user may open, beyond the two that are hidden.
+
+`infra/tests/test_feishu_channel_unit.py` reads the unit line by line (every address of
+the table is tried against the deny list), and `packaging/probe-isolation.sh` tries the
+same on a real host: it starts a short-lived unit with the installed unit's restrictions
+and reports, line by line, that the metadata service, the console's settings, `/home`,
+the data volume, root's secret and the system bus are out of reach and whether it can
+listen on a port, while the back end, name resolution and an event loop work. On a host
+whose systemd shows `-BPF_FRAMEWORK` the listening line is FAIL, and that one FAIL is
+expected (above).
+
+### 16.4 The entrance
+
+`infra/ec2/nginx-site.sh`:
+
+- `location ^~ /v1/channel/` answers `404`: the channel's two routes are not served to the
+  network. The prefix match is on the normalized path and stops the regular-expression
+  locations.
+- the `/(api|v1)/` location clears `X-Launchpad-Channel` and
+  `X-Launchpad-Channel-Subject` on everything it forwards.
+
+The back end keeps its own rule beside these (`channels.is_local`, `channels.md` §6): a
+channel key counts only on a loopback connection that carries no forwarding header.
+Either alone is enough; both are there.
+
+### 16.5 The operator's command
+
+`sudo scripts/feishu-channel.sh <action>` on the console host. One channel per host.
+
+| Action | What it does |
+|---|---|
+| `register --agent <id> --name <bot name> --app-id <cli_…> [--tenant-key <key>]` | Registers the channel for that one Agent of this environment (`backend/scripts/feishu_channel.py`, as the back end's user — a root-owned file beside the ledger would stop the back end). The channel key is written to `/etc/launchpad-feishu/channel-key` and never shown; the settings file is written; the process is installed and started |
+| `set-tenant --tenant-key <key>` | Sets the organization whose members may write to the bot — once. Until then the bot answers nobody, and the process logs the organization of a message it ignored (`journalctl -u launchpad-feishu`): that is where the key is read |
+| `end` | **Stop-loss.** Stops and disables both units, ends the channel in the ledger — its key stops working, every binding's credential is deleted and its kept sign-in revoked — and removes the key, root's copy of the secret and the process's store |
+| `restart` | After the application secret changed in the parameter store |
+| `status`, `list` | The units; the channels in the ledger |
+| `bindings [--account …] [--sender …] [--limit N]` | The record: who was bound to which sender (the whole id), when, and when and why it ended |
+
+**When the bot may have been taken over, or the application secret leaked** — both, in
+either order:
+
+1. on the host: `sudo scripts/feishu-channel.sh end`;
+2. at the chat platform: the application's owner resets the application secret.
+
+To bring it back: the owner overwrites the parameter with the new secret, the operator
+registers again, everybody binds again. `bindings` still answers who was bound before.
+
+### 16.6 Install, update, upgrade
+
+- `scripts/install_feishu_channel.sh` (root; `--dry-run` prints) makes the user, copies
+  the package, syncs the environment, installs the units; it starts them only where a
+  channel is registered. `feishu-channel.sh register` runs it.
+- `scripts/host-update.sh` runs it after the back end is healthy, on a host that has a
+  channel (`/etc/launchpad-feishu/channel.env`), so an update refreshes the code and
+  restarts the process; a failure there is a WARNING, not a failed update. Messages that
+  arrive while the process is down are pushed again by the platform (15 s, 5 min, 1 h,
+  6 h) and are answered once.
+- **An environment installed before this release** needs its host stack on this release's
+  template before a channel can be registered: the role's inline policy gains the read of
+  the one parameter. `scripts/host_stack_update.py plan --stack host --current-template`
+  shows exactly one line — `Modify InstanceRole`, `replacement=False`, `Policies` — and
+  `apply` executes it; the instance is not touched. An environment that will not attach a
+  bot may leave its stack as it is: nothing else reads that statement.

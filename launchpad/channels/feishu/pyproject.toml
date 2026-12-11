@@ -1,0 +1,31 @@
+[project]
+name = "launchpad-feishu-channel"
+version = "1.0.11"
+description = "A bot in Feishu that answers with one Launchpad Agent, as the person who asked"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+# No cloud SDK: the process calls no cloud API
+# (tests/test_process.py::test_the_process_carries_no_cloud_sdk_and_reads_no_cloud_credentials).
+dependencies = [
+    "lark-oapi==1.9.0",
+    "cryptography>=44",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-timeout>=2.3",
+    "ruff>=0.8",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+timeout = 600
+timeout_method = "thread"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B"]

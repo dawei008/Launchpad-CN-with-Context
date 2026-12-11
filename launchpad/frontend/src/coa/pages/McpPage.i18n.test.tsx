@@ -7,7 +7,7 @@
 
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { RuntimeConfigContext } from "@components/RuntimeContext";
 import type { RuntimeContext } from "@components/RuntimeContext";
 import { LocaleProvider } from "../i18n/LocaleProvider";
@@ -136,6 +136,7 @@ describe("McpPage in the Chinese console", () => {
 
   it("places inline code where the Chinese sentence needs it", () => {
     renderPage(entryCtx);
+    fireEvent.click(screen.getByRole("tab", { name: "Kiro" }));
     const file = screen.getByText(".kiro/settings/mcp.json");
     expect(file.parentElement?.textContent).toBe(
       "添加到 .kiro/settings/mcp.json。",
@@ -157,8 +158,31 @@ describe("McpPage in the Chinese console", () => {
     expect(
       screen.getByText("下载 CA 证书（.pem）").closest("a"),
     ).toHaveAttribute("href", `${origin}/downloads/coa-entry-ca.pem`);
+    fireEvent.click(screen.getByRole("tab", { name: "Kiro" }));
     expect(
       screen.getByRole("button", { name: "复制 Kiro MCP 配置" }),
+    ).toBeInTheDocument();
+  });
+
+  it("writes the Amazon Quick steps in Chinese and keeps Quick's own field names", () => {
+    renderPage(entryCtx);
+    expect(
+      screen.getByText(
+        /在桌面版里打开 Customize → Connectors → Create → Local connector/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Timeout (seconds)").parentElement?.textContent,
+    ).toBe(
+      "两种填法都把 Timeout (seconds) 设成 300。第一次启动要等你在浏览器里登录，默认的 30 秒不够。",
+    );
+    expect(
+      screen.getByText(
+        "请用 coa 连接器回答数据问题。数据域 ID 是 ns-123。调用工具时传这个 ID，不要传名字。先列出你能看到的指标。",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "复制给 Amazon Quick 的配置文件" }),
     ).toBeInTheDocument();
   });
 

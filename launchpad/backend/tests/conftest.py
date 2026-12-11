@@ -114,9 +114,14 @@ REAL_CREDENTIAL_ENV = _credential_names.credential_env
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import event  # noqa: E402
+from sqlalchemy import event, text  # noqa: E402
 
-from app.core.db import Base, _seed_default_workspace, engine  # noqa: E402
+from app.core.db import (  # noqa: E402
+    CHANNEL_RECORD_TRIGGERS,
+    Base,
+    _seed_default_workspace,
+    engine,
+)
 from app.main import create_app  # noqa: E402
 from app.schemas import model_catalog as _model_catalog  # noqa: E402
 from app.services import model_registry as _model_registry  # noqa: E402
@@ -370,8 +375,15 @@ def pytest_runtest_call(item):
 def clean_tables():
     yield
     with engine.begin() as conn:
+        # A chat channel's binding record is append-only in the ledger itself
+        # (`core/db.CHANNEL_RECORD_TRIGGERS`). This wipe between tests is the one thing
+        # that empties it: the trigger that refuses a delete is taken off for the wipe
+        # and put back in the same transaction.
+        conn.execute(text("DROP TRIGGER IF EXISTS channel_binding_events_no_delete"))
         for table in reversed(Base.metadata.sorted_tables):
             conn.execute(table.delete())
+        for ddl in CHANNEL_RECORD_TRIGGERS:
+            conn.execute(text(ddl))
     # The wipe takes the `default` workspace with it, and the request boundary
     # resolves every workspace-scoped route against it. Tests that build no app
     # (so never run init_db) would otherwise see a ledger with no workspace at

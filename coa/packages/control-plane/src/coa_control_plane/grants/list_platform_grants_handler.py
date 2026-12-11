@@ -18,14 +18,10 @@ base64-encoded DynamoDB LastEvaluatedKey).
 
 from __future__ import annotations
 
-import base64
-import binascii
-import json
 import os
 from typing import Any
 
 import structlog
-from coa_common.constants import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
 from coa_common.dao import DynamoDBDAO, QueryParams
 from coa_common.logging import setup_logging
 from coa_common.pagination import check_start_key, is_rejected_start_key
@@ -33,6 +29,7 @@ from coa_common.response import api_response
 
 from .contract import stated_max_namespaces, validate_list_query
 from .grant_id import encode_grant_id
+from .paging import decode_next_token, encode_next_token, page_size
 
 setup_logging(os.environ.get("LOG_LEVEL", "INFO"))
 logger = structlog.get_logger(__name__)
@@ -49,25 +46,6 @@ _PLATFORM_NAMESPACE_KEY = "NS#GLOBAL"
 _PLATFORM_RESOURCE_PREFIX = "Platform::GLOBAL#"
 
 
-def _decode_next_token(token: str) -> dict[str, Any]:
-    """Decode a pagination token, raising ValueError with a specific reason."""
-    try:
-        raw = base64.b64decode(token, validate=True)
-    except (binascii.Error, ValueError) as exc:
-        raise ValueError("not valid base64") from exc
-    try:
-        decoded = json.loads(raw)
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise ValueError("not valid JSON") from exc
-    if not isinstance(decoded, dict):
-        raise ValueError("must decode to a key object")
-    return decoded
-
-
-def _encode_next_token(key: dict[str, Any]) -> str:
-    return base64.b64encode(json.dumps(key).encode()).decode()
-
-
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # noqa: ARG001
     """List platform-scoped grants, optionally filtered by principal.
 
@@ -79,14 +57,9 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # noqa: ARG
     query_params = event.get("queryStringParameters") or {}
     principal = query_params.get("principal")
 
-    # Pagination parameters
-    raw_max = query_params.get("maxResults")
-    try:
-        max_results = int(raw_max) if raw_max is not None else DEFAULT_PAGE_SIZE
-    except (TypeError, ValueError):
-        return api_response(400, {"message": "maxResults must be an integer"})
-    if max_results < 1 or max_results > MAX_PAGE_SIZE:
-        return api_response(400, {"message": f"maxResults must be between 1 and {MAX_PAGE_SIZE}"})
+    max_results = page_size(query_params)
+    if isinstance(max_results, str):
+        return api_response(400, {"message": max_results})
 
     next_token = query_params.get("nextToken")
     bounds_error = validate_list_query(principal, next_token)
@@ -95,7 +68,7 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # noqa: ARG
     exclusive_start_key: dict[str, Any] | None = None
     if next_token:
         try:
-            exclusive_start_key = _decode_next_token(next_token)
+            exclusive_start_key = decode_next_token(next_token)
             if principal:
                 check_start_key(
                     exclusive_start_key,
@@ -151,7 +124,7 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # noqa: ARG
         grants = [_to_grant_summary(item) for item in result.items]
         body: dict[str, Any] = {"grants": grants}
         if result.last_evaluated_key:
-            body["nextToken"] = _encode_next_token(result.last_evaluated_key)
+            body["nextToken"] = encode_next_token(result.last_evaluated_key)
         return api_response(200, body)
 
     except Exception as exc:

@@ -13,7 +13,8 @@ import re
 
 import pytest
 
-from coa_wiring import coa, console, guard
+from coa_wiring import coa, guard
+from lpcoa_acceptance import console  # 接线工具经它调控制台：请求头是它发的
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 

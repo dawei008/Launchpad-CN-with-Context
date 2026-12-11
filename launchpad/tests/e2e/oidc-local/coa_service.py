@@ -19,8 +19,18 @@ Stand-ins: the grants table (a dictionary the driver sets), serve's query engine
 with who it verified the caller to be), the two DynamoDB tables (call gate, trace history),
 and SSM (it returns this environment's values). Nothing here reaches AWS.
 
+A token sealed for this runtime (mcp-service-identity.md, section 3a) is opened by the product's own
+`KmsOpener` at the driver's loopback KMS (`--kms-endpoint`), as this runtime's role
+(`--access-key`), with the keys of `--user-token-keys`; which form is taken is the control
+item's `userTokenForm`, which the driver writes the way an operator would and the
+product's own reader (`service_mode.sealed_only`) reads at every call.
+
 Control (loopback, for the driver): `GET /state` (audit lines, serve's calls, stored trace
-records, counters), `POST /grants`, `POST /clock` (move the verifier's clock forward).
+records, counters, every request body this runtime received — what AgentCore's application
+log of it would hold as `request_payload` — and how often KMS was asked), `GET /needles`
+(the tokens serve was handed: for the driver's leak search, never written), `POST /grants`,
+`POST /clock` (move the verifier's clock forward), `POST /token-form` (the control item's
+attribute as DynamoDB would hold it, or `null` for none), `POST /keys`.
 """
 
 from __future__ import annotations
@@ -48,6 +58,9 @@ PARSER.add_argument("--bootstrap-secret-file", required=True)
 PARSER.add_argument("--namespace", required=True)
 PARSER.add_argument("--ready-file", required=True)
 PARSER.add_argument("--log-file", required=True)
+PARSER.add_argument("--kms-endpoint", default="")
+PARSER.add_argument("--user-token-keys", default="")
+PARSER.add_argument("--access-key", default="e2e-none")
 ARGS = PARSER.parse_args()
 
 JWKS = f"{ARGS.issuer}/protocol/openid-connect/certs"
@@ -56,7 +69,7 @@ SERVICE_AUDIENCE = "coa-mcp-service"
 # The runtimes' settings, before their modules are imported (they read some at import).
 os.environ.update({
     "AWS_REGION": "cn-northwest-1", "AWS_DEFAULT_REGION": "cn-northwest-1",
-    "AWS_EC2_METADATA_DISABLED": "true", "AWS_ACCESS_KEY_ID": "e2e-none",
+    "AWS_EC2_METADATA_DISABLED": "true", "AWS_ACCESS_KEY_ID": ARGS.access_key,
     "AWS_SECRET_ACCESS_KEY": "e2e-none", "NO_PROXY": "*", "no_proxy": "*",
     "ROLES_TABLE_NAME": "roles-table", "SCL_MCP_MODE": "true",
     # serve behind a service runtime: IAM inbound, its own verification of the forwarded token
@@ -67,6 +80,8 @@ os.environ.update({
     "COA_OIDC_CA_BUNDLE_FILE": ARGS.ca_file,
 })
 os.environ.pop("COA_OIDC_CA_BUNDLE_PEM", None)
+if ARGS.kms_endpoint:
+    os.environ["AWS_ENDPOINT_URL_KMS"] = ARGS.kms_endpoint
 os.environ.pop("MCP_SERVICE_PRINCIPAL", None)
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(ARGS.coa) / "idp" / "init"))
@@ -76,7 +91,7 @@ import idp_init  # noqa: E402
 import structlog  # noqa: E402
 import uvicorn  # noqa: E402
 from coa_common.agentcore_inbound import FORWARDED_TOKEN_HEADER  # noqa: E402
-from coa_mcp import server  # noqa: E402
+from coa_mcp import sealed_token, server, service_mode  # noqa: E402
 from coa_mcp.auth import grant_resolver  # noqa: E402
 from coa_mcp.end_user import EndUserVerifier  # noqa: E402
 from coa_mcp.service_mode import ServiceConfig, ServiceControl  # noqa: E402
@@ -134,6 +149,12 @@ class State:
     clock = Clock()
     traces = Table()
     principal = ""
+    # the control item's `userTokenForm` as DynamoDB holds it (None: no such attribute), the
+    # keys of the configuration, every request body received, the tokens serve was handed
+    token_form: Any = None
+    keys: list[str] = list(sealed_token.key_arns(ARGS.user_token_keys))
+    payloads: list[str] = []
+    serve_tokens: list[str] = []
 
 
 def resolve_profile(user_id: str, groups: list[str], namespace: str = "", email: str = "") -> ResolvedProfile:
@@ -151,6 +172,7 @@ class Serve:
     recorder — in front of a query engine that says who is asking."""
 
     async def invoke(self, payload: dict, token: str, *, runtime_session_id: str | None = None) -> dict:
+        State.serve_tokens.append(token)
         context = SimpleNamespace(request_headers={FORWARDED_TOKEN_HEADER.lower(): token})
         try:
             claims = serve_auth.TokenClaims._from_forwarded_token(context)
@@ -191,11 +213,60 @@ class Gate:
     configuration, says which namespace the service opens — and `admit` is the count."""
 
     def control(self) -> ServiceControl:
+        item = {} if State.token_form is None else {
+            service_mode.USER_TOKEN_FORM_ATTRIBUTE: State.token_form}
         return ServiceControl(
-            namespaces=(ARGS.namespace,), calls_per_minute=600, calls_per_day=100000)
+            namespaces=(ARGS.namespace,), calls_per_minute=600, calls_per_day=100000,
+            sealed_only=service_mode.sealed_only(item))
 
     def admit(self, control: ServiceControl, now: float | None = None) -> None:
         State.gate_calls += 1
+
+
+class CountedKms:
+    """The runtime's own KMS client, counted: how often the key service was asked."""
+
+    calls = 0
+
+    def __init__(self) -> None:
+        self._client: Any = None
+
+    def decrypt(self, **request: Any) -> Any:
+        import boto3
+        from botocore.config import Config
+
+        if self._client is None:
+            self._client = boto3.client("kms", config=Config(
+                connect_timeout=2, read_timeout=3, retries={"total_max_attempts": 1}))
+        CountedKms.calls += 1
+        return self._client.decrypt(**request)
+
+
+# the product's own opener — it names the key in every request — over the keys the driver
+# configures (two only while a key is being replaced)
+OPENER = sealed_token.KmsOpener(lambda: State.keys, CountedKms())
+
+
+class Recorded:
+    """What reaches the runtime, kept as it came: the body of every request (ASGI)."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        chunks: list[bytes] = []
+
+        async def kept() -> dict:
+            message = await receive()
+            if message["type"] == "http.request":
+                chunks.append(message.get("body", b""))
+                if not message.get("more_body"):
+                    State.payloads.append(b"".join(chunks).decode(errors="replace"))
+            return message
+
+        await self.app(scope, kept, send)
 
 
 def build() -> Any:
@@ -244,7 +315,8 @@ def build() -> Any:
     register_service_tools(
         mcp, service_config, stock={tool: getattr(server, tool) for tool in TOOL_NAMES},
         gate=Gate(),  # type: ignore[arg-type]
-        verifier=EndUserVerifier(service_config, ssm_client=Ssm(), clock=State.clock))
+        verifier=EndUserVerifier(service_config, ssm_client=Ssm(), clock=State.clock,
+                                 token_opener=OPENER))
     return mcp
 
 
@@ -261,7 +333,9 @@ class Control(http.server.BaseHTTPRequestHandler):
         self._answer({
             "principal": State.principal, "gate_calls": State.gate_calls,
             "audit": [line for line in LOG_LINES if line.get("event") == "mcp_service_call"],
-            "log": LOG_LINES, "serve": State.serve_calls, "traces": State.traces.items})
+            "log": LOG_LINES, "serve": State.serve_calls, "traces": State.traces.items,
+            "payloads": State.payloads, "kms_calls": CountedKms.calls,
+            **({"serve_tokens": State.serve_tokens} if self.path == "/needles" else {})})
 
     def do_POST(self) -> None:  # noqa: N802
         document = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or b"{}")
@@ -269,6 +343,10 @@ class Control(http.server.BaseHTTPRequestHandler):
             State.grants = document
         elif self.path == "/clock":
             State.clock.ahead = float(document.get("ahead", 0.0))
+        elif self.path == "/token-form":
+            State.token_form = document.get("attribute")
+        elif self.path == "/keys":
+            State.keys[:] = sealed_token.key_arns(" ".join(document["keys"]))
         self._answer({"ok": True})
 
     def log_message(self, *args: Any) -> None:
@@ -279,7 +357,8 @@ def main() -> None:
     mcp = build()
     control = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Control)
     threading.Thread(target=control.serve_forever, daemon=True).start()
-    config = uvicorn.Config(mcp.streamable_http_app(), host="127.0.0.1", port=0, log_level="warning")
+    config = uvicorn.Config(Recorded(mcp.streamable_http_app()), host="127.0.0.1", port=0,
+                            log_level="warning")
     service = uvicorn.Server(config)
 
     async def run() -> None:

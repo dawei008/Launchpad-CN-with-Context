@@ -12,15 +12,16 @@
     version        版本号只有一个来源（tools/release/version.py check）
     tools          tools/ 自己的测试
     platform       platform/ 的测试（冻结名单、地址栈、构建主机、VPC 栈）
-    integration    integration/ 的测试（接线工具、部署预检）
+    integration    integration/ 的测试（接线工具、部署预检），和总验收调起的数据服务自带验收的脚本测试（coa/e2e-cn/tests，约 4 分钟）
     coa-setup      COA：按锁文件装依赖、Smithy 代码生成                     ［重］
-    coa-lint       COA：make lint（版本副本、分区检查、Dockerfile 来源、各项目 lint） ［重］
+    coa-lint       COA：make lint（版本副本、分区检查、Dockerfile 来源、各项目 lint），再 ruff 查 e2e-cn ［重］
     coa-test       COA：各项目的测试（nx run-many -t test）                 ［重］
     coa-infra-py   COA：infra 的 Python 测试（nx 里它排在 jest 之后，jest 一失败就不跑）［重］
     coa-test-repo  COA：仓库级测试 tests/unit                              ［重］
     coa-synth      COA：宁夏区整套合成（不带凭证，占位地址）；再按部署工具允许的最长名字合成，查名字长度等 ［重］
     lp-setup       Launchpad：按锁文件装依赖                               ［重］
-    lp-verify      Launchpad：make verify（含并入的数据页面的测试）；再按最长的环境名合成，查名字长度等 ［重］
+    lp-verify      Launchpad：make verify（含并入的数据页面的测试）；再按最长的环境名合成，查名字长度等；
+                   再在这个检出的控制台和真的 Keycloak 上走数据服务验收里由浏览器走的几项（要 Docker） ［重］
 分组：light = 前五段；coa = 六个 coa- 段；launchpad = 两个 lp- 段。
 
 重的段经排队脚本跑（一台机器上几个工作区同时跑门禁时不互相挤占）：排队脚本取自环境变量
@@ -32,6 +33,7 @@ pytest 也经它：整套或大目录 `$HEAVY_RUN <命令>`（等一个名额）
 仓库里自己起 pytest 的脚本和 make 目标经 tools/check/via-heavy-run.sh 做同一件事。
 
 一段失败不停，接着跑后面的；只有装依赖的段失败时，靠它的那几段记为 blocked、不跑。
+标了可以不跑的一步（may_skip）以 77 退出时，这一步记为没跑，它那一段记为 skipped：不算通过，这一次也不算整套。
 
 结果在输出目录（--out，或环境变量 GATES_OUT，默认 <仓库>/.gates）：
     summary.json   汇总：提交、各段的结果、退出码、秒数、日志位置；发布打标签时读它
@@ -63,6 +65,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 SCHEMA = 1
 TMPDIR_LIMIT = 25
+STEP_NOT_RUN = 77                     # may_skip 的一步用这个退出码说“没跑”
 
 # 宁夏合成用的名字和地址：示例的前缀和环境名；三项地址是文档保留网段的占位值，
 # 与 coa/infra/test/cn-wiring.test.ts 用的是同一组。
@@ -100,6 +103,7 @@ class Step:
     argv: tuple[str, ...]
     cwd: str = "."
     quick: bool = False               # 轻的段里的一条 pytest：有排队脚本时经它的 --now 跑（不排队，带内存上限）
+    may_skip: bool = False            # 退出 77 表示没跑（缺它要的东西，自己说了缺什么），不是失败；它那一段不算通过
 
 
 @dataclass(frozen=True)
@@ -130,13 +134,19 @@ def sections() -> tuple[Section, ...]:
         Section("platform", "platform/ 的测试",
                 _pytest("platform/guard/tests", "platform/addresses/tests", "platform/buildhost/tests",
                         "platform/network/tests")),
-        Section("integration", "integration/ 的测试", _pytest("integration/tests", "integration/deploy/tests")),
+        # coa/e2e-cn/tests 用系统的解释器跑（要 playwright 和 chromium，coa/e2e-cn/RUNBOOK.md 第 8 节），所以在这一段，
+        # 不在 COA 的 uv 环境里；它们是 lpcoa-round 调起的那 12 项的脚本的测试。
+        Section("integration", "integration/ 和数据服务验收脚本的测试",
+                _pytest("integration/tests", "integration/deploy/tests", "coa/e2e-cn/tests")),
         Section("coa-setup", "COA：装依赖、代码生成", (
             Step("make setup", (*mise, "make", "setup"), "coa"),
             Step("esbuild wrapper", ("sh", "-c", ESBUILD_WRAPPER), "coa"),
         ), heavy=True, env="coa"),
-        Section("coa-lint", "COA：make lint", (Step("make lint", (*mise, "make", "lint"), "coa"),),
-                heavy=True, needs="coa-setup", env="coa"),
+        Section("coa-lint", "COA：make lint", (
+            Step("make lint", (*mise, "make", "lint"), "coa"),
+            # e2e-cn 不是 nx 项目，make lint 不查它
+            Step("ruff e2e-cn", (*mise, "uv", "run", "ruff", "check", "e2e-cn"), "coa"),
+        ), heavy=True, needs="coa-setup", env="coa"),
         Section("coa-test", "COA：各项目的测试", (
             Step("nx run-many -t test", (*mise, "pnpm", "nx", "run-many", "-t", "test"), "coa"),),
                 heavy=True, needs="coa-setup", env="coa"),
@@ -154,12 +164,16 @@ def sections() -> tuple[Section, ...]:
         Section("lp-setup", "Launchpad：装依赖", (
             Step("backend uv sync --locked", ("uv", "sync", "--locked"), "launchpad/backend"),
             Step("infra uv sync --locked", ("uv", "sync", "--locked"), "launchpad/infra"),
+            Step("channels/feishu uv sync --locked", ("uv", "sync", "--locked"),
+                 "launchpad/channels/feishu"),
             Step("cfn-lint", ("uvx", "cfn-lint", "--version")),
             Step("frontend npm ci", ("npm", "ci", "--no-audit", "--no-fund"), "launchpad/frontend"),
         ), heavy=True, env="launchpad"),
         Section("lp-verify", "Launchpad：make verify", (
             Step("make verify", ("make", "verify"), "launchpad"),
             _at_the_longest_names("launchpad"),
+            # 在 make verify 构建的控制台上走：coa/e2e-cn/tests 的替身是手写的，验收的各项只在这里碰到控制台本身
+            Step("console walk", ("bash", "coa/e2e-cn/tests/console_local/gate.sh"), may_skip=True),
         ), heavy=True, needs="lp-setup", env="launchpad"),
     )
 
@@ -391,6 +405,7 @@ class Runner:
             env.pop("HEAVY_RUN", None)
         started = time.monotonic()
         steps: list[dict[str, object]] = []
+        skipped: list[str] = []
         code = 0
         with open(log, "w", encoding="utf-8") as handle:
             for step in section.steps:
@@ -413,15 +428,23 @@ class Runner:
                     record["checks"] = verify_checks(text)
                 elif counts := pytest_counts(text):
                     record["pytest"] = counts
+                if rc == STEP_NOT_RUN and step.may_skip:
+                    record["skipped"] = True
+                    skipped.append(step.name)
+                    rc = 0
                 steps.append(record)
-                handle.write(f"── {step.name}: exit {rc}\n")
+                handle.write(f"── {step.name}: {'没跑' if record.get('skipped') else f'exit {rc}'}\n")
                 if rc != 0:
                     code = code or rc
                     if section.id.endswith("-setup"):
                         break               # 装依赖的一步失败，后面的步骤没有意义
-        return {"id": section.id, "title": section.title, "status": "passed" if code == 0 else "failed", "rc": code,
-                "seconds": round(time.monotonic() - started, 1), "heavy": section.heavy,
-                "log": str(log), "steps": steps}
+        status = "failed" if code else "skipped" if skipped else "passed"
+        result: dict[str, object] = {"id": section.id, "title": section.title, "status": status, "rc": code,
+                                     "seconds": round(time.monotonic() - started, 1), "heavy": section.heavy,
+                                     "log": str(log), "steps": steps}
+        if skipped:
+            result["skipped"] = skipped
+        return result
 
 
 def summarize(state: dict[str, object], selected: list[str], results: list[dict[str, object]], *, queue: str | None,
@@ -435,7 +458,7 @@ def summarize(state: dict[str, object], selected: list[str], results: list[dict[
         "schema": SCHEMA,
         "result": "passed" if passed else "failed",
         # complete：每一段都跑了。发布打标签要求 result 是 passed 而且 complete 是 true。
-        "complete": all(status not in ("not-run", "blocked") for status in statuses.values()),
+        "complete": all(status not in ("not-run", "blocked", "skipped") for status in statuses.values()),
         "version": version,
         **state,
         "dirty_after": dirty_after,
@@ -534,7 +557,8 @@ def main(argv: list[str] | None = None, environ: dict[str, str] | None = None) -
             results.append(result)
             if result["status"] != "passed":
                 failed.add(name)
-            print(f"gates: [{name}] {'通过' if result['status'] == 'passed' else '失败'}"
+            said = {"passed": "通过", "skipped": "没跑完：" + "、".join(result.get("skipped", [])) + " 没跑"}
+            print(f"gates: [{name}] {said.get(result['status'], '失败')}"
                   f"（退出码 {result['rc']}，{result['seconds']} 秒，日志 {result['log']}）", flush=True)
     except KeyboardInterrupt:
         interrupted = True

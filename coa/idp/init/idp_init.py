@@ -63,6 +63,26 @@ REALM_BRAND_HTML = (
     f'<span class="lp-brand-tag">{PRODUCT_REGION_TAG}</span>'
     f'<span class="lp-brand-realm">{REALM_DISPLAY_NAME}</span>'
 )
+# Keycloak prints the realm's one display name into the tab's title ("loginTitle", "Sign in to {0}")
+# and into the header ("loginTitleHtml", "{0}" of displayNameHtml), so an English page read
+# "Sign in to 统一登录". The realm's texts per language take the place of those two messages
+# (registration.ensure_messages writes them with the form's texts): the English header is the same
+# line in English, the tag the console's English `brandRegion`; the Chinese page keeps the display
+# names in its header. Texts of the realm, not of the image: changing them re-runs the initializer
+# and leaves the sign-in service running.
+PRODUCT_REGION_TAG_EN = "China Region"
+REALM_DISPLAY_NAME_EN = "Single sign-on"
+PAGE_FRAME: dict[str, dict[str, str]] = {
+    "zh-CN": {"loginTitle": f"登录 · {PRODUCT_NAME}"},
+    "en": {
+        "loginTitle": f"Sign in · {PRODUCT_NAME}",
+        "loginTitleHtml": (
+            f'<span class="lp-brand-name">{PRODUCT_NAME}</span>'
+            f'<span class="lp-brand-tag">{PRODUCT_REGION_TAG_EN}</span>'
+            f'<span class="lp-brand-realm">{REALM_DISPLAY_NAME_EN}</span>'
+        ),
+    },
+}
 # The one public client: the MCP command-line proxy's (packages/mcp-proxy). No browser page
 # signs in through a client of COA's own: the data pages are routes of the Launchpad
 # console, whose back end holds the user's token (docs/cn/interfaces/entry.md).
@@ -1799,7 +1819,7 @@ def initialize(
     ensure_user_profile(admin, config)
     # The role an account needs to sign in, and the flows that ask for it. Before any account
     # is created below, and before the registration page can open (the last step).
-    gate = registration.install_gate(admin, REALM)
+    gate = registration.install_gate(admin, REALM, frame=PAGE_FRAME)
     ensure_client(admin, config)
     # Login clients the deployment declares (the Launchpad console's). Those an operator
     # added with ensure-login-client are not listed here and are not re-applied; the

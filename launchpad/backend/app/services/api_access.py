@@ -62,6 +62,7 @@ from typing import Any
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import ObjectDeletedError
 
 from app.core.config import Settings, get_settings
 from app.core.db import SessionLocal
@@ -84,6 +85,11 @@ DEVICE_PREFIX = "lpdc_"
 _MAX_SECRET_LENGTH = 128
 ORIGIN_CONSOLE = "console"
 ORIGIN_PAIRING = "pairing"
+# a registered chat channel asked, for one sender of its chat application
+# (`services/channels.py`): confirmed on its own page, by its own ten-letter code, and
+# collected by the channel only, with the number the confirming person was shown. None
+# of the program's routes below finds, confirms or hands over such a row.
+ORIGIN_CHANNEL = "channel"
 
 # RFC 8628 §6.1: consonants only (no word can appear), no look-alikes; 20^8 ≈ 2.6e10
 USER_CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ"
@@ -160,6 +166,9 @@ class Access:
     workspace_id: str
     expires_at: datetime
     idle_expires_at: datetime
+    # the chat channel the call came through (`services/channels.Via`), when the
+    # credential was confirmed for one; None for a program's call
+    via: Any = None
 
 
 class Invalid(Exception):  # noqa: N818 — an outcome, never shown: `/v1` answers one 401
@@ -235,7 +244,7 @@ def resolve(db: Session, raw: str | None, settings: Settings | None = None) -> A
     if reason is not None:
         logger.info("api access: credential %s of account %s ended: %s",
                     row.id, row.user_id, reason)
-        users_service.forget_kept(db, credentials=[row])
+        users_service.forget_kept(db, credentials=[row], why=reason)
         db.commit()
         raise Invalid(reason)
     last = users_service.as_utc(row.last_used_at)
@@ -309,10 +318,13 @@ def kept_from_grant(user: User, refresh_token: str | None, session_id: Any,
 # ── issuing, listing, deleting ───────────────────────────────────────────────
 
 
-def require_room(db: Session, user_id: str, settings: Settings) -> None:
+def require_room(db: Session, user_id: str, settings: Settings, *, freed: int = 0) -> None:
+    """The account may hold one more credential. ``freed``: how many of its credentials
+    the one being issued ends in the same commit (a chat channel's binding that replaces
+    the account's earlier one, `channels.freed_by`) — they do not count against it."""
     held = db.scalar(select(func.count()).select_from(ApiCredential)
                      .where(ApiCredential.user_id == user_id)) or 0
-    if held >= settings.api_access_max_per_user:
+    if held - max(0, freed) >= settings.api_access_max_per_user:
         raise AppError(
             CODE_TOO_MANY,
             f"This account already holds {held} API credentials — delete one first",
@@ -323,14 +335,14 @@ def require_room(db: Session, user_id: str, settings: Settings) -> None:
 def issue(db: Session, *, user: User, workspace_id: str, kept: Kept, name: str, origin: str,
           client_host: str | None = None, requested_from: str | None = None,
           session_epoch: int | None = None,
-          settings: Settings | None = None) -> tuple[ApiCredential, str]:
+          settings: Settings | None = None, freed: int = 0) -> tuple[ApiCredential, str]:
     """A new credential of ``user`` in ``workspace_id`` (staged; the caller commits).
     Returns the row and the credential itself — the only time it exists outside the
     caller's memory."""
     current = settings or get_settings()
     now = clock.now()
     purge(db, current)
-    require_room(db, user.id, current)
+    require_room(db, user.id, current, freed=freed)
     raw = TOKEN_PREFIX + secrets.token_urlsafe(32)
     expires_at = now + timedelta(seconds=current.api_access_ttl_seconds)
     account_end = users_service.as_utc(user.expires_at)
@@ -384,7 +396,12 @@ def list_credentials(db: Session, *, user_id: str | None, everyone: bool,
     names = dict(db.execute(select(User.id, User.username)
                             .where(User.id.in_({row.user_id for row in rows}))).all()) \
         if rows else {}
-    return [serialize(row, current, owner=names.get(row.user_id)) for row in rows]
+    from app.services import channels  # lazy: it builds on this module
+
+    # `channel`: the chat channel and sender a credential was confirmed for; None for
+    # a program's or the console page's
+    return [{**serialize(row, current, owner=names.get(row.user_id)),
+             "channel": channels.label_of(db, row.id)} for row in rows]
 
 
 # How long the owner of a credential an administrator ended reads that on their own list.
@@ -392,7 +409,7 @@ NOTICE_DAYS = 14
 
 
 def delete_credential(db: Session, credential_id: str, *, user_id: str | None,
-                      is_admin: bool, ended_by: str = "") -> None:
+                      is_admin: bool, ended_by: str = "", why: str | None = None) -> None:
     """Its owner, or an administrator, ends a credential. Anybody else's reads as missing.
 
     An administrator who ends somebody ELSE's leaves that person a note (`notices_of`):
@@ -405,7 +422,10 @@ def delete_credential(db: Session, credential_id: str, *, user_id: str | None,
             user_id=row.user_id, name=row.name, prefix=row.prefix,
             ended_by=ended_by[:64], ended_at=clock.now(),
         ))
-    users_service.forget_kept(db, credentials=[row])
+    users_service.forget_kept(
+        db, credentials=[row],
+        why=("revoked_by_administrator" if row.user_id != user_id
+             else why or "revoked_by_owner"))
     db.commit()
     logger.info("api access: credential %s deleted", credential_id)
 
@@ -445,7 +465,7 @@ def delete_all(db: Session, user_id: str) -> int:
     for but has not collected. Its console sessions are not touched."""
     rows = credentials_of(db, [user_id])
     forget_pairings_of(db, user_id)
-    users_service.forget_kept(db, credentials=rows)
+    users_service.forget_kept(db, credentials=rows, why="revoked_by_owner")
     db.commit()
     logger.info("api access: account %s deleted its %d credential(s)", user_id, len(rows))
     return len(rows)
@@ -457,8 +477,10 @@ def purge(db: Session, settings: Settings | None = None) -> int:
     current = settings or get_settings()
     now = clock.now()
     db.execute(delete(ApiPairing).where(ApiPairing.expires_at <= now))
+    _forget_channel_requests(db)
     users: dict[str, User | None] = {}
     gone = []
+    why: dict[str, str] = {}
     for row in db.scalars(select(ApiCredential)).all():
         if row.user_id not in users:
             users[row.user_id] = db.get(User, row.user_id)
@@ -467,7 +489,8 @@ def purge(db: Session, settings: Settings | None = None) -> int:
             logger.info("api access: credential %s of account %s ended: %s",
                         row.id, row.user_id, reason)
             gone.append(row)
-    users_service.forget_kept(db, credentials=gone)
+            why[row.id] = reason
+    users_service.forget_kept(db, credentials=gone, why=why)
     return len(gone)
 
 
@@ -558,7 +581,7 @@ def provider_refused(credential_id: str, settings: Settings | None = None) -> Ap
         if row is not None:
             user_id = row.user_id
             row.refresh_token = None  # refused: nothing left to revoke
-            users_service.forget_kept(db, credentials=[row])
+            users_service.forget_kept(db, credentials=[row], why="provider_refused")
             db.commit()
             logger.info("api access: credential %s ended: refused by the identity provider",
                         credential_id)
@@ -634,18 +657,20 @@ def format_user_code(code: str) -> str:
 
 def start_pairing(db: Session, *, client_name: str | None, client_host: str | None,
                   requested_from: str | None, origin: str = ORIGIN_PAIRING,
-                  settings: Settings | None = None) -> tuple[ApiPairing, str]:
+                  settings: Settings | None = None, code_length: int = USER_CODE_LENGTH,
+                  commit: bool = True) -> tuple[ApiPairing, str]:
     """Open a pairing for a program (or, ``origin=console``, for the console page that
     will collect in the browser); returns the row and the device code (its secret)."""
     current = settings or get_settings()
     now = clock.now()
     db.execute(delete(ApiPairing).where(ApiPairing.expires_at <= now))
+    _forget_channel_requests(db)
     open_now = db.scalar(select(func.count()).select_from(ApiPairing)) or 0
     if open_now >= MAX_OPEN_PAIRINGS:
         _make_room(db)
     device_code = DEVICE_PREFIX + secrets.token_urlsafe(32)
     for _ in range(8):
-        user_code = "".join(secrets.choice(USER_CODE_ALPHABET) for _ in range(USER_CODE_LENGTH))
+        user_code = "".join(secrets.choice(USER_CODE_ALPHABET) for _ in range(code_length))
         taken = db.scalars(select(ApiPairing.id).where(ApiPairing.user_code == user_code)).first()
         if taken is None:
             break
@@ -661,7 +686,10 @@ def start_pairing(db: Session, *, client_name: str | None, client_host: str | No
         expires_at=now + timedelta(seconds=current.api_access_pairing_ttl_seconds),
     )
     db.add(row)
-    db.commit()
+    if commit:
+        db.commit()
+    else:  # a channel's request: its own row is written in the same transaction
+        db.flush()
     return row, device_code
 
 
@@ -708,6 +736,20 @@ def pairing_for_code(db: Session, user_id: str, user_code: str | None) -> ApiPai
             CODE_PAIRING_NOT_FOUND,
             "No program is waiting with this code — it may have expired; start again",
         )
+    from app.services import channels  # lazy: it builds on this module
+
+    if channels.named_like_a_channel_since(db, row):
+        # a chat channel was registered under this name after the program asked: the
+        # pairing is not shown, confirmed or declined — it is gone (the code was right,
+        # so nothing is counted against the account)
+        db.delete(row)
+        db.commit()
+        logger.warning("api access: pairing %s dropped — it is named like a chat channel "
+                       "registered since", row.id)
+        raise NotFoundError(
+            CODE_PAIRING_NOT_FOUND,
+            "No program is waiting with this code — it may have expired; start again",
+        )
     if row.seen_at is None:
         row.seen_at = clock.now()  # somebody is looking at it: no longer the first to go
         db.commit()
@@ -733,7 +775,12 @@ def approve_pairing(db: Session, row: ApiPairing, *, user: User, workspace_id: s
     """The signed-in ``user`` confirms: the pairing now carries what the credential will
     be made from, until the program collects it."""
     current = settings or get_settings()
-    require_room(db, user.id, current)
+    freed = 0
+    if row.origin == ORIGIN_CHANNEL:
+        from app.services import channels  # lazy: it builds on this module
+
+        freed = channels.freed_by(db, row.id, user.id)
+    require_room(db, user.id, current, freed=freed)
     changed = db.execute(
         ApiPairing.__table__.update()
         .where(ApiPairing.id == row.id, ApiPairing.status == STATUS_PENDING,
@@ -819,13 +866,28 @@ def collect(db: Session, device_code: str | None, settings: Settings | None = No
         raise Invalid("not_a_device_code")
     row = db.scalars(select(ApiPairing).where(ApiPairing.device_hash == _hash(device_code))).first()
     if row is None or (origin is not None and row.origin != origin) or (
-            expected_user_id is not None and row.user_id not in (None, expected_user_id)):
+            expected_user_id is not None and row.user_id not in (None, expected_user_id)
+            # a chat channel's request is handed over by `channels.collect` alone: with the
+            # channel's key, for its sender, with the number
+            ) or (row.origin == ORIGIN_CHANNEL and origin != ORIGIN_CHANNEL):
         raise Invalid("unknown_device_code")
     now = clock.now()
     if users_service.as_utc(row.expires_at) <= now:
         db.delete(row)
         db.commit()
         raise AppError(CODE_PAIRING_EXPIRED, "This pairing expired — start again", status_code=410)
+    from app.services import channels  # lazy: it builds on this module
+
+    if channels.named_like_a_channel_since(db, row):
+        # a chat channel was registered under the program's name since it asked: no
+        # credential named like a bot is handed over, confirmed or not
+        db.delete(row)
+        db.commit()
+        logger.warning("api access: pairing %s dropped — it is named like a chat channel "
+                       "registered since", row.id)
+        raise AppError(CODE_PAIRING_DENIED,
+                       "A chat channel now has this program's name — start again under "
+                       "another name", status_code=410)
     if row.status == STATUS_DENIED:
         db.delete(row)
         db.commit()
@@ -841,42 +903,68 @@ def collect(db: Session, device_code: str | None, settings: Settings | None = No
                            status_code=429, headers={"Retry-After": str(interval)})
         return Pending(interval=interval)
     # approved: hand the credential over once — the row goes in the same transaction
-    confirmed = {name: getattr(row, name) for name in (
-        "id", "user_id", "approved_workspace", "session_epoch", "refresh_token", "idp_session_id",
-        "client_name", "client_host", "requested_from", "origin")}
-    declined = AppError(CODE_PAIRING_DENIED,
-                        "The confirmation is no longer valid — start again", status_code=410)
     with users_service.account_mutation_lock():
         db.expire_all()
-        taken = db.execute(delete(ApiPairing).where(
-            ApiPairing.id == confirmed["id"], ApiPairing.status == STATUS_APPROVED)).rowcount
-        if taken != 1:  # another poll collected it a moment ago
-            db.rollback()
-            raise Invalid("already_collected")
-        user = db.get(User, confirmed["user_id"]) if confirmed["user_id"] else None
-        workspace_id = confirmed["approved_workspace"]
-        if (user is None or user.status != users_service.STATUS_ACTIVE
-                or users_service.is_expired(user, now)
-                # signed out (or disabled) between the confirmation and this poll
-                or int(user.session_epoch or 0) != int(confirmed["session_epoch"] or 0)
-                or not workspace_id or db.get(Workspace, workspace_id) is None
-                or not _granted(db, user, workspace_id)):
-            db.commit()
-            raise declined
         try:
-            credential, raw = issue(
-                db, user=user, workspace_id=workspace_id,
-                kept=Kept(confirmed["refresh_token"], confirmed["idp_session_id"]),
-                name=confirmed["client_name"], origin=confirmed["origin"],
-                client_host=confirmed["client_host"],
-                requested_from=confirmed["requested_from"], settings=current)
-        except AppError:
-            db.rollback()
-            db.execute(delete(ApiPairing).where(ApiPairing.id == confirmed["id"]))
+            credential, raw, user = hand_over(db, row, current)
+        except Declined as declined:
             db.commit()  # the pairing is spent either way
-            raise declined from None
+            raise declined.error from None
         db.commit()
         return credential, raw, user
+
+
+class Declined(Exception):  # noqa: N818 — an outcome of `hand_over`, raised as `error`
+    """A confirmed pairing whose credential is not issued after all. The pairing's
+    deletion is staged; the caller commits it and raises ``error``."""
+
+    def __init__(self, error: AppError | Invalid) -> None:
+        super().__init__(str(error))
+        self.error = error
+
+
+def hand_over(db: Session, row: ApiPairing, settings: Settings, *,
+              freed: int = 0) -> tuple[ApiCredential, str, User]:
+    """Spend the confirmed pairing ``row`` and issue its credential — staged, under the
+    caller's ``account_mutation_lock`` and on rows the caller read inside it; the caller
+    commits. Raises ``Declined`` (the pairing's deletion staged with it) when another
+    poll took it a moment ago or the account may not have a credential any more.
+    ``freed``: the account's credentials the caller ends in the same commit
+    (`require_room`)."""
+    try:
+        confirmed = {name: getattr(row, name) for name in (
+            "id", "user_id", "approved_workspace", "session_epoch", "refresh_token",
+            "idp_session_id", "client_name", "client_host", "requested_from", "origin")}
+    except ObjectDeletedError:  # another poll collected it a moment ago
+        db.rollback()
+        raise Declined(Invalid("already_collected")) from None
+    declined = AppError(CODE_PAIRING_DENIED,
+                        "The confirmation is no longer valid — start again", status_code=410)
+    taken = db.execute(delete(ApiPairing).where(
+        ApiPairing.id == confirmed["id"], ApiPairing.status == STATUS_APPROVED)).rowcount
+    if taken != 1:  # another poll collected it a moment ago
+        db.rollback()
+        raise Declined(Invalid("already_collected"))
+    user = db.get(User, confirmed["user_id"]) if confirmed["user_id"] else None
+    workspace_id = confirmed["approved_workspace"]
+    if (user is None or user.status != users_service.STATUS_ACTIVE
+            or users_service.is_expired(user, clock.now())
+            # signed out (or disabled) between the confirmation and this poll
+            or int(user.session_epoch or 0) != int(confirmed["session_epoch"] or 0)
+            or not workspace_id or db.get(Workspace, workspace_id) is None
+            or not _granted(db, user, workspace_id)):
+        raise Declined(declined)
+    try:
+        return (*issue(
+            db, user=user, workspace_id=workspace_id,
+            kept=Kept(confirmed["refresh_token"], confirmed["idp_session_id"]),
+            name=confirmed["client_name"], origin=confirmed["origin"],
+            client_host=confirmed["client_host"],
+            requested_from=confirmed["requested_from"], settings=settings, freed=freed), user)
+    except AppError:
+        db.rollback()
+        db.execute(delete(ApiPairing).where(ApiPairing.id == confirmed["id"]))
+        raise Declined(declined) from None
 
 
 def forget_pairings_of(db: Session, user_id: str) -> None:
@@ -884,6 +972,14 @@ def forget_pairings_of(db: Session, user_id: str) -> None:
     has not collected yet is never handed over. Their copy of the refresh token belongs
     to the provider session of the sign-in that confirmed them, which ends with it."""
     db.execute(delete(ApiPairing).where(ApiPairing.user_id == user_id))
+    _forget_channel_requests(db)
+
+
+def _forget_channel_requests(db: Session) -> None:
+    """What a chat channel recorded about pairing rows that are gone (staged)."""
+    from app.services import channels  # lazy: it builds on this module
+
+    channels.sweep(db)
 
 
 def credentials_of(db: Session, user_ids: Any) -> list[ApiCredential]:
@@ -896,5 +992,5 @@ def forget_workspace(db: Session, workspace_id: str) -> int:
     being dropped by the purge's raw DELETE with the tokens left good at the provider."""
     rows = list(db.scalars(
         select(ApiCredential).where(ApiCredential.workspace_id == workspace_id)).all())
-    users_service.forget_kept(db, credentials=rows)
+    users_service.forget_kept(db, credentials=rows, why="workspace_gone")
     return len(rows)

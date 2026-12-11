@@ -1613,7 +1613,10 @@ provider is configured. The built-in administrator is then the only account that
 in.
 
 A person's `/v1` access credentials (`/api/auth/api-credentials`, `/api/auth/pairings/*`)
-are described in [cn/interfaces/api-access.md](cn/interfaces/api-access.md).
+are described in [cn/interfaces/api-access.md](cn/interfaces/api-access.md). Binding an
+account to a sender of a chat channel (`/api/auth/channel-bindings/*`, and the channel
+process's own `/v1/channel/*`, which the public entrance does not serve) is described in
+[cn/interfaces/channels.md](cn/interfaces/channels.md).
 
 **Accounts.** The console creates no account through `/api/users`. A first sign-in at the
 provider creates a `pending` member row and answers `auth.account_pending`. An

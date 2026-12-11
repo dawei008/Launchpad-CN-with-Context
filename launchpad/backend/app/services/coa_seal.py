@@ -34,6 +34,13 @@ interceptor loads them all, so a token sealed under either opens.
   ``ROTATE_EVERY_S`` old and retires what is due; ``rotate`` makes one now
   (``scripts/rotate_coa_seal_key.py``). Nothing ever rewrites a key.
 
+**Sealed for the data service first (amendment 20).** Where the attach step recorded the
+data service's KMS key for the gateway (``policy_gateway_state.data_key``), what is sealed
+under the gateway's key is not the token but the token already encrypted for the data
+service (``services/coa_data_seal.py``): the interceptor opens its layer and finds
+ciphertext. That encryption failing seals NOTHING (``SealUnavailable``) — a gateway with a
+recorded key never gets the clear token sealed instead.
+
 Nothing here logs a key or a token: lines name the gateway, a key id and a count.
 """
 
@@ -326,10 +333,28 @@ def key_for_sealing(ctx: Any, bucket: str, gateway_id: str) -> tuple[str, bytes]
 
 
 def sealed_claim(claims: dict[str, Any], *, token: str, sub: str, ref: dict[str, Any],
-                 key: tuple[str, bytes]) -> dict[str, Any]:
+                 key: tuple[str, bytes], data_key: str | None = None,
+                 data_key_required: bool = False) -> dict[str, Any]:
     """The ``coa`` claim that carries ``token`` — for THESE claims: the sealed value is bound
-    to their ``jti`` / ``ws`` / ``agt`` and to ``sub``."""
+    to their ``jti`` / ``ws`` / ``agt`` and to ``sub``.
+
+    ``data_key`` — the ARN the attach step recorded for the gateway — : ``token`` is first
+    encrypted for the data service under it, and the envelope is what is sealed. Raises
+    ``SealUnavailable`` when that cannot be done; the clear token is then NOT sealed.
+
+    ``data_key_required`` — this environment encrypts for the data service and the gateway
+    has no key (``GatewaySeal``): nothing is sealed (``data_key_missing``). The clear token
+    is sealed only where no key is required and none is recorded."""
     kid, material = key
+    if not data_key and data_key_required:
+        raise SealUnavailable("data_key_missing")
+    if data_key:
+        from app.services import coa_data_seal
+
+        try:
+            token = coa_data_seal.seal(token, claims=claims, sub=sub, key_arn=data_key)
+        except coa_data_seal.SealFailed as failed:
+            raise SealUnavailable(failed.code) from None
     sealed = codec.seal_token(token, key=material, aad=codec.seal_aad(claims, sub=sub, kid=kid))
     out: dict[str, Any] = {"sub": sub, "k": kid, "v": sealed}
     shown = {name: ref[name] for name in ("sessionId", "turn", "entry") if ref.get(name)}
@@ -346,6 +371,14 @@ class GatewaySeal:
     ctx: Any
     bucket: str
     gateway_id: str
+    # the data service's KMS key recorded for the gateway (its ARN), or None: read with
+    # "attached", from the same row
+    data_key: str | None = None
+    # no key for THIS gateway while another gateway of the hub has one: the environment
+    # encrypts for the data service, and a clear token is not sealed for a gateway that
+    # merely came to read "attached" another way (a policy engine attached in the console
+    # to a gateway made anew). Nothing is sealed until the attach step records the key.
+    data_key_required: bool = False
 
     def key(self) -> tuple[str, bytes]:
         return key_for_sealing(self.ctx, self.bucket, self.gateway_id)
@@ -369,9 +402,13 @@ def for_workspace(workspace: Any) -> GatewaySeal | None:
     db = SessionLocal()
     try:
         attached = policy_gateway_state.gateway_interceptor_attached(db, gateway_id)
+        data_key = policy_gateway_state.data_key(db, gateway_id) if attached else None
+        required = bool(attached and not data_key
+                        and policy_gateway_state.gateways_with_data_key(db))
     finally:
         db.close()
-    return GatewaySeal(ctx=workspace, bucket=bucket, gateway_id=gateway_id) if attached else None
+    return GatewaySeal(ctx=workspace, bucket=bucket, gateway_id=gateway_id, data_key=data_key,
+                       data_key_required=required) if attached else None
 
 
 def reason_claim(why: str) -> dict[str, Any]:

@@ -892,3 +892,135 @@ def test_the_parameters_are_read_under_the_named_prefix() -> None:
     world.ssm.parameters["/coa/mcp/service/launchpad/runtime-arn"] = RUNTIME
 
     assert world.run("show") == 1
+
+
+# ── Which form of a user's token the runtime takes ──────────────────────────
+
+
+def _enabled(world: _World, **attributes: Any) -> dict:
+    """A verified, enabled, pinned control item, plus ``attributes``."""
+    world.table.items[KEY] = {
+        "enabled": {"BOOL": True},
+        "verifiedRuntimeArn": {"S": RUNTIME},
+        "verifiedCallerRoleArn": {"S": CALLER},
+        "namespaces": {"SS": ["1111aaaa-2222-4333-8444-555555555555"]},
+        "callsPerDay": {"N": "7200"},
+        **attributes,
+    }
+    return dict(world.table.items[KEY])
+
+
+class TestTokenForm:
+    @pytest.mark.parametrize(("form", "before"), [("sealed", {}), ("either", {"userTokenForm": {"S": "sealed"}})])
+    def test_it_writes_the_form_reads_it_back_and_leaves_the_rest_of_the_item(
+        self, form: str, before: dict, capsys
+    ) -> None:
+        world = _World()
+        kept = _enabled(world, **before)
+        assert world.run("token-form", "--form", form) == 0
+        item = world.table.items[KEY]
+        assert item["userTokenForm"] == {"S": form}
+        assert int(item["userTokenFormSetAt"]["N"]) > 0
+        assert {k: v for k, v in item.items() if not k.startswith("userTokenForm")} == {
+            k: v for k, v in kept.items() if not k.startswith("userTokenForm")
+        }
+        (update,) = world.table.updates
+        assert update["ConditionExpression"] == "attribute_exists(#pk)"
+        assert sorted(update["ExpressionAttributeNames"].values()) == ["pk", "userTokenForm", "userTokenFormSetAt"]
+        out = capsys.readouterr().out
+        assert f"user token form now: {form}: " in out
+
+    def test_what_it_says_about_each_form(self, capsys) -> None:
+        world = _World()
+        _enabled(world)
+        world.run("token-form", "--form", "sealed")
+        sealed = capsys.readouterr().out
+        assert "user token form before: not set: a clear user token is still verified" in sealed
+        assert "is refused (user_token_not_sealed): the calling console must be sealing" in sealed
+        world.run("token-form", "--form", "either")
+        either = capsys.readouterr().out
+        assert "where AgentCore records requests, it records that token" in either
+
+    def test_an_item_that_already_says_so_is_not_written(self) -> None:
+        world = _World()
+        _enabled(world, userTokenForm={"S": "sealed"})
+        assert world.run("token-form", "--form", "sealed") == 0
+        assert world.table.updates == []
+
+    def test_no_control_item_and_nothing_is_written(self, capsys) -> None:
+        """An identity nobody verified has no item, and this command does not make one."""
+        world = _World()
+        assert world.run("token-form", "--form", "sealed") == 1
+        assert world.table.updates == [] and KEY not in world.table.items
+        assert "has no control item" in capsys.readouterr().err
+
+    def test_the_form_must_be_named(self, capsys) -> None:
+        world = _World()
+        _enabled(world)
+        assert world.run("token-form") == 1
+        assert world.table.updates == []
+        assert "--form sealed or --form either" in capsys.readouterr().err
+
+    def test_a_word_that_is_not_one_of_the_two_is_not_taken(self) -> None:
+        world = _World()
+        _enabled(world)
+        with pytest.raises(SystemExit):
+            world.run("token-form", "--form", "Sealed")
+        assert world.table.updates == []
+
+    def test_a_write_that_does_not_read_back_fails(self, capsys) -> None:
+        world = _World()
+        _enabled(world)
+        world.table.update_item = lambda **kwargs: None  # accepted, and nothing changed
+        assert world.run("token-form", "--form", "sealed") == 1
+        assert "does not read back as sealed" in capsys.readouterr().err
+
+    @pytest.mark.parametrize(
+        ("held", "status"),
+        [
+            ({"userTokenForm": {"S": "sealed"}}, 0),
+            ({}, 1),
+            ({"userTokenForm": {"S": "either"}}, 1),
+            ({"userTokenForm": {"S": "Sealed"}}, 1),
+            ({"userTokenForm": {"S": "sealed "}}, 1),
+            ({"userTokenForm": {"BOOL": True}}, 1),
+        ],
+    )
+    def test_check_only_compares_and_writes_nothing(self, held: dict, status: int, capsys) -> None:
+        """The gate of an upgrade: sealed means the word ``sealed``, nothing that merely reads as it."""
+        world = _World()
+        _enabled(world, **held)
+        assert world.run("token-form", "--form", "sealed", "--check-only") == status
+        assert world.table.updates == []
+        captured = capsys.readouterr()
+        assert ("nothing was written" in captured.out) is (status == 0)
+        assert ("does not say userTokenForm = sealed" in captured.err) is (status == 1)
+
+    @pytest.mark.parametrize(
+        ("held", "said"),
+        [
+            ({}, "user token form: not set: a clear user token is still verified"),
+            ({"userTokenForm": {"S": "either"}}, "user token form: either: a clear user token is still verified"),
+            ({"userTokenForm": {"S": "sealed"}}, "user token form: sealed: only a user token sealed for this runtime"),
+            ({"userTokenForm": {"S": "Sealed"}}, "user token form: NOT one of the two words"),
+            ({"userTokenForm": {"NULL": True}}, "the runtime reads it as sealed only"),
+        ],
+    )
+    def test_show_says_what_the_runtime_makes_of_it(self, held: dict, said: str, capsys) -> None:
+        world = _World()
+        world.run("put")
+        _enabled(world, **held)
+        capsys.readouterr()
+        assert world.run("show") == 0
+        assert said in capsys.readouterr().out
+
+    def test_the_other_commands_leave_it_as_it_is(self) -> None:
+        """Putting the policy again, verifying and removing are about who may call, not about the token."""
+        world = _World()
+        _enabled(world, userTokenForm={"S": "sealed"}, userTokenFormSetAt={"N": "1795947330"})
+        for command in ("put", "verify", "remove"):
+            assert world.run(command) == 0
+            item = world.table.items[KEY]
+            assert (item["userTokenForm"], item["userTokenFormSetAt"]) == ({"S": "sealed"}, {"N": "1795947330"}), (
+                command
+            )

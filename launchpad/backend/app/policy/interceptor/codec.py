@@ -40,7 +40,11 @@ TOKEN_ISSUER = "launchpad-hub"
 TOKEN_VERSION = 1
 MAX_TTL_S = 900
 CLOCK_SKEW_S = 60
-MAX_TOKEN_CHARS = 4096
+# 6144 since 1.0.11 (amendment 20): the sealed value is the person's COA token ALREADY
+# encrypted for the data service — a KMS ciphertext, 214 bytes longer than its plaintext —
+# and a person in many groups has a long token. Still bounded; the interceptor, which
+# verifies with this same constant, is published before the hub that mints with it.
+MAX_TOKEN_CHARS = 6144
 CHANNELS = frozenset({"chat", "console", "v1", "eval", "canary", "system"})
 PRINCIPAL_KINDS = frozenset({"user", "system"})
 PSID_RE = re.compile(r"[A-Za-z0-9-]{1,128}\Z")
@@ -313,6 +317,12 @@ def _pack(token: str) -> bytes:
     except (PrincipalTokenError, ValueError, OverflowError):
         pass
     return bytes([_TEXT]) + token.encode()
+
+
+def packed_token(token: str) -> bytes:
+    """``token`` as it is sealed — and as the hub hands it to KMS when it encrypts it for
+    the data service first (``services/coa_data_seal.py``; the data service unpacks it)."""
+    return _pack(token)
 
 
 def _unpack(packed: bytes) -> str:

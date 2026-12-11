@@ -78,6 +78,7 @@ from .service_mode import (
     bounded_limit,
     check_query_options,
     default_limit,
+    namespace_to_choose,
     pinned_namespace,
 )
 from .tools import READ_ONLY
@@ -97,6 +98,19 @@ _LIST_EMPTY_HINT = (
     "None of the data domains that are open to agents is one this user has been granted. "
     "The owner of a data domain grants access on its Permissions page in the console."
 )
+# The answer of a tool call that did not name a data domain by its ID: not a failed call, a
+# choice for the calling model. Data is read only by a call that carries the ID, so that a tool
+# policy on the gateway, which reads the call's arguments, sees which data domain is read.
+_CHOICE_HINT = (
+    "No data was read: data is read only when namespaceId is the ID of a data domain. "
+    "Repeat the call with the namespaceId of the data domain the question is about; "
+    "if the question does not say which, ask the user."
+)
+_CHOICE_EMPTY_HINT = f"No data was read. {_LIST_EMPTY_HINT}"
+# Said in front of the hint when the value given is the name of one of the listed data domains.
+_MATCHED_HINT = "The value given is the {by} of the data domain with namespaceId {namespace_id}. "
+# What of the value a call gave is kept on its audit line when no namespace was decided from it.
+_REQUESTED_LIMIT = 128
 
 # How much longer than the budget given to serve this runtime waits for serve's own
 # graceful answer. MCP_SERVICE_MAX_TIMEOUT_MS plus this must stay under the point where
@@ -196,6 +210,33 @@ def _grant_refusal_text(*, denied: bool) -> str:
     return _NOT_AUTHORIZED_TEXT if denied else _GRANT_UNREADABLE_TEXT
 
 
+def _matched(value: str | None, visible: list[dict[str, str]], control: ServiceControl) -> tuple[str, str] | None:
+    """Which listed data domain ``value`` names, and by what: ``(namespace ID, "name" | "displayName")``.
+
+    Only the data domains this user may view are looked at, and only the whole value. The name
+    (the identifier, unique and fixed when the data domain is made) is looked at first: its own
+    record's, or the one recorded when it was opened. Then the display name, which its owner may
+    change at any time. Each must name exactly one listed data domain.
+    """
+    if not value:
+        return None
+    for key in ("name", "displayName"):
+        hits = [
+            entry["namespaceId"]
+            for entry in visible
+            if value in (entry.get(key), control.labels.get(entry["namespaceId"], {}).get(key))
+        ]
+        if len(hits) == 1:
+            return hits[0], key
+    return None
+
+
+def _requested_shown(value: object) -> str | None:
+    """What a call gave as ``namespaceId``, for its audit line: printable characters only, clipped."""
+    shown = "".join(ch for ch in str(value) if ch.isprintable())[:_REQUESTED_LIMIT] if value is not None else ""
+    return shown or None
+
+
 def _clip(value: object) -> str:
     return str(value)[:_LOGGED_TEXT_LIMIT]
 
@@ -235,6 +276,7 @@ def audit_service_call(
     default_include_properties: bool | None = None,
     identity: CallIdentity | None = None,
     cm_stream_retries: int | None = None,
+    namespace_requested: str | None = None,
 ) -> None:
     """One line per tool call on a service runtime. ``outcome`` is ``ok``, ``refused`` or ``error``.
 
@@ -244,8 +286,9 @@ def audit_service_call(
     ``duration_ms`` covers all of them.
 
     ``identity`` is for whom the call was carried out, once that is decided: ``identity``
-    is ``user`` with ``end_user`` (the verified subject) and ``end_user_email``; all
-    three are ``None`` on a line written before that point (the pin, the allow-list, the
+    is ``user`` with ``end_user`` (the verified subject), ``end_user_email`` and
+    ``user_token_form`` (``sealed``: the token arrived encrypted for this runtime; ``clear``:
+    as it is); all four are ``None`` on a line written before that point (the pin, the allow-list, the
     gate), when the call carried no token (``reason`` ``user_token_missing``) or when its
     token was refused - an unverified token names nobody.
     ``caller_agent_id``, ``caller_session_id``, ``caller_turn`` and ``caller_entry`` are
@@ -257,6 +300,10 @@ def audit_service_call(
     tool has no such default. ``default_include_properties`` is likewise the
     ``includeProperties`` this endpoint chose because the caller did not say
     (describe_schema); ``None`` when the caller said, and for every other tool.
+
+    ``namespace_requested`` is what the call gave as ``namespaceId`` when no namespace was
+    decided from it (``namespace`` is ``None``): a data domain's name, or anything else that is
+    not a pinned namespace ID. Printable characters only, at most 128.
     """
     log = logger.info if outcome == "ok" else logger.warning
     caller_ref = (
@@ -267,10 +314,12 @@ def audit_service_call(
         AUDIT_EVENT,
         tool=tool,
         namespace=None if namespace is None else _clip(namespace),
+        namespace_requested=namespace_requested,
         principal=config.principal,
         identity=None if identity is None else identity.kind,
         end_user=None if user is None else user.sub,
         end_user_email=None if user is None else user.email,
+        user_token_form=None if identity is None else identity.token_form,
         caller_agent_id=caller_ref.agent_id,
         caller_session_id=caller_ref.session_id,
         caller_turn=caller_ref.turn,
@@ -405,6 +454,8 @@ class ServiceTools:
         # What the caller asked for, until the pin has said which namespace the call is for.
         namespace = requested
         identity: CallIdentity | None = None
+        # The data domains to choose from, when the call is answered with them instead of data.
+        choice: list[dict[str, str]] | None = None
         # Filled in by the Context Manager client while the stock tool runs (in a child task).
         notes: dict[str, int] = {}
 
@@ -419,6 +470,7 @@ class ServiceTools:
                 default_include_properties=default_include_properties,
                 identity=identity,
                 cm_stream_retries=notes.get(STREAM_RETRIES_NOTE),
+                namespace_requested=_requested_shown(requested) if namespace is None else None,
                 **fields,
             )
 
@@ -426,7 +478,12 @@ class ServiceTools:
             # The control item, read once for this call: is the endpoint serving, which
             # namespaces, under which limits. Then the pin, before any argument is looked at.
             control = await asyncio.to_thread(self._gate.control)
-            namespace = pinned_namespace(control, requested)
+            # An endpoint that can list the user's data domains decides some calls after the token.
+            namespace = (
+                pinned_namespace(control, requested)
+                if self._may_view is None
+                else namespace_to_choose(control, requested)
+            )
             arguments = options()
             wait_s = (budget_ms(arguments) if budget_ms else self._config.max_timeout_ms) / 1000 + _SERVE_WAIT_GRACE_S
             with self._bound:
@@ -434,13 +491,18 @@ class ServiceTools:
                 # After the gate, so that verifying is metered like everything else; off the
                 # event loop, because it may fetch the issuer's keys and ask the identity provider.
                 # Refuses a call that names no user: nothing below runs as the service principal.
-                identity = await asyncio.to_thread(self._verifier.identify, request_meta(ctx))
+                identity = await asyncio.to_thread(
+                    self._verifier.identify, request_meta(ctx), sealed_only=control.sealed_only
+                )
                 acting_as = current_call_identity.set(identity)
                 noting = cm_call_notes.set(notes)
                 try:
-                    result = await asyncio.wait_for(
-                        self._stock[tool](ctx, namespaceId=namespace, **arguments), timeout=wait_s
-                    )
+                    if namespace is None:
+                        choice = await asyncio.wait_for(self._visible(control), timeout=_LIST_WAIT_S)
+                    else:
+                        result = await asyncio.wait_for(
+                            self._stock[tool](ctx, namespaceId=namespace, **arguments), timeout=wait_s
+                        )
                 finally:
                     cm_call_notes.reset(noting)
                     current_call_identity.reset(acting_as)
@@ -450,6 +512,10 @@ class ServiceTools:
         except TimeoutError:
             audit(outcome="error", reason="timeout")
             raise ValueError(f"The call took too long and was stopped. {TIMEOUT_HINT}") from None
+        except GrantResolutionError as exc:
+            # Only the choice raises it as it is (the stock tools pass it on as a cause).
+            audit(outcome="error", reason=type(exc).__name__)
+            raise ValueError(_grant_refusal_text(denied=False)) from exc
         except Exception as exc:
             # The stock tool has logged the detail; this line carries the kind only: a refusal
             # code when the error's type says "not allowed", else the type's name.
@@ -465,8 +531,29 @@ class ServiceTools:
                 # who and where are on this line and in the resolver's log.
                 raise ValueError(_grant_refusal_text(denied=refused is not None)) from exc.__cause__
             raise
+        if choice is not None:
+            result = self._choice_answer(choice, requested, control)
+            audit(outcome="ok", reason="namespace_choice", result_chars=len(result))
+            return result
         audit(outcome="ok", result_chars=len(result))
         return result
+
+    @staticmethod
+    def _choice_answer(choice: list[dict[str, str]], requested: str | None, control: ServiceControl) -> str:
+        """The answer of a call that read nothing: the data domains this user may view, and the one its value names."""
+        answer: dict[str, Any] = {"namespaceRequired": True, "dataDomains": choice}
+        hint = _CHOICE_HINT if choice else _CHOICE_EMPTY_HINT
+        matched = _matched(requested, choice, control)
+        if matched is not None:
+            answer["matchedNamespaceId"], answer["matchedBy"] = matched
+            hint = (
+                _MATCHED_HINT.format(
+                    by="display name" if matched[1] == "displayName" else "name", namespace_id=matched[0]
+                )
+                + hint
+            )
+        answer["hint"] = hint
+        return json.dumps(answer, indent=2)
 
     # ── the list of data domains ────────────────────────────────────────────
 
@@ -492,10 +579,11 @@ class ServiceTools:
         """List the data domains (namespaces) the user of this call may query through this endpoint.
 
         Call this FIRST when you do not know which namespaceId to use, and whenever another
-        tool answers that namespaceId is required or that a namespace is not served. Each
-        entry has the ``namespaceId`` to pass to the other tools and, where known, the data
-        domain's ``name``, ``displayName`` and ``description``. The list holds only data
-        domains that are open to agents AND that this user has been granted; it may be empty.
+        tool answers that a namespace is not served. Each entry has the ``namespaceId`` to pass
+        to the other tools and, where known, the data domain's ``name``, ``displayName`` and
+        ``description``. The list holds only data domains that are open to agents AND that this
+        user has been granted; it may be empty. Another tool called without a namespaceId, or with a
+        data domain's name, answers this same list as ``namespaceRequired``, reading nothing.
 
         Args:
             ctx: MCP request context.
@@ -517,7 +605,9 @@ class ServiceTools:
             control = await asyncio.to_thread(self._gate.control)
             with self._bound:
                 await asyncio.to_thread(self._gate.admit, control)
-                identity = await asyncio.to_thread(self._verifier.identify, request_meta(ctx))
+                identity = await asyncio.to_thread(
+                    self._verifier.identify, request_meta(ctx), sealed_only=control.sealed_only
+                )
                 acting_as = current_call_identity.set(identity)
                 try:
                     visible = await asyncio.wait_for(self._visible(control), timeout=_LIST_WAIT_S)
@@ -557,7 +647,9 @@ class ServiceTools:
 
         Args:
             ctx: MCP request context.
-            namespaceId: The namespace. May be omitted when this endpoint serves exactly one.
+            namespaceId: The ID of the data domain: the namespaceId that list_data_domains gives. Data is read
+                only with an ID. Left out, or given a data domain's name, nothing is read: the answer lists the
+                data domains this user may use (``namespaceRequired``) and the ID of the one a name matches.
             maxResults: Maximum number of metrics to return; limited on this endpoint.
             nextToken: Continuation token from a prior response.
 
@@ -589,7 +681,9 @@ class ServiceTools:
 
         Args:
             ctx: MCP request context.
-            namespaceId: The namespace. May be omitted when this endpoint serves exactly one.
+            namespaceId: The ID of the data domain: the namespaceId that list_data_domains gives. Data is read
+                only with an ID. Left out, or given a data domain's name, nothing is read: the answer lists the
+                data domains this user may use (``namespaceRequired``) and the ID of the one a name matches.
             maxResults: Maximum number of classes to return; limited on this endpoint. When omitted,
                 a small default number of classes is returned, not the limit.
             includeProperties: Whether to include properties for each class (default True).
@@ -638,7 +732,9 @@ class ServiceTools:
         Args:
             ctx: MCP request context.
             query: Natural-language question (e.g., "What is monthly revenue by region?").
-            namespaceId: The namespace. May be omitted when this endpoint serves exactly one.
+            namespaceId: The ID of the data domain: the namespaceId that list_data_domains gives. Data is read
+                only with an ID. Left out, or given a data domain's name, nothing is read: the answer lists the
+                data domains this user may use (``namespaceRequired``) and the ID of the one a name matches.
             execute: Reserved; the query always runs.
             tierOverride: Not available on this endpoint unless the operator enabled it; omit.
             mode: Omit, or ``standard``.
@@ -684,7 +780,9 @@ class ServiceTools:
         Args:
             ctx: MCP request context.
             query: Natural-language question to translate.
-            namespaceId: The namespace. May be omitted when this endpoint serves exactly one.
+            namespaceId: The ID of the data domain: the namespaceId that list_data_domains gives. Data is read
+                only with an ID. Left out, or given a data domain's name, nothing is read: the answer lists the
+                data domains this user may use (``namespaceRequired``) and the ID of the one a name matches.
 
         Returns:
             JSON ``{sparqlQuery, confidence, trace, ontologyVersion}``.
@@ -706,7 +804,9 @@ class ServiceTools:
         Args:
             ctx: MCP request context.
             query: Natural-language search query.
-            namespaceId: The namespace. May be omitted when this endpoint serves exactly one.
+            namespaceId: The ID of the data domain: the namespaceId that list_data_domains gives. Data is read
+                only with an ID. Left out, or given a data domain's name, nothing is read: the answer lists the
+                data domains this user may use (``namespaceRequired``) and the ID of the one a name matches.
             topK: Maximum number of chunks to return (default 10); limited on this endpoint.
             minScore: Minimum similarity score threshold (0.0 to 1.0).
             sourceFilter: Not supported yet — leave unset.
@@ -745,7 +845,9 @@ class ServiceTools:
         Args:
             ctx: MCP request context.
             startUri: IRI of the entity to start traversal from.
-            namespaceId: The namespace. May be omitted when this endpoint serves exactly one.
+            namespaceId: The ID of the data domain: the namespaceId that list_data_domains gives. Data is read
+                only with an ID. Left out, or given a data domain's name, nothing is read: the answer lists the
+                data domains this user may use (``namespaceRequired``) and the ID of the one a name matches.
             maxDepth: Maximum traversal depth (default 2, max 5).
             direction: ``outgoing``, ``incoming``, or ``both`` (default).
             maxResults: Maximum entities to return; limited on this endpoint. When omitted, a small
@@ -780,7 +882,12 @@ def register_service_tools(
     may_view: MayView | None = None,
     names: NamespaceNames | None = None,
 ) -> ServiceTools:
-    """Replace the six stock tools on ``mcp`` with their service versions, and add the list of data domains."""
+    """Replace the six stock tools on ``mcp`` with their service versions, and add the list of data domains.
+
+    A deployed endpoint passes ``may_view`` (``server.py``): only then does a call read data only when it
+    carries a pinned namespace ID. Without it a call that names nothing reads the one pinned namespace, as
+    before 1.0.11; that is for tests and local stand-ins, never for an endpoint a gateway reaches.
+    """
     tools = ServiceTools(config, stock, gate=gate, verifier=verifier, may_view=may_view, names=names)
     for name in TOOL_NAMES:
         mcp.remove_tool(name)

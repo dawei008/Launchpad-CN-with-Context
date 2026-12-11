@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import secrets
 import shlex
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -28,6 +30,10 @@ PREFLIGHT = "integration/deploy/lpcoa-preflight"
 DEPLOY_TOOL = "integration/deploy/lpcoa-deploy"
 BUILDHOST_TOOL = "platform/buildhost/buildhost.py"
 DATA_PROTECTION = "coa/scripts/cn_data_protection.py"
+#: serve runtime 的资源策略：只放行各个栈记下来的调用方（入口、数据层函数、MCP 的各个 runtime）。
+SERVE_POLICY = "coa/scripts/cn_serve_runtime_policy.py"
+#: 专用 runtime 的资源策略和它的控制项（认哪一种形式的用户令牌也在控制项里）。
+RUNTIME_POLICY = "coa/scripts/cn_service_runtime_policy.py"
 HOST_UPDATE = "launchpad/scripts/host-update.sh"
 #: 相对控制台主机上 Launchpad 的目录（``ConsoleHostLayout.checkout``），不是仓库根。
 ATTACH_INTERCEPTOR = "scripts/attach-interceptor.sh"
@@ -90,9 +96,9 @@ class Options:
     #: 读进来的输入文件（``upinput.Settings``）和它的路径。
     settings: Any = None
     input_path: Any = None
-    #: 放了资源策略之后、验证之前至少等这么久（cn_service_runtime_policy.py：至少一分钟）。
-    settle_seconds: float = 65.0
     # ---- 两个命令都用 ----
+    #: 放了资源策略之后、验证之前至少等这么久（cn_service_runtime_policy.py、cn_serve_runtime_policy.py：至少一分钟）。
+    settle_seconds: float = 65.0
     #: 阶段二在构建主机上启动之后先看这么久：开头的一串检查没过，在部署 Launchpad 之前就知道。
     watch_seconds: float = 150.0
     #: 之后去部署 Launchpad 的那一步做着的时候，隔这么久看一眼阶段二的作业：它失败了当时就说。只有从零部署用。
@@ -659,25 +665,73 @@ def _console_update(run: Run, options: Options) -> str:
     return _bash(f"{_update_script(run, options)} --root {layout.checkout} --ref {run.tag} --bundle {bundle_uri(run, options)} --with-cdk")
 
 
+_KMS_KEY_ARN = re.compile(r"arn:aws[a-z-]*:kms:[a-z0-9-]+:\d{12}:key/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+
+def user_token_key(run: Run, options: Options) -> str:
+    """数据服务的那把钥的 ARN（契约修订 20）：COA 的 mcp 栈建钥时写进参数库的那一个。挂接把它交给控制台主机记进台账，
+    从此后端先用它加密一个人的数据令牌，再封进主体令牌。读不到就停下：没有钥的挂接等于继续密封明文。"""
+    if run.planning:
+        return "<数据服务的钥的 ARN>"
+    name = f"/{options.location.coa_prefix}/mcp/service/{run.value('LPCOA_IDENTITY_NAME')}/user-token-key-arn"
+    try:
+        parameter = _client(options, "ssm").get_parameter(Name=name)["Parameter"]
+    except Exception as exc:  # noqa: BLE001 — 没有这个参数、读不了，都是同一个结论
+        raise StepFailed(
+            f"参数库里读不到 {name}（{type(exc).__name__}）。这把钥是 COA 阶段二照服务身份里的 userTokenSealerRoleArn 和 "
+            "userTokenKeyAlias 建的：部署输入的 SCL_MCP_SERVICE_IDENTITIES 里没有这两项时不会有它（1.0.11 的升级清单里开始关口的"
+            "那一条）。没有去挂接"
+        ) from exc
+    value = str(parameter.get("Value", "")).strip()
+    if parameter.get("Type") != "String" or not _KMS_KEY_ARN.fullmatch(value):
+        raise StepFailed(f"参数 {name} 不是一把 KMS 钥的 ARN。没有去挂接")
+    return value
+
+
 def _interceptor(*mode: str) -> Body:
-    """控制台主机上挂网关拦截器的那一步（契约修订 18）：``attach-interceptor.sh`` 不带参数只演练，``--apply``
-    才改，``--check`` 只读核对。它自己读主机的环境文件、以检出属主的身份跑后端的挂接脚本。"""
+    """控制台主机上挂网关拦截器的那一步（契约修订 18、20）：``attach-interceptor.sh`` 不带 ``--apply`` 只演练，带上才改。
+    它自己读主机的环境文件、以检出属主的身份跑后端的挂接脚本。两种都带着数据服务的钥：演练先探测一次主机角色能不能用它加密，
+    ``--apply`` 探测之后把它记进台账。"""
 
     def script(run: Run, options: Options) -> str:
         layout = options.console_host
-        return _bash(" ".join([f"{layout.checkout}/{ATTACH_INTERCEPTOR}", "--root", layout.checkout, *mode]))
+        return _bash(" ".join([
+            f"{layout.checkout}/{ATTACH_INTERCEPTOR}", "--root", layout.checkout, *mode,
+            "--coa-user-token-key", shlex.quote(user_token_key(run, options)),
+        ]))  # fmt: skip
 
     return script
 
 
 def _interceptor_check(run: Run, options: Options) -> str:
     """挂接之后的只读核对：不只是“挂着”，而是密封路是完整的——函数是这一版的代码、配着这个网关和数据目标的名字，
-    后端封得了（有钥，已发布的网关包列着它），名叫数据目标的那个目标指向的确实是专用 runtime（把 ARN 交给它逐字比）。"""
+    后端封得了（有钥，已发布的网关包列着它），名叫数据目标的那个目标指向的确实是专用 runtime（把 ARN 交给它逐字比），
+    台账里记着数据服务的钥、主机此刻能用它加密（``--require-data-key``：没有记钥在这里是一项不完整，不是一句提示），
+    而且记着的就是 COA 的栈写在参数库里的那一把（``--coa-user-token-key``：两边不是同一把钥，数据服务解不开，报不一致）。"""
     layout = options.console_host
     return _bash(" ".join([
         f"{layout.checkout}/{ATTACH_INTERCEPTOR}", "--root", layout.checkout, "--check",
-        "--coa-runtime-arn", shlex.quote(run.value("LPCOA_SERVICE_RUNTIME_ARN")),
+        "--coa-runtime-arn", shlex.quote(run.value("LPCOA_SERVICE_RUNTIME_ARN")), "--require-data-key",
+        "--coa-user-token-key", shlex.quote(user_token_key(run, options)),
     ]))
+
+
+def user_token_form(form: str, *extra: str) -> Argv:
+    """专用服务认哪一种形式的用户令牌（控制项的 ``userTokenForm``）：``sealed`` 是只认封给它的。脚本写完自己读回。"""
+
+    def argv(run: Run, options: Options) -> list[str]:
+        location = options.location
+        return [
+            *python_tool(run, RUNTIME_POLICY), "token-form", "--form", form, *extra, "--name", run.value("LPCOA_IDENTITY_NAME"),
+            "--region", location.region, "--resource-prefix", location.coa_prefix, "--env", location.env,
+        ]  # fmt: skip
+
+    return argv
+
+
+#: 排在挂接、核对和经密封路读一次之后：控制台已经在加密了，才让专用服务不再认明文。写一次，再只读核对一次。两个命令共用。
+USER_TOKEN_FORM_TITLE = "专用服务从此只认封给它的用户令牌（控制项 userTokenForm=sealed），写完读回"
+USER_TOKEN_FORM: tuple[Argv, ...] = (user_token_form("sealed"), user_token_form("sealed", "--check-only"))
 
 
 #: 挂接之后按本人读一次数据要的输入：测试账户的两项（``up`` 的输入里叫同样的名字），读哪个数据域，和登录控制台要的三项。
@@ -737,7 +791,9 @@ def _describe_interceptor(run: Run, options: Options) -> list[str]:
         "提问人的数据令牌从这一版起封在主体令牌里，只有网关上的拦截器打得开；没挂拦截器的网关上，令牌仍然交给 Harness 的运行时，",
         "别的运行时查不了数，查数 Agent 的回放被拒。挂接依次做：网关的第一把密封钥、引擎钥对象、网关角色调用函数的授权、",
         "网关包写好并生效，然后 UpdateGateway（带上读到的全部字段，只改拦截器配置），读回逐字段核对之后才在账本里记“已挂”。",
-        "已经挂着时什么也不改。",
+        "已经挂着时什么也不改。这一版起挂接带着数据服务的那把钥（参数库 /<前缀>/mcp/service/<身份名>/user-token-key-arn）：",
+        "先用它探测一次加密（主机角色要有这一版主机栈模板里的那条 kms:Encrypt），再记进台账；之后后端先加密再密封，",
+        "网关和专用运行时即使记下请求体，里面也只有密文。",
     ]
 
 
@@ -949,16 +1005,23 @@ def override_problems(run: Run, options: Options, specs: tuple[Spec, ...], kinds
     if spec is None:
         return [f"--override 给的 {step_id} 不是步骤名"]
     if not spec.overridable:
-        return [
-            f"--override 不能用于 {step_id}：只有只读的核对（{kinds}）可以放行。"
-            "会改东西的步骤没有放行：处理完原因重跑，它会重做"
-        ]
+        return [f"--override 不能用于 {step_id}：只有只读的核对（{kinds}）可以放行。{_not_overridable(spec)}"]
     problems = []
     if len(reason.strip()) < 8:
         problems.append("--reason 要写清为什么这一条可以放行（它会连同当时的差异记进状态文件和部署记录）")
     if run.state.status(step_id) != state_module.FAILED:
         problems.append(f"--override 只能放行上一次运行停下的那一步；{step_id} 现在不是“失败”。先不带它跑一次，看它说什么")
     return problems
+
+
+def _not_overridable(spec: Spec) -> str:
+    """一个不能放行的步骤为什么不能、出路是什么。``--override`` 和 ``--done-by-hand`` 拒绝时说的是同一句。"""
+    if spec.changes:
+        return "会改东西的步骤没有放行：处理完原因重跑，它会重做"
+    if spec.id.startswith("gate-"):
+        return "它是关口：做完它列出的条目后用 --confirm"
+    # 守着“谁能调到数据”的核对（资源策略、拦截器、数据域的固定）、演练和存档：一句理由带不过去
+    return "这一步没有放行：核对不过只能修好原因重跑（手册“升级”一节的“不能放行的”）"
 
 
 def arm_override(run: Run, options: Options) -> None:
@@ -1002,8 +1065,10 @@ def by_hand_problems(run: Run, options: Options, specs: tuple[Spec, ...]) -> lis
         elif step_id in BOOKKEEPING_STEPS:
             problems.append(f"--done-by-hand 不能用于 {step_id}：它是这条命令自己的记账，不是可以由人代做的事")
         elif step_id not in allowed:
+            spec = next(spec for spec in specs if spec.id == step_id)
+            how = "它是只读的核对，没过时用 --override" if spec.overridable else _not_overridable(spec)
             problems.append(
-                f"--done-by-hand 不能用于 {step_id}：它不改东西。只读的核对没过时用 --override，关口用 --confirm；"
+                f"--done-by-hand 不能用于 {step_id}：它不改东西（{how}）；"
                 "会改东西、而工具做不了的步骤才由人做完后用它记下"
             )
         elif record.get("status") == state_module.PASSED:
@@ -1063,6 +1128,38 @@ def _keep(run: Run, options: Options) -> str | None:
     return "给了 --keep-buildhost" if options.keep_buildhost else None
 
 
+# ---- serve runtime 的资源策略（两个命令共用的三步）-------------------------------------------
+#
+# serve 的入站是 IAM：没有资源策略时，账户里身份策略允许调用它（或者允许调用所有 runtime）的角色都调得到它。
+# 策略只放行各个栈记在参数库里的调用方（/<前缀>/<环境>/serve/callers/…，1.0.11 起），别人一律显式拒绝。
+# 每次部署、每次升级都重放一遍并验证：阶段二可能换掉 runtime（策略跟着没了），也可能多出一个调用方。
+# 验证证明的是“别人被拒”；“调用方照常读得到”靠排在后面的冒烟和做完关口的人工确认。
+
+
+def serve_policy(command: str) -> Argv:
+    def argv(run: Run, options: Options) -> list[str]:
+        location = options.location
+        return [
+            *python_tool(run, SERVE_POLICY), command,
+            "--region", location.region, "--resource-prefix", location.coa_prefix, "--env", location.env,
+        ]  # fmt: skip
+
+    return argv
+
+
+def _do_serve_policy_put(run: Run, options: Options) -> None:
+    run.local(STEPS_BY_ID["serve-policy-put"], serve_policy("put")(run, options))
+    run.state.remember(serve_policy_put_at=time.time())
+
+
+def _do_serve_policy_verify(run: Run, options: Options) -> None:
+    waited = time.time() - float(run.state.fact("serve_policy_put_at") or 0)
+    if waited < options.settle_seconds:
+        run.echo(f"放了资源策略之后至少等一分钟再验证：再等 {options.settle_seconds - waited:.0f} 秒\n")
+        run.sleep(options.settle_seconds - waited)
+    run.local(STEPS_BY_ID["serve-policy-verify"], serve_policy("verify")(run, options))
+
+
 SPECS: tuple[Spec, ...] = (
     Spec("tag", "核对发布标签、提交和这份检出", LOCAL, False, do=_do_tag, always=True,
          describe=lambda run, options: [f"git：{run.tag} = {run.commit}，检出干净，VERSION 对得上"]),
@@ -1115,6 +1212,12 @@ SPECS: tuple[Spec, ...] = (
          local=(lambda run, options: _preflight(run, options, "post", "5c"),)),
     Spec("post-4a", "预检：COA 阶段二之后（服务都在、保护设置的读回）", LOCAL, False, overridable=True,
          local=(lambda run, options: _preflight(run, options, "post", "4a"),)),
+    # serve 的资源策略：排在阶段二之后（调用方是这一版的栈记下来的）、控制台更新和读数据的冒烟之前（冒烟证明调用方照常读得到）。
+    Spec("serve-policy-put", "serve runtime 的资源策略：只放行各个栈记下来的调用方（入口、数据层函数、MCP 的各个 runtime）", LOCAL, True,
+         do=_do_serve_policy_put, describe=lambda run, options: [" ".join(serve_policy("put")(run, options))]),
+    Spec("serve-policy-verify", "等一分钟，验证 serve 的资源策略确实挡住了别人", LOCAL, False, do=_do_serve_policy_verify,
+         describe=lambda run, options: [" ".join(serve_policy("verify")(run, options))]),
+    Spec("serve-policy-show", "把 serve 的资源策略和记下来的调用方打出来存档", LOCAL, False, local=(serve_policy("show"),)),
     Spec("gate-console", "关口：控制台主机更新之前的一次性步骤", LOCAL, False, do=_gate("console"), describe=_describe_gate("console")),
     Spec("console-plan", "控制台主机：取回标签，把新版更新脚本取到检出之外并核对，只演练", CONSOLE_HOST, True,
          job=_console_plan, host=CONSOLE_HOST, wait_minutes=45),
@@ -1138,6 +1241,7 @@ SPECS: tuple[Spec, ...] = (
          local=(_wiring("precheck"),)),
     Spec("snapshot-after", "再拍一张快照，与升级前的比对（别的环境自己的变化只记下来）", LOCAL, False, overridable=True,
          do=compare_with_before("after", "snapshot-after", "升级"), describe=describe_compare("after")),
+    Spec("user-token-form", USER_TOKEN_FORM_TITLE, LOCAL, True, skip=_no_identity, local=USER_TOKEN_FORM),
     Spec("gate-finish", "关口：做完之后的一次性步骤", LOCAL, False, do=_gate("finish"), describe=_describe_gate("finish")),
     Spec("record", "在参数库里记下这次升级完成", STORE, True, do=_do_finish_record,
          describe=lambda run, options: [f"ssm:PutParameter {options.location.record}/release（升级记录：完成）"]),

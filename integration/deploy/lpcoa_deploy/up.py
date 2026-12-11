@@ -34,10 +34,11 @@ from lpcoa_preflight import steps as preflight_steps
 from . import conditions, hostenv, remote, state as state_module, store, upinput
 from .engine import BUILD_HOST, CONSOLE_HOST, LOCAL, STORE, Run, Step, StepFailed, StepSkipped, python_tool
 from .upgrade import (
-    DEPLOY_TOOL, PREFLIGHT, START_GATE, STEPS_BY_ID, Options, Spec,
+    DEPLOY_TOOL, PREFLIGHT, RUNTIME_POLICY, START_GATE, STEPS_BY_ID, USER_TOKEN_FORM, USER_TOKEN_FORM_TITLE, Options, Spec,
     _bash, _build_inputs, _buildhost, _client, _coa_diff, _console_plan, _console_update, _describe_interceptor, _do_tag, _gate,
     _interceptor, _interceptor_check, _keep, _preflight, _send_bundle,
     _protect, _snapshot, _snapshot_path, _version, arm_override, compare_with_before, describe_compare, override_problems, skipped_summary,
+    _do_serve_policy_put, _do_serve_policy_verify, serve_policy,
     wiring_argv,
 )  # fmt: skip
 from .upgrade import PER_ENVIRONMENT_SECTIONS as PER_ENVIRONMENT_SECTIONS  # 快照比对的界线两条命令共用，定义在 upgrade.py；这三个名字从这里也拿得到
@@ -51,7 +52,6 @@ UP_CHECK_KINDS = "各项预检、差异、健康检查、快照比对"
 ADDRESSES_TOOL = "platform/addresses/addresses.py"
 NETWORK_TOOL = "platform/network/network.py"
 DEPLOY_CONFIG = "coa/scripts/cn_deploy_config.py"
-RUNTIME_POLICY = "coa/scripts/cn_service_runtime_policy.py"
 LAUNCHPAD_DEPLOY = "../scripts/deploy_cn.py"
 #: 账号的 CDK 引导栈：两个产品都经它部署。
 ACCOUNT_BOOTSTRAP = "CDKToolkit"
@@ -1998,6 +1998,12 @@ SPECS: tuple[Spec, ...] = (
     Spec("service-policy-verify", "等一分钟，验证资源策略确实挡住了别人", LOCAL, False, do=_do_policy_verify, minutes="3",
          describe=lambda run, options: [" ".join(_policy("verify")(run, options))]),
     Spec("service-policy-show", "把资源策略打出来存档", LOCAL, False, local=(_policy("show"),)),
+    # serve 的资源策略：排在接线和各个冒烟之前，冒烟证明调用方照常读得到。
+    Spec("serve-policy-put", "serve runtime 的资源策略：只放行各个栈记下来的调用方（入口、数据层函数、MCP 的各个 runtime）", LOCAL, True,
+         do=_do_serve_policy_put, describe=lambda run, options: [" ".join(serve_policy("put")(run, options))]),
+    Spec("serve-policy-verify", "等一分钟，验证 serve 的资源策略确实挡住了别人", LOCAL, False, do=_do_serve_policy_verify, minutes="3",
+         describe=lambda run, options: [" ".join(serve_policy("verify")(run, options))]),
+    Spec("serve-policy-show", "把 serve 的资源策略和记下来的调用方打出来存档", LOCAL, False, local=(serve_policy("show"),)),
     Spec("service-enable", "停用一次再启用服务身份", ACCOUNT, True, do=_do_enable,
          describe=lambda run, options: [
              f"lambda:Invoke {options.location.coa_prefix}-{options.location.env}-idp-init：disable-service-identity，然后 enable-service-identity",
@@ -2037,6 +2043,9 @@ SPECS: tuple[Spec, ...] = (
          CONSOLE_HOST, False, job=_interceptor_check, host=CONSOLE_HOST, wait_minutes=10, minutes="1"),
     Spec("interceptor-smoke", "以测试账户本人经控制台再读一次数据，确认走的是密封路（输入里没有数据域或测试账户时不做，记为跳过并说明）", LOCAL, True,
          do=_do_interceptor_smoke, minutes="1"),
+    # 排在最后：前面的读数据冒烟（data-smoke）是不经拦截器、直接带令牌打网关的，那时专用服务还认明文；
+    # 挂接、核对、经密封路读过一次之后，才让它只认封给它的。
+    Spec("user-token-form", USER_TOKEN_FORM_TITLE, LOCAL, True, local=USER_TOKEN_FORM, minutes="1"),
     Spec("finish", "做完了：控制台怎么打开、第一个管理员怎么登录、下一步", LOCAL, False, do=_do_finish, always=True,
          describe=lambda run, options: next_steps(run, options)),
 )  # fmt: skip
@@ -2112,12 +2121,17 @@ ON_NEW_TAG: dict[str, str] = {
     # 绑在专用 runtime 上的几步：新标签的阶段二可能把它换掉（ARN 变），那之后资源策略、验证、启用和日志保留期要重做。
     # 它们都可以重做、几分钟、环境这时还没交付，所以不去判断“是不是原地更新”，一律重做。
     "pre-5c": REDO, "service-runtime": REDO, "post-5c": REDO, "log-retention": REDO, "post-5d": REDO,
-    "pre-5e": REDO, "service-policy-put": REDO, "post-5e": REDO, "service-policy-verify": REDO, "service-policy-show": REDO, "service-enable": REDO,
+    "pre-5e": REDO, "service-policy-put": REDO, "post-5e": REDO, "service-policy-verify": REDO, "service-policy-show": REDO,
+    # serve 的资源策略同理：新标签的阶段二可能换掉 serve 的 runtime，也可能多记一个调用方。
+    "serve-policy-put": REDO, "serve-policy-verify": REDO, "serve-policy-show": REDO,
+    "service-enable": REDO,
     "snapshot-after": REDO, "gate-finish": REDO, "record": REDO, "buildhost-stop": REDO,
     # 接线的几步带不过来：它们排在 record 之后，通过过就意味着部署记录是完成，而那时不能续跑（要升级）。写“重做”只是如实。
     "pre-5j": REDO, "gateway-target": REDO, "channel-smoke": REDO, "register-catalog": REDO, "data-smoke": REDO,
     # 挂拦截器的三步同上；重做没有代价（已经挂着时什么也不改）。
     "interceptor-plan": REDO, "interceptor-attach": REDO, "interceptor-check": REDO, "interceptor-smoke": REDO,
+    # 重做就是再写一遍同一个值、再读回。
+    "user-token-form": REDO,
     "finish": REDO,
 }  # fmt: skip
 #: 续跑时带到新状态文件里的事实。

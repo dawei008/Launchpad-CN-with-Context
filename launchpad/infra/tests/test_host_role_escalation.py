@@ -180,6 +180,11 @@ def _condition_holds(block: dict, context: dict) -> bool:
                 if not all(v in wanted for v in context.get(key, ())):
                     return False
                 continue
+            if operator == "ForAnyValue:StringEquals":
+                # some value of the request's set is a listed one; no key, no match
+                if not any(v in wanted for v in context.get(key, ())):
+                    return False
+                continue
             if operator == "ForAnyValue:StringNotEquals":
                 # some value of the request is none of the listed ones; a request that
                 # does not carry the key matches nothing
@@ -206,7 +211,9 @@ def decide(action: str, resource: str, statements: list[dict] | None = None, **c
     passed with `_` for every character a keyword cannot hold, e.g.
     `iam_PermissionsBoundary=…`, `iam_PassedToService=…`."""
     keys = {"iam_PermissionsBoundary": "iam:PermissionsBoundary",
-            "iam_PassedToService": "iam:PassedToService"}
+            "iam_PassedToService": "iam:PassedToService",
+            "kms_use": "kms:EncryptionContext:lp:use",
+            "kms_aliases": "kms:ResourceAliases"}
     ctx = {keys.get(k, k): v for k, v in context.items()}
 
     def on_resource(statement: dict) -> bool:
@@ -752,6 +759,34 @@ def test_the_host_reads_the_parameters_it_is_given_by_name_and_no_other():
     assert denial["Action"] == "ssm:GetParameter*" and "Resource" not in denial
 
 
+@pytest.mark.parametrize("action", [
+    "ssm:PutParameter", "ssm:DeleteParameter", "ssm:DeleteParameters", "ssm:AddTagsToResource",
+    "ssm:RemoveTagsFromResource", "ssm:LabelParameterVersion", "ssm:UnlabelParameterVersion",
+])
+def test_the_host_reads_the_chat_channels_secret_and_does_nothing_else_to_it(action):
+    """The application secret of the chat channel is its owner's to write. Asked of EVERY
+    statement of the role, with every condition on — not of the one statement that writes
+    the model keys: a write granted anywhere else would pass a test that looks there only."""
+    secret = _parameter(f"/launchpad-feishu-{ENV}-app-secret")
+    conditions = {**CONDITIONS, "UseDataPages": True, "HasModelKeyParameter": True}
+    statements = host_statements(**conditions)
+    for resource in _load()["Resources"].values():   # the optional policies' SSM statements
+        if resource["Type"] == "AWS::IAM::Policy":
+            ssm = [s for s in resource["Properties"]["PolicyDocument"]["Statement"]
+                   if "ssm:" in json.dumps(s["Action"])]
+            statements += _render(ssm, conditions)
+    assert decide("ssm:GetParameter", secret, statements).startswith("allow:")
+    assert not decide(action, secret, statements).startswith("allow:"), action
+    # and no statement that allows anything on it allows more than the read
+    for statement in statements:
+        if statement["Effect"] != "Allow" or statement.get("Sid") == SSM_CORE["Sid"]:
+            continue
+        if any(_glob(pattern, secret) for pattern in _as_list(statement.get("Resource", []))
+               if pattern != "*"):
+            actions = _as_list(statement["Action"])
+            assert all(a.lower().startswith("ssm:getparameter") for a in actions), statement
+
+
 def test_the_host_reads_the_operators_model_key_parameter_only_when_the_stack_names_it():
     """The model gateway's key may stay in a parameter the operator already has. The stack
     is told its name and the role gains the read of that ONE parameter in its own region —
@@ -810,6 +845,9 @@ def test_the_parameter_allowlist_is_exactly_what_the_roles_statements_name():
         "/launchpad-console-password", f"/launchpad-*-{ENV}-api-key",
         "/launchpad-litellm-t2-api-key",  # the operator's, named by the stack
         "/cdk-bootstrap/*", f"/xp/{ENV}/entry/ca-certificate", f"/launchpad/{ENV}/data-pages",
+        # the chat channel's application secret: read by root's unit, never by the
+        # channel process (test_feishu_channel_unit.py)
+        f"/launchpad-feishu-{ENV}-app-secret",
     }
     # every place the host scripts read a parameter is one of those
     readers = {
@@ -818,6 +856,8 @@ def test_the_parameter_allowlist_is_exactly_what_the_roles_statements_name():
         "entry-ca-cert.sh": "PARAMETER", "unified-signin-env.sh": "CA_PARAMETER",
         "data-pages.sh": "/launchpad/",
     }
+    fetch = (EC2.parents[1] / "channels" / "feishu" / "packaging" / "fetch-app-secret")
+    assert "launchpad-feishu-*-app-secret) ;;" in fetch.read_text(encoding="utf-8")
     for script, marker in readers.items():
         text = (EC2 / script).read_text(encoding="utf-8")
         assert "ssm get-parameter" in text and marker in text, script
@@ -879,6 +919,65 @@ def test_the_host_cannot_call_or_change_the_function_that_opens_a_data_domain_to
 def test_the_host_cannot_write_the_item_that_says_which_data_domains_are_open(action):
     table = f"arn:{PARTITION}:dynamodb:{REGION}:{ACCOUNT}:table/coa3-{ENV}-mcp-service-calls"
     assert not allowed(action, table)
+
+
+# ── the data service's key (contract amendment 20) ────────────────────────────
+
+USER_TOKEN_KEY = f"arn:{PARTITION}:kms:{REGION}:{ACCOUNT}:key/11111111-2222-4333-8444-555555555555"
+USER_TOKEN_ALIAS = f"alias/launchpad-coa-user-token-{ENV}"
+USER_TOKEN_USE = "coa-user-token/1"
+
+
+def test_the_host_encrypts_a_persons_token_for_the_data_service_and_does_nothing_else_with_a_key():
+    """The half of the grant that is the host's: ``kms:Encrypt`` under the key that carries
+    this environment's alias, for the one use. The other half is the key's own policy
+    (COA's MCP stack), which gives decryption to the data service's runtime alone."""
+    assert decide("kms:Encrypt", USER_TOKEN_KEY, kms_use=USER_TOKEN_USE,
+                  kms_aliases=[USER_TOKEN_ALIAS]) == "allow:EncryptUserTokensForTheDataService"
+    # a key with several aliases, one of them this one
+    assert allowed("kms:Encrypt", USER_TOKEN_KEY, kms_use=USER_TOKEN_USE,
+                   kms_aliases=["alias/another", USER_TOKEN_ALIAS])
+    # the back end names the key by ARN; the alias is the key's, not the request's
+    statement = next(s for s in host_statements()
+                     if s.get("Sid") == "EncryptUserTokensForTheDataService")
+    assert statement["Action"] == "kms:Encrypt" and set(statement["Condition"]) == {
+        "StringEquals", "ForAnyValue:StringEquals"}
+    assert "kms:RequestAlias" not in json.dumps(statement)
+
+
+@pytest.mark.parametrize("context", [
+    {},                                                                 # no context at all
+    {"kms_use": USER_TOKEN_USE},                                        # a key without the alias
+    {"kms_aliases": [USER_TOKEN_ALIAS]},                                # no use stated
+    {"kms_use": "coa-user-token/2", "kms_aliases": [USER_TOKEN_ALIAS]},  # another use
+    {"kms_use": USER_TOKEN_USE, "kms_aliases": ["alias/launchpad-coa-user-token-t2"]},
+    {"kms_use": USER_TOKEN_USE, "kms_aliases": ["alias/aws/ssm"]},
+    {"kms_use": USER_TOKEN_USE, "kms_aliases": [f"alias/launchpad-principal-{ENV}"]},
+], ids=["bare", "no-alias", "no-use", "another-use", "another-environment", "aws-key",
+        "signing-key"])
+def test_the_host_encrypts_under_no_other_key_and_for_no_other_use(context):
+    assert not allowed("kms:Encrypt", USER_TOKEN_KEY, **context)
+
+
+@pytest.mark.parametrize("action", [
+    "kms:Decrypt", "kms:ReEncryptFrom", "kms:ReEncryptTo", "kms:GenerateDataKey",
+    "kms:GenerateDataKeyWithoutPlaintext", "kms:CreateGrant", "kms:PutKeyPolicy",
+    "kms:CreateAlias", "kms:UpdateAlias", "kms:DeleteAlias", "kms:DisableKey",
+    "kms:ScheduleKeyDeletion", "kms:DescribeKey",
+])
+def test_the_host_cannot_read_what_it_encrypted_nor_move_the_key_or_its_alias(action):
+    """It holds every person's refresh token already; what this keeps is the picture — the
+    host encrypts, the data service decrypts — and the alias out of the host's hands (an
+    alias can be pointed at another key)."""
+    for resource in (USER_TOKEN_KEY, f"arn:{PARTITION}:kms:{REGION}:{ACCOUNT}:{USER_TOKEN_ALIAS}"):
+        assert not allowed(action, resource, kms_use=USER_TOKEN_USE,
+                           kms_aliases=[USER_TOKEN_ALIAS])
+
+
+def test_that_statement_is_the_roles_only_one_about_a_key():
+    kms = [s.get("Sid") for s in host_statements()
+           if any(str(a).lower().startswith("kms:") for a in _as_list(s["Action"]))]
+    assert kms == ["EncryptUserTokensForTheDataService"]
 
 
 def test_the_optional_invoke_policies_cannot_name_that_function():

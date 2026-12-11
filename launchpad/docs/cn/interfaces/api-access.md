@@ -166,6 +166,14 @@ POST /v1/auth/pairings/token ─────▶  200 {access_token, …}  once
   confirmation page (looking a code up marks the pairing as seen), and a WARNING says so. An
   unconfirmed pairing is gone after ten minutes whatever happens. With one visible source
   address the console cannot tell the flood's requests from anybody else's; it does not try.
+- **A program may not be called like a chat channel or its bot** (`channels.md` §2.1):
+  `422 pairing.name_reserved` when `client_name` or `client_host` reads like one, and
+  `422 pairing.name_characters` when a letter or digit shown of either is neither ASCII nor
+  a Chinese character — `detail.field` says which of the two, and a program refused for its
+  machine's name pairs without it. A pairing let in before a channel took its name is
+  dropped where a person looks it up (`404`) and where it would be collected (`410`). A
+  program's pairing is confirmed without the number a channel's binding needs and its
+  credential reaches every Agent its person sees, so it must not be able to pass for the bot.
 - **What the program says about itself** (`client_name`, `client_host`) is a claim: stripped to
   printable characters, bounded, and labelled as reported by the program wherever it is shown,
   next to the time the console received the request. The address the request came from is
@@ -188,7 +196,7 @@ the environment is named in the body and the handler checks the account's grant 
 
 | Route | Answer |
 |---|---|
-| `GET /api/auth/api-credentials[?everyone=true]` | `{credentials[], ended_by_administrator[], available, reason, policy}`; `everyone` is honoured for administrators only. A row: `id, name, prefix, origin, client_host, workspace_id, user_id, username, created_at, last_used_at, expires_at, idle_expires_at` — never the credential. `ended_by_administrator`: the caller's OWN credentials an administrator ended in the last 14 days — `id, name, prefix, ended_by, ended_at`, nothing of the credential — so that a credential does not just vanish from its owner's list; empty in everybody's list, and ending one's own leaves no entry (`api_credential_notices`, forgotten with the account) |
+| `GET /api/auth/api-credentials[?everyone=true]` | `{credentials[], ended_by_administrator[], available, reason, policy}`; `everyone` is honoured for administrators only. A row: `id, name, prefix, origin, client_host, workspace_id, user_id, username, created_at, last_used_at, expires_at, idle_expires_at` and `channel` (§13) — never the credential. `ended_by_administrator`: the caller's OWN credentials an administrator ended in the last 14 days — `id, name, prefix, ended_by, ended_at`, nothing of the credential — so that a credential does not just vanish from its owner's list; empty in everybody's list, and ending one's own leaves no entry (`api_credential_notices`, forgotten with the account) |
 | `POST /api/auth/api-credentials` `{name, workspace_id}` | `{redirect}` (to the provider) |
 | `POST /api/auth/api-credentials/collect` | `201 {…row, token}` once; `409 api_access.not_confirmed` / `api_access.nothing_to_collect` |
 | `DELETE /api/auth/api-credentials/{id}` | owner or administrator; anybody else's is `404 api_access.not_found` |
@@ -485,4 +493,23 @@ per-person and per-source windows are in memory and reset on a restart.
 
 - No step that makes the *program's machine* provable to the person (see weakest point 1).
 - No consent page for `as_user` tools on `/v1`.
-- No per-credential scopes: a credential can do on `/v1` what its person can.
+- No per-credential scopes: a credential can do on `/v1` what its person can. (A credential
+  confirmed for a chat channel is narrower, by the channel's rules: §13.)
+
+## 13. Chat channels
+
+A bot in a chat application can answer with one Agent as the person who asked
+(`channels.md`). It adds nothing to this contract's rules and takes none away; what it
+touches here:
+
+- `origin` has a third value, `channel`: the credential an account confirmed for one sender
+  of one registered channel. Such a pairing row is opened with the channel's key, has a
+  ten-letter code and its own page and routes; `pairing_for_code`, `collect` and the console's
+  collection never find, confirm or hand over one (`channels.collect` does, with the number).
+- The handover of a confirmed pairing is one staged function, `api_access.hand_over`, which
+  both collections call under `account_mutation_lock`.
+- A credential row is deleted in one place, `users.forget_kept`; it takes the reason
+  (`why`) so that a channel's binding record can say what ended a binding.
+- A list row carries `channel`: `null`, or `{kind, name, agent_id, sender}` for a binding.
+- On `/v1`, `require_caller` asks `channels.admit` after `api_access.resolve`: a program's
+  credential is unaffected and is refused together with a channel key.

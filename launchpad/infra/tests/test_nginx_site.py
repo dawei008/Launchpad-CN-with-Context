@@ -80,7 +80,7 @@ def test_tls_site_always_pins_hsts_and_both_variants_share_one_proxy_auth_path()
     assert "add_header Strict-Transport-Security" not in plain
     # no environment switch weakens the pin: every location of the TLS site carries it
     pin = 'add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;'
-    assert tls.count(pin) == tls.count("add_header Strict-Transport-Security") == 4
+    assert tls.count(pin) == tls.count("add_header Strict-Transport-Security") == 5
     assert "max-age=0" not in tls
     for site in (plain, tls):
         assert 'proxy_set_header Forwarded "";' in site
@@ -323,10 +323,11 @@ HSTS = 'add_header Strict-Transport-Security "max-age=31536000; includeSubDomain
 
 
 def _locations(site: str) -> dict[str, str]:
-    """{location selector: block body} for the four top-level locations (incl. /media/)."""
+    """{location selector: block body} for the five top-level locations (incl. /media/ and
+    the chat channel's, which answers 404 itself)."""
     out: dict[str, str] = {}
-    for selector in ("location ~ ^/(api|v1)/ {", "location /assets/ {", "location /media/ {",
-                     "location / {"):
+    for selector in ("location ^~ /v1/channel/ {", "location ~ ^/(api|v1)/ {",
+                     "location /assets/ {", "location /media/ {", "location / {"):
         body = site[site.index(selector) + len(selector):]
         out[selector] = body[: body.index("\n  }")]
     return out
@@ -349,7 +350,7 @@ def _csp(block: str) -> dict[str, list[str]]:
 def test_every_location_carries_the_security_headers_on_every_status(tls):
     site = render(tls, "8443")
     blocks = _locations(site)
-    assert len(blocks) == 4
+    assert len(blocks) == 5
     # /media/ carries its own Cache-Control add_header, which would otherwise suppress
     # the inherited set — the block must be rendered there too
     media = blocks["location /media/ {"]
@@ -369,7 +370,7 @@ def test_every_location_carries_the_security_headers_on_every_status(tls):
     policies = {str(_csp(block)) for block in blocks.values()}
     assert len(policies) == 1
     # the server block itself has none — a server-level add_header would be silently shadowed
-    head = site[: site.index("location ~")]
+    head = site[: site.index("location ^~ /v1/channel/")]   # the first location
     assert "add_header" not in head
 
 
@@ -581,3 +582,26 @@ def test_backend_unit_honours_nginx_forwarded_for_so_the_peer_is_the_real_client
     for tls in ("selfsigned", "off"):
         rendered = render(tls, "8443")
         assert "proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;" in rendered
+
+
+
+# ─── the chat channel's routes and headers stop at the entrance (deploy.md §16.4) ───
+
+
+@pytest.mark.parametrize("tls", ["true", "false"])
+def test_the_chat_channels_routes_are_not_served_and_its_headers_never_pass(tls):
+    site = render(tls, "8443")
+    opener = "location ^~ /v1/channel/ {"
+    assert site.count(opener) == 1
+    block = site[site.index(opener) + len(opener):]
+    block = block[: block.index("\n  }")]
+    # answered here, with the headers every location carries; nothing is forwarded
+    assert "return 404;" in block and "proxy_pass" not in block
+    for header in SECURITY_HEADERS:
+        assert header in block, header
+    # a prefix match with ^~ stops the regular-expression locations: it must not be
+    # written as one of them, whatever the order
+    assert site.index(opener) < site.index("location ~ ^/(api|v1)/ {")
+    forwarded = _locations(site)["location ~ ^/(api|v1)/ {"]
+    assert 'proxy_set_header X-Launchpad-Channel "";' in forwarded
+    assert 'proxy_set_header X-Launchpad-Channel-Subject "";' in forwarded

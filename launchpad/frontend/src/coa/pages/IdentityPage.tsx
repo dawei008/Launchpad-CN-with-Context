@@ -19,7 +19,7 @@
  * mailbox is never shown (utils/person). A grant of namespace-creator carries how many
  * namespaces its holder may create.
  */
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useCollection } from "@cloudscape-design/collection-hooks";
 import Alert from "@cloudscape-design/components/alert";
@@ -28,7 +28,6 @@ import Button from "@cloudscape-design/components/button";
 import FormField from "@cloudscape-design/components/form-field";
 import Header from "@cloudscape-design/components/header";
 import Input from "@cloudscape-design/components/input";
-import Modal from "@cloudscape-design/components/modal";
 import Pagination from "@cloudscape-design/components/pagination";
 import Select from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
@@ -51,16 +50,23 @@ import {
 import type { PlatformGrantSummary } from "@api-hooks/use-list-platform-grants";
 import type { ListPlatformRolesOutput } from "@coa/control-plane-client";
 import { PrincipalType, RoleScope } from "@coa/control-plane-client";
+import { GrantModalFrame, RevokeGrantsModal } from "@components/MemberGrants";
+import {
+  grantedColumns,
+  groupPrincipal,
+  matchCount,
+  personField,
+  personPrincipal,
+  selectGrantLabel,
+  useNextPageAtEnd,
+  useRoleNameMap,
+  useRoleOptions,
+  type Resolved,
+} from "@components/MemberGrants/grants";
 import { useAppI18n } from "../i18n/LocaleProvider";
-import { formatApiTime } from "../../lib/timestamps";
 import { MY_ACCESS_PATH } from "../../v2/accessPaths";
 import { isForbiddenError } from "@utils/errors";
-import {
-  granteeLabel,
-  mailboxOf,
-  personLabel,
-  principalOfInput,
-} from "@utils/person";
+import { granteeLabel, mailboxOf } from "@utils/person";
 import {
   grantRoleName,
   localizeRoleDescription,
@@ -74,25 +80,6 @@ const NAMESPACE_CREATOR = "namespace-creator";
 /** What the data service allows when a grant states no number, and the range it accepts. */
 const DEFAULT_MAX_NAMESPACES = 5;
 const MAX_NAMESPACES_BOUND = 100;
-
-/** Formats an ISO timestamp into a localized short date+time string, or "—". */
-function formatDate(iso: string | undefined, locale: string): string {
-  if (!iso) return "—";
-  try {
-    // in the console's display zone, like every other time it shows
-    return (
-      formatApiTime(iso, locale, {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      }) ?? "—"
-    );
-  } catch {
-    return iso;
-  }
-}
 
 /**
  * `embedded`: shown inside a page of the console (the Users page, "My access"),
@@ -177,7 +164,6 @@ function MembersTab({ roles }: { roles: RoleSummary[] }) {
 
   const [grantModalVisible, setGrantModalVisible] = useState(false);
   const [confirmRevokeVisible, setConfirmRevokeVisible] = useState(false);
-  const [revokeError, setRevokeError] = useState<string | null>(null);
   const [selected, setSelected] = useState<PlatformGrantSummary[]>([]);
 
   const grants: PlatformGrantSummary[] = useMemo(
@@ -185,15 +171,7 @@ function MembersTab({ roles }: { roles: RoleSummary[] }) {
     [grantsData],
   );
 
-  const roleNameMap = useMemo(
-    () =>
-      new Map(
-        roles
-          .filter((r) => r.roleId && r.name)
-          .map((r) => [r.roleId!, localizeRoleName(r.roleId, r.name, t)]),
-      ),
-    [roles, t],
-  );
+  const roleNameMap = useRoleNameMap(roles);
 
   const {
     items,
@@ -221,26 +199,11 @@ function MembersTab({ roles }: { roles: RoleSummary[] }) {
     pagination: { pageSize: 10 },
   });
 
-  // Fetch the next page from the API as the user approaches the end of the
-  // locally loaded set, mirroring the namespace list table.
-  const pagesCount = paginationProps.pagesCount ?? 1;
-  useEffect(() => {
-    if (
-      paginationProps.currentPageIndex >= pagesCount &&
-      hasNextPage &&
-      !isFetchingNextPage
-    ) {
-      // Errors are surfaced via the query's `error` state (shown in the table
-      // empty/error slot); swallow the rejection to avoid an unhandled promise.
-      fetchNextPage().catch(() => undefined);
-    }
-  }, [
-    paginationProps.currentPageIndex,
-    pagesCount,
+  useNextPageAtEnd(paginationProps, {
     hasNextPage,
     isFetchingNextPage,
     fetchNextPage,
-  ]);
+  });
 
   const columns: TableProps.ColumnDefinition<PlatformGrantSummary>[] = [
     {
@@ -296,43 +259,8 @@ function MembersTab({ roles }: { roles: RoleSummary[] }) {
           ? g.maxNamespaces
           : "—",
     },
-    {
-      id: "grantedBy",
-      header: t("Granted by"),
-      cell: (g) => personLabel(g.grantedBy),
-    },
-    {
-      id: "grantedAt",
-      header: t("Granted at"),
-      cell: (g) => formatDate(g.grantedAt, locale),
-    },
+    ...grantedColumns<PlatformGrantSummary>(locale, t),
   ];
-
-  const handleRevoke = () => {
-    // mutateAsync per call: a single mutation observer only keeps the last
-    // mutate call's callbacks, so concurrent mutate() calls would leave
-    // earlier promises unresolved and the confirm modal would never close.
-    Promise.allSettled(
-      selected.map((g) => deleteGrant.mutateAsync({ grantId: g.grantId! })),
-    ).then((results) => {
-      const failed = results
-        .map((r, i) => (r.status === "rejected" ? selected[i]! : null))
-        .filter((g): g is PlatformGrantSummary => g !== null);
-      if (failed.length > 0) {
-        setRevokeError(
-          t("Failed to revoke {failed} of {total}: {principals}", {
-            failed: failed.length,
-            total: results.length,
-            principals: failed.map(granteeLabel).join(", "),
-          }),
-        );
-      } else {
-        setRevokeError(null);
-        setSelected([]);
-        setConfirmRevokeVisible(false);
-      }
-    });
-  };
 
   return (
     <>
@@ -356,10 +284,7 @@ function MembersTab({ roles }: { roles: RoleSummary[] }) {
             t("{count} members selected", {
               count: selectedItems.length,
             }),
-          itemSelectionLabel: (_s, g) =>
-            t("Select grant for {principal}", {
-              principal: granteeLabel(g),
-            }),
+          itemSelectionLabel: (_s, g) => selectGrantLabel(g, t),
         }}
         header={
           <Header
@@ -398,12 +323,7 @@ function MembersTab({ roles }: { roles: RoleSummary[] }) {
             {...filterProps}
             filteringAriaLabel={t("Filter members")}
             filteringPlaceholder={t("Find members")}
-            countText={t(
-              (filteredItemsCount ?? 0) === 1
-                ? "{count} match"
-                : "{count} matches",
-              { count: filteredItemsCount ?? 0 },
-            )}
+            countText={matchCount(filteredItemsCount ?? 0, t)}
           />
         }
         pagination={<Pagination {...paginationProps} openEnd={hasNextPage} />}
@@ -416,50 +336,24 @@ function MembersTab({ roles }: { roles: RoleSummary[] }) {
         onDismiss={() => setGrantModalVisible(false)}
       />
 
-      <Modal
+      <RevokeGrantsModal
         visible={confirmRevokeVisible}
+        grants={selected}
+        question={t(
+          selected.length === 1
+            ? "Are you sure you want to revoke platform access for {count} principal?"
+            : "Are you sure you want to revoke platform access for {count} principals?",
+          { count: selected.length },
+        )}
+        roleNameMap={roleNameMap}
+        revoke={(g) => deleteGrant.mutateAsync({ grantId: g.grantId! })}
+        pending={deleteGrant.isPending}
         onDismiss={() => setConfirmRevokeVisible(false)}
-        header={t("Confirm revoke")}
-        footer={
-          <Box float="right">
-            <SpaceBetween direction="horizontal" size="xs">
-              <Button
-                variant="link"
-                onClick={() => setConfirmRevokeVisible(false)}
-              >
-                {t("Cancel")}
-              </Button>
-              <Button
-                variant="primary"
-                loading={deleteGrant.isPending}
-                onClick={handleRevoke}
-              >
-                {t("Revoke")}
-              </Button>
-            </SpaceBetween>
-          </Box>
-        }
-      >
-        <SpaceBetween size="s">
-          {revokeError && (
-            <StatusIndicator type="error">{revokeError}</StatusIndicator>
-          )}
-          <Box>
-            {t(
-              selected.length === 1
-                ? "Are you sure you want to revoke platform access for {count} principal?"
-                : "Are you sure you want to revoke platform access for {count} principals?",
-              { count: selected.length },
-            )}
-          </Box>
-          {selected.map((g) => (
-            <Box key={g.grantId} variant="code">
-              {granteeLabel(g)} (
-              {grantRoleName(g.role, roleNameMap, t)})
-            </Box>
-          ))}
-        </SpaceBetween>
-      </Modal>
+        onRevoked={() => {
+          setSelected([]);
+          setConfirmRevokeVisible(false);
+        }}
+      />
     </>
   );
 }
@@ -547,10 +441,6 @@ function GrantPlatformRoleModal({
 }) {
   const { t } = useAppI18n();
   const createGrant = useCreatePlatformGrant();
-  const principalTypeOptions: SelectProps.Option[] = [
-    { value: PrincipalType.USER, label: t("User") },
-    { value: PrincipalType.GROUP, label: t("Group") },
-  ];
   const [principalType, setPrincipalType] = useState<PrincipalType>(
     PrincipalType.USER,
   );
@@ -562,21 +452,9 @@ function GrantPlatformRoleModal({
     String(DEFAULT_MAX_NAMESPACES),
   );
   const [error, setError] = useState<string | null>(null);
-  // A person is asked for by login name where the console's accounts can be read.
-  const byLogin = principalType === PrincipalType.USER && accounts.known;
   const isCreator = selectedRole?.value === NAMESPACE_CREATOR;
 
-  const roleOptions = useMemo<SelectProps.Option[]>(
-    () =>
-      roles
-        .filter((r) => r.roleId && r.name)
-        .map((r) => ({
-          value: r.roleId!,
-          label: localizeRoleName(r.roleId, r.name, t),
-          description: localizeRoleDescription(r.roleId, r.description, t),
-        })),
-    [roles, t],
-  );
+  const roleOptions = useRoleOptions(roles);
 
   React.useEffect(() => {
     if (visible) {
@@ -589,44 +467,16 @@ function GrantPlatformRoleModal({
   }, [visible]);
 
   /** The principal to grant to, or the reason there is none. */
-  const resolvePrincipal = (): { principal: string } | { problem: string } => {
-    const typed = principalId.trim();
-    if (!typed) return { problem: t("Principal ID is required") };
-    if (principalType !== PrincipalType.USER) {
-      return /^[\w.-]+$/.test(typed)
-        ? { principal: typed }
-        : {
-            problem: t(
-              "Name may only contain letters, numbers, hyphens, underscores, and dots",
-            ),
-          };
-    }
-    // An address is taken as the principal itself: an account that never
-    // signed in to the console has no login name here.
-    if (typed.includes("@")) {
-      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typed)
-        ? { principal: typed }
-        : { problem: t("Please enter a valid email address") };
-    }
-    // Where the accounts cannot be read, a login name is the account without a
-    // mailbox that has it: what such a person reads as their account.
-    if (!byLogin) {
-      const made = principalOfInput(typed);
-      return made
-        ? { principal: made }
-        : {
-            problem: t(
-              "Enter an e-mail address, or the login name of an account without one.",
-            ),
-          };
-    }
-    const principal = accounts.principalOf(typed);
-    return principal
-      ? { principal }
+  const resolvePrincipal = (): Resolved => {
+    if (principalType === PrincipalType.USER)
+      return personPrincipal(principalId, accounts, t);
+    const group = groupPrincipal(principalId);
+    if (!principalId.trim()) return { problem: t("Principal ID is required") };
+    return group
+      ? { principal: group }
       : {
           problem: t(
-            "No active console account has the login name {name}. Check the spelling. An account that is waiting for approval, expired or disabled is not granted to by name, and somebody who has never signed in to the console is not listed: either can be granted by their account address instead.",
-            { name: typed },
+            "Name may only contain letters, numbers, hyphens, underscores, and dots",
           ),
         };
   };
@@ -634,7 +484,9 @@ function GrantPlatformRoleModal({
   /** The number a creator grant states, or the reason it is not one. */
   const resolveLimit = (): { limit: number } | { problem: string } => {
     const limit = Number(maxNamespaces.trim());
-    return Number.isInteger(limit) && limit >= 1 && limit <= MAX_NAMESPACES_BOUND
+    return Number.isInteger(limit) &&
+      limit >= 1 &&
+      limit <= MAX_NAMESPACES_BOUND
       ? { limit }
       : {
           problem: t("Enter a whole number from 1 to {max}.", {
@@ -673,103 +525,62 @@ function GrantPlatformRoleModal({
   };
 
   return (
-    <Modal
+    <GrantModalFrame
       visible={visible}
-      onDismiss={onDismiss}
       header={t("Grant platform access")}
-      footer={
-        <Box float="right">
-          <SpaceBetween direction="horizontal" size="xs">
-            <Button variant="link" onClick={onDismiss}>
-              {t("Cancel")}
-            </Button>
-            <Button
-              variant="primary"
-              onClick={handleSubmit}
-              loading={createGrant.isPending}
-              disabled={!principalId || !selectedRole}
-            >
-              {t("Grant")}
-            </Button>
-          </SpaceBetween>
-        </Box>
-      }
+      error={error}
+      principalType={principalType}
+      onPrincipalTypeChange={setPrincipalType}
+      canSubmit={!!principalId && !!selectedRole}
+      submitting={createGrant.isPending}
+      onSubmit={handleSubmit}
+      onDismiss={onDismiss}
     >
-      <SpaceBetween size="l">
-        {error && <StatusIndicator type="error">{error}</StatusIndicator>}
-        <FormField label={t("Type")}>
-          <Select
-            selectedOption={
-              principalTypeOptions.find((o) => o.value === principalType) ??
-              principalTypeOptions[0]!
-            }
-            onChange={({ detail }) =>
-              setPrincipalType(detail.selectedOption.value as PrincipalType)
-            }
-            options={principalTypeOptions}
-          />
-        </FormField>
+      <FormField
+        {...(principalType === PrincipalType.USER
+          ? personField(accounts, t)
+          : { label: t("Name") })}
+      >
+        <Input
+          value={principalId}
+          onChange={({ detail }) => setPrincipalId(detail.value)}
+          data-testid="grant-principal"
+          placeholder={
+            principalType !== PrincipalType.USER
+              ? "platform-operators"
+              : "zhang-san"
+          }
+        />
+      </FormField>
+      <FormField label={t("Platform role")}>
+        <Select
+          selectedOption={selectedRole}
+          onChange={({ detail }) => setSelectedRole(detail.selectedOption)}
+          options={roleOptions}
+          placeholder={t("Select a platform role")}
+          empty={t("No platform roles available")}
+        />
+      </FormField>
+      {isCreator && (
         <FormField
           label={
-            principalType !== PrincipalType.USER
-              ? t("Name")
-              : byLogin
-                ? t("Login name")
-                : t("E-mail or login name")
+            principalType === PrincipalType.GROUP
+              ? t("Namespaces each member may create")
+              : t("Namespaces this person may create")
           }
-          description={
-            principalType !== PrincipalType.USER
-              ? undefined
-              : byLogin
-                ? t(
-                    "The name this person signs in to the console with.",
-                  )
-                : t(
-                    "The person's e-mail address. For an account without an e-mail address, its login name. Both are on the person's My access page.",
-                  )
-          }
+          description={t(
+            "How many namespaces they may have at one time, counting the ones they created and have not deleted. To change the number later, grant the role to the same person again with the new number.",
+          )}
         >
           <Input
-            value={principalId}
-            onChange={({ detail }) => setPrincipalId(detail.value)}
-            data-testid="grant-principal"
-            placeholder={
-              principalType !== PrincipalType.USER
-                ? "platform-operators"
-                : "zhang-san"
-            }
+            type="number"
+            inputMode="numeric"
+            value={maxNamespaces}
+            onChange={({ detail }) => setMaxNamespaces(detail.value)}
+            data-testid="grant-max-namespaces"
           />
         </FormField>
-        <FormField label={t("Platform role")}>
-          <Select
-            selectedOption={selectedRole}
-            onChange={({ detail }) => setSelectedRole(detail.selectedOption)}
-            options={roleOptions}
-            placeholder={t("Select a platform role")}
-            empty={t("No platform roles available")}
-          />
-        </FormField>
-        {isCreator && (
-          <FormField
-            label={
-              principalType === PrincipalType.GROUP
-                ? t("Namespaces each member may create")
-                : t("Namespaces this person may create")
-            }
-            description={t(
-              "How many namespaces they may have at one time, counting the ones they created and have not deleted. To change the number later, grant the role to the same person again with the new number.",
-            )}
-          >
-            <Input
-              type="number"
-              inputMode="numeric"
-              value={maxNamespaces}
-              onChange={({ detail }) => setMaxNamespaces(detail.value)}
-              data-testid="grant-max-namespaces"
-            />
-          </FormField>
-        )}
-      </SpaceBetween>
-    </Modal>
+      )}
+    </GrantModalFrame>
   );
 }

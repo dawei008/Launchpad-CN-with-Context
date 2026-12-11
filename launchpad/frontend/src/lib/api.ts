@@ -2157,6 +2157,10 @@ export interface GatewayPolicyEngine {
     target: string | null;
     interceptor_attached: boolean;
     path: "sealed" | "none";
+    /** on the sealed path: the token is encrypted for the data service before it is sealed
+     *  for the gateway (a key of the data service is recorded for this gateway) — what the
+     *  interceptor carries, and what AgentCore may record of the call, is then ciphertext */
+    sealed_for_data_service?: boolean;
     has_target?: boolean | null;
     /** a target carries the data service's name and is not it (then `has_target` is false) */
     target_problem?: string | null;
@@ -6133,8 +6137,11 @@ export interface ApiCredentialInfo {
   name: string;
   /** display only, e.g. `lpat_ab12…` */
   prefix: string;
-  /** `console`: asked for on the API access page; `pairing`: a program asked and a person confirmed */
-  origin: "console" | "pairing";
+  /** `console`: asked for on the API access page; `pairing`: a program asked and a person
+   *  confirmed; `channel`: the account was bound to a sender of a chat channel */
+  origin: "console" | "pairing" | "channel";
+  /** `channel` only: the bot and the tail of the sender's id the account is bound to */
+  channel?: { kind: string; name: string; agent_id: string; sender: string } | null;
   /** the machine name the paired program REPORTED about itself (a claim) */
   client_host: string | null;
   /** the address the request came from, as the console saw it */
@@ -6193,6 +6200,36 @@ export interface ApiPairingInfo {
   credential_ttl_seconds: number;
 }
 
+/** `GET /api/auth/channel-bindings/{code}` — a chat channel's request to bind the account to
+ *  one of its senders. Everything here is the console's own knowledge of a channel an
+ *  administrator registered, not a program's words (`docs/cn/interfaces/channels.md`). */
+export interface ChannelBindingInfo {
+  /** the binding code, ten letters shown 5-5 */
+  code: string;
+  channel: { kind: string; name: string };
+  /** the ONE Agent the channel's bot answers with */
+  agent: { id: string; name: string | null };
+  /** the channel's environment: confirmed for it, nothing is chosen on the page */
+  workspace: { id: string; name: string | null };
+  /** the tail of the sender's id, which the bot's own message repeats */
+  sender: string;
+  requested_at: string;
+  expires_at: string;
+  credential_ttl_seconds: number;
+}
+
+/** `GET /api/auth/channel-bindings/{code}/number` — after the password: the digits the
+ *  confirming account sends back in the chat. Kept in component state only. */
+export interface ChannelBindingNumber {
+  number: string;
+  /** wrong numbers the chat may still hand in before the request is spent */
+  tries: number;
+  expires_at: string;
+  channel: { kind: string; name: string };
+  sender: string;
+  credential_ttl_seconds: number;
+}
+
 /** A person's access credentials for `/v1` (`docs/cn/interfaces/api-access.md`). Asking for
  *  one and confirming a program's pairing both answer `{redirect}`: the identity provider's
  *  page where the person enters the password again — navigate there, do not fetch it. */
@@ -6223,6 +6260,20 @@ export const apiAccessApi = {
     request<{ denied: boolean }>(`/api/auth/pairings/${encodeURIComponent(userCode)}/deny`, {
       method: "POST",
     }),
+  /** a chat channel's binding request, by its ten-letter code (never a program's code) */
+  binding: (code: string) =>
+    request<ChannelBindingInfo>(`/api/auth/channel-bindings/${encodeURIComponent(code)}`),
+  /** no body: the environment is the channel's */
+  approveBinding: (code: string) =>
+    request<{ redirect: string }>(`/api/auth/channel-bindings/${encodeURIComponent(code)}/approve`, {
+      method: "POST",
+    }),
+  denyBinding: (code: string) =>
+    request<{ denied: boolean }>(`/api/auth/channel-bindings/${encodeURIComponent(code)}/deny`, {
+      method: "POST",
+    }),
+  bindingNumber: (code: string) =>
+    request<ChannelBindingNumber>(`/api/auth/channel-bindings/${encodeURIComponent(code)}/number`),
 };
 
 /** `GET /api/chat/{agent_id}/history?session_id=` — the rendered thread plus

@@ -95,7 +95,7 @@ class _Opened(_Deployment):
         self.mcp = ServiceFastMCP(self.config, name="coa", stateless_http=True)
         for name in TOOL_NAMES:
             self.mcp.add_tool(getattr(server, name), name=name)
-        register_service_tools(
+        self.tools = register_service_tools(
             self.mcp,
             self.config,
             stock={name: getattr(server, name) for name in TOOL_NAMES},
@@ -237,10 +237,10 @@ class TestNothingIsOpen:
 
 class TestOpenedInTheConsole:
     def test_the_next_call_is_served_and_the_one_before_was_not(self, opened: _Opened) -> None:
-        assert opened.ask("query", QUERY)[0] is True
+        assert opened.ask("query", {**QUERY, "namespaceId": NS})[0] is True
         state = opened.open(NS)
         assert state["open"] is True
-        is_error, text = opened.ask("query", QUERY)
+        is_error, text = opened.ask("query", {**QUERY, "namespaceId": NS})
         assert not is_error, text
         assert json.loads(text)["result"]["for"] == EMAIL
         assert opened.serve.calls[0]["payload"]["namespace"] == NS
@@ -248,13 +248,13 @@ class TestOpenedInTheConsole:
     def test_opening_gives_nobody_a_grant(self, opened: _Opened) -> None:
         opened.open(NS)
         opened.grants = {}
-        is_error, text = opened.ask("query", QUERY)
+        is_error, text = opened.ask("query", {**QUERY, "namespaceId": NS})
         assert is_error and "coa.identity.not_authorized" in text
         assert opened.serve.calls == []
 
     def test_closing_refuses_the_next_call(self, opened: _Opened) -> None:
         opened.open(NS)
-        assert opened.ask("query", QUERY)[0] is False
+        assert opened.ask("query", {**QUERY, "namespaceId": NS})[0] is False
         opened.close_namespace(NS)
         with structlog.testing.capture_logs() as logs:
             is_error, text = opened.ask("query", {**QUERY, "namespaceId": NS})
@@ -274,10 +274,11 @@ class TestOpenedInTheConsole:
         assert _audit(logs)[0]["reason"] == "namespace_not_pinned"
         is_error, text = opened.ask("query", {**QUERY, "namespaceId": OTHER_NS})
         assert not is_error, text
-        # With one left, a call that names none is that one's again.
+        # With one left, a call that names none is answered with that one, and reads nothing.
         is_error, text = opened.ask("query", QUERY)
         assert not is_error, text
-        assert [call["payload"]["namespace"] for call in opened.serve.calls] == [OTHER_NS, OTHER_NS]
+        assert [entry["namespaceId"] for entry in json.loads(text)["dataDomains"]] == [OTHER_NS]
+        assert [call["payload"]["namespace"] for call in opened.serve.calls] == [OTHER_NS]
 
     def test_the_kill_switch_still_stops_everything(self, opened: _Opened) -> None:
         opened.open(NS)
@@ -296,22 +297,302 @@ class TestOpenedInTheConsole:
 
 
 class TestSeveralAreOpen:
-    def test_a_call_that_names_none_is_refused_with_a_sentence_a_model_can_act_on(self, opened: _Opened) -> None:
+    """Several data domains open to agents, and a call that does not name one of them by its ID."""
+
+    @pytest.mark.parametrize("tool", TOOL_NAMES)
+    def test_a_call_that_names_none_reads_nothing_and_answers_the_ones_this_user_may_use(
+        self, opened: _Opened, tool: str
+    ) -> None:
+        _grant(opened, NS, OTHER_NS)
+        for namespace in (NS, OTHER_NS, THIRD_NS):
+            opened.open(namespace)
+        with structlog.testing.capture_logs() as logs:
+            is_error, text = opened.ask(tool, ARGUMENTS[tool])
+        # Not a failed call: an answer the calling model can choose from.
+        assert not is_error, text
+        answer = json.loads(text)
+        assert answer["namespaceRequired"] is True
+        assert answer["dataDomains"] == opened.listed()
+        assert [entry["namespaceId"] for entry in answer["dataDomains"]] == [NS, OTHER_NS]
+        assert "No data was read" in answer["hint"] and "namespaceId" in answer["hint"]
+        # Open but not granted: not in the answer.
+        assert THIRD_NS not in text and "people" not in text
+        assert opened.serve.calls == []
+        line = _audit(logs)[0]
+        assert (line["tool"], line["outcome"], line["reason"]) == (tool, "ok", "namespace_choice")
+        assert (line["identity"], line["end_user"], line["namespace"]) == ("user", SUBJECT, None)
+
+    @pytest.mark.parametrize("tool", TOOL_NAMES)
+    @pytest.mark.parametrize("opened_ones", [(NS, OTHER_NS, THIRD_NS), (OTHER_NS,)], ids=["several-open", "one-open"])
+    def test_with_one_of_them_granted_a_call_that_names_none_reads_nothing_all_the_same(
+        self, opened: _Opened, tool: str, opened_ones: tuple[str, ...]
+    ) -> None:
+        """The one this user may use is not read for him: the call that reads carries its ID."""
+        _grant(opened, OTHER_NS)
+        for namespace in opened_ones:
+            opened.open(namespace)
+        with structlog.testing.capture_logs() as logs:
+            is_error, text = opened.ask(tool, ARGUMENTS[tool])
+        assert not is_error, text
+        answer = json.loads(text)
+        assert [entry["namespaceId"] for entry in answer["dataDomains"]] == [OTHER_NS]
+        assert "matchedNamespaceId" not in answer
+        assert opened.serve.calls == []
+        line = _audit(logs)[0]
+        assert (line["outcome"], line["reason"], line["namespace"]) == ("ok", "namespace_choice", None)
+
+    def test_with_none_of_them_granted_the_answer_is_empty_and_says_whom_to_ask(self, opened: _Opened) -> None:
+        opened.grants = {}
+        opened.open(NS)
+        opened.open(OTHER_NS)
+        is_error, text = opened.ask("rag_retrieval", ARGUMENTS["rag_retrieval"])
+        assert not is_error, text
+        answer = json.loads(text)
+        assert (answer["namespaceRequired"], answer["dataDomains"]) == (True, [])
+        assert "No data was read" in answer["hint"] and "owner of a data domain" in answer["hint"]
+        assert NS not in text and OTHER_NS not in text
+        assert opened.serve.calls == []
+
+    @pytest.mark.parametrize(("value", "by"), [("finance", "name"), ("Finance", "displayName")])
+    @pytest.mark.parametrize("tool", TOOL_NAMES)
+    def test_the_name_of_one_this_user_may_use_reads_nothing_and_names_its_id(
+        self, opened: _Opened, tool: str, value: str, by: str
+    ) -> None:
         _grant(opened, NS, OTHER_NS)
         opened.open(NS)
         opened.open(OTHER_NS)
-        for tool in TOOL_NAMES:
-            with structlog.testing.capture_logs() as logs:
-                is_error, text = opened.ask(tool, ARGUMENTS[tool])
-            assert is_error, tool
-            assert NAMESPACE_REQUIRED_MESSAGE in text
-            assert _audit(logs)[0]["reason"] == "namespace_required"
-        assert "namespaceId is required" in NAMESPACE_REQUIRED_MESSAGE
-        assert LIST_TOOL_NAME in NAMESPACE_REQUIRED_MESSAGE
-        # Refused before any grant was looked up; neither namespace's id is in the sentence.
-        assert opened.lookups == []
-        assert NS not in NAMESPACE_REQUIRED_MESSAGE
+        with structlog.testing.capture_logs() as logs:
+            is_error, text = opened.ask(tool, {**ARGUMENTS[tool], "namespaceId": value})
+        assert not is_error, text
+        answer = json.loads(text)
+        assert answer["dataDomains"] == opened.listed()
+        assert (answer["matchedNamespaceId"], answer["matchedBy"]) == (OTHER_NS, by)
+        assert answer["hint"].startswith(f"The value given is the {'display name' if by == 'displayName' else 'name'} ")
+        assert OTHER_NS in answer["hint"] and "No data was read" in answer["hint"]
         assert opened.serve.calls == []
+        line = _audit(logs)[0]
+        assert (line["reason"], line["namespace"], line["namespace_requested"]) == ("namespace_choice", None, value)
+
+    def test_the_name_comes_before_a_display_name(self, opened: _Opened) -> None:
+        """``sales`` is given the display name ``finance``: ``finance`` still names the data domain called so."""
+        opened.client.update_item(
+            TableName=NAMESPACES_TABLE,
+            Key={"PK": {"S": f"NS#{NS}"}, "SK": {"S": "METADATA"}},
+            UpdateExpression="SET displayName = :v",
+            ExpressionAttributeValues={":v": {"S": "finance"}},
+        )
+        _grant(opened, NS, OTHER_NS)
+        opened.open(NS)
+        opened.open(OTHER_NS)
+        answer = json.loads(opened.ask("query", {**QUERY, "namespaceId": "finance"})[1])
+        assert (answer["matchedNamespaceId"], answer["matchedBy"]) == (OTHER_NS, "name")
+
+    @pytest.mark.parametrize(
+        "value", ["FINANCE", " finance", "finance\n", "fin", "Everything about finance", "ｆｉｎａｎｃｅ"]
+    )
+    def test_only_the_whole_name_matches(self, opened: _Opened, value: str) -> None:
+        _grant(opened, NS, OTHER_NS)
+        opened.open(NS)
+        opened.open(OTHER_NS)
+        is_error, text = opened.ask("query", {**QUERY, "namespaceId": value})
+        assert not is_error, text
+        answer = json.loads(text)
+        assert [entry["namespaceId"] for entry in answer["dataDomains"]] == [NS, OTHER_NS]
+        assert "matchedNamespaceId" not in answer
+        assert opened.serve.calls == []
+
+    def test_two_with_the_same_display_name_match_neither(self, opened: _Opened) -> None:
+        opened.client.update_item(
+            TableName=NAMESPACES_TABLE,
+            Key={"PK": {"S": f"NS#{NS}"}, "SK": {"S": "METADATA"}},
+            UpdateExpression="SET displayName = :v",
+            ExpressionAttributeValues={":v": {"S": "Finance"}},
+        )
+        _grant(opened, NS, OTHER_NS)
+        opened.open(NS)
+        opened.open(OTHER_NS)
+        answer = json.loads(opened.ask("query", {**QUERY, "namespaceId": "Finance"})[1])
+        assert "matchedNamespaceId" not in answer
+
+    def test_a_name_known_only_from_its_own_record_is_taken_too(self, opened: _Opened) -> None:
+        """Opened by an operator: no name recorded with the opening, only the namespace's own record."""
+        _grant(opened, NS, OTHER_NS)
+        opened.client.update_item(
+            TableName=opened.config.table_name,
+            Key=CONTROL_KEY,
+            UpdateExpression="SET namespaces = :n",
+            ExpressionAttributeValues={":n": {"SS": [NS, OTHER_NS]}},
+        )
+        is_error, text = opened.ask("query", {**QUERY, "namespaceId": "finance"})
+        assert not is_error, text
+        assert json.loads(text)["matchedNamespaceId"] == OTHER_NS
+        assert opened.serve.calls == []
+
+    def test_the_name_of_one_that_is_open_and_not_granted_is_answered_like_a_name_of_nothing(
+        self, opened: _Opened
+    ) -> None:
+        """Trying names does not tell which data domains exist or are open: the answer is the same list."""
+        _grant(opened, NS)
+        opened.open(NS)
+        opened.open(OTHER_NS)
+        answers = []
+        for value in ("finance", "Finance", "no-such-domain", "people"):
+            with structlog.testing.capture_logs() as logs:
+                is_error, text = opened.ask("query", {**QUERY, "namespaceId": value})
+            assert not is_error, text
+            assert OTHER_NS not in text and "finance" not in text.lower()
+            assert _audit(logs)[0]["reason"] == "namespace_choice"
+            answers.append(text)
+        assert len(set(answers)) == 1
+        assert opened.serve.calls == []
+
+    @pytest.mark.parametrize("value", ["no-such-domain", "people", "Retail sales"])
+    def test_a_value_that_names_none_of_them_answers_the_ones_this_user_may_use(
+        self, opened: _Opened, value: str
+    ) -> None:
+        """``people`` is a data domain that is not open to agents: it is not said to exist."""
+        _grant(opened, NS, OTHER_NS, THIRD_NS)
+        opened.open(NS)
+        opened.open(OTHER_NS)
+        is_error, text = opened.ask("rag_retrieval", {**ARGUMENTS["rag_retrieval"], "namespaceId": value})
+        assert not is_error, text
+        answer = json.loads(text)
+        assert [entry["namespaceId"] for entry in answer["dataDomains"]] == [NS, OTHER_NS]
+        assert THIRD_NS not in text
+        assert opened.serve.calls == []
+
+    def test_an_id_that_is_not_open_is_refused_before_the_token_is_looked_at(self, opened: _Opened) -> None:
+        _grant(opened, NS, OTHER_NS, THIRD_NS)
+        opened.open(NS)
+        opened.open(OTHER_NS)
+        for value in (THIRD_NS, NS.upper(), "AAAAAAAA-2222-4333-8444-555555555555"):
+            with structlog.testing.capture_logs() as logs:
+                is_error, text = opened.ask("query", {**QUERY, "namespaceId": value})
+            assert is_error
+            assert NAMESPACE_NOT_OPEN_MESSAGE in text
+            (line,) = _audit(logs)
+            assert (line["reason"], line["identity"]) == ("namespace_not_pinned", None)
+        assert opened.lookups == [] and "identify" not in opened.journal
+        assert opened.counted() == 0
+
+    def test_without_a_token_nothing_is_listed(self, opened: _Opened) -> None:
+        _grant(opened, NS, OTHER_NS)
+        opened.open(NS)
+        opened.open(OTHER_NS)
+        for arguments in (ARGUMENTS["rag_retrieval"], {**ARGUMENTS["rag_retrieval"], "namespaceId": "finance"}):
+            with structlog.testing.capture_logs() as logs:
+                is_error, text = opened.ask("rag_retrieval", arguments, token=None)
+            assert is_error and "coa.identity.no_user" in text
+            assert NS not in text and OTHER_NS not in text and "Finance" not in text
+            assert _audit(logs)[0]["reason"] == "user_token_missing"
+        assert opened.lookups == []
+
+    @pytest.mark.parametrize("token", ["", "not-a-token"])
+    def test_with_a_token_that_is_refused_nothing_is_listed(self, opened: _Opened, token: str) -> None:
+        _grant(opened, NS, OTHER_NS)
+        opened.open(NS)
+        opened.open(OTHER_NS)
+        for arguments in (ARGUMENTS["rag_retrieval"], {**ARGUMENTS["rag_retrieval"], "namespaceId": "finance"}):
+            with structlog.testing.capture_logs() as logs:
+                is_error, text = opened.ask("rag_retrieval", arguments, token=token)
+            assert is_error and "coa.identity." in text
+            assert NS not in text and OTHER_NS not in text and "Finance" not in text
+            line = _audit(logs)[0]
+            assert (line["outcome"], line["identity"]) == ("refused", None)
+        assert opened.lookups == [] and opened.serve.calls == []
+
+    def test_the_value_a_call_gave_is_on_its_audit_line_printable_and_clipped(self, opened: _Opened) -> None:
+        _grant(opened, NS, OTHER_NS)
+        opened.open(NS)
+        opened.open(OTHER_NS)
+        value = "fin\x00ance\x1b[31m" + "x" * 300
+        with structlog.testing.capture_logs() as logs:
+            assert not opened.ask("query", {**QUERY, "namespaceId": value})[0]
+        line = _audit(logs)[0]
+        assert line["namespace"] is None
+        assert line["namespace_requested"] == ("finance[31m" + "x" * 300)[:128]
+        # A call that named a pinned ID, or nothing, has no such value.
+        with structlog.testing.capture_logs() as logs:
+            opened.ask("query", {**QUERY, "namespaceId": NS})
+            opened.ask("query", QUERY)
+        assert [line["namespace_requested"] for line in _audit(logs)] == [None, None]
+
+    def test_a_value_of_only_unprintable_characters_is_no_value_on_the_audit_line(self, opened: _Opened) -> None:
+        _grant(opened, NS, OTHER_NS)
+        opened.open(NS)
+        opened.open(OTHER_NS)
+        with structlog.testing.capture_logs() as logs:
+            assert not opened.ask("query", {**QUERY, "namespaceId": "\n\t\x00\u200b"})[0]
+        assert _audit(logs)[0]["namespace_requested"] is None
+
+    def test_a_uuid_that_is_the_name_of_an_open_one_is_not_told_apart_before_the_token(self, opened: _Opened) -> None:
+        """Before the token nothing says whether a value shaped like an ID is the name of an open data domain."""
+        named_like_an_id = "aaaaaaaa-2222-4333-8444-555555555555"
+        opened.client.update_item(
+            TableName=NAMESPACES_TABLE,
+            Key={"PK": {"S": f"NS#{NS}"}, "SK": {"S": "METADATA"}},
+            UpdateExpression="SET displayName = :v",
+            ExpressionAttributeValues={":v": {"S": named_like_an_id}},
+        )
+        _grant(opened, NS, OTHER_NS)
+        opened.open(NS)
+        opened.open(OTHER_NS)
+        answers = []
+        for value in (named_like_an_id, THIRD_NS):
+            is_error, text = opened.ask("query", {**QUERY, "namespaceId": value}, token=None)
+            assert is_error and NAMESPACE_NOT_OPEN_MESSAGE in text and NAMESPACE_NAMED_MESSAGE not in text
+            answers.append(text)
+        assert len(set(answers)) == 1
+
+    def test_a_grant_that_cannot_be_read_fails_the_call(self, opened: _Opened, monkeypatch: pytest.MonkeyPatch) -> None:
+        _grant(opened, NS, OTHER_NS)
+        opened.open(NS)
+        opened.open(OTHER_NS)
+
+        async def unreadable(namespace_id: str, cedar_action: str | None) -> Any:
+            raise GrantResolutionError("the grants table did not answer")
+
+        monkeypatch.setattr(server, "_resolve_service_caller", unreadable)
+        with structlog.testing.capture_logs() as logs:
+            is_error, text = opened.ask("rag_retrieval", ARGUMENTS["rag_retrieval"])
+        assert is_error and "could not be read" in text
+        assert "grants table" not in text and NS not in text
+        assert (_audit(logs)[0]["outcome"], _audit(logs)[0]["reason"]) == ("error", "GrantResolutionError")
+
+    def test_an_endpoint_that_cannot_ask_the_grant_resolver_refuses_as_before(self, opened: _Opened) -> None:
+        _grant(opened, NS, OTHER_NS)
+        opened.open(NS)
+        opened.open(OTHER_NS)
+        # A fresh registration over the stock tools, without ``may_view``.
+        opened.mcp.remove_tool(LIST_TOOL_NAME)
+        register_service_tools(
+            opened.mcp,
+            opened.config,
+            stock={name: getattr(server, name) for name in TOOL_NAMES},
+            gate=opened.real_gate,
+            verifier=_RecordingVerifier(opened.verifier, opened.journal),  # type: ignore[arg-type]
+        )
+        for arguments, message in (
+            (QUERY, NAMESPACE_REQUIRED_MESSAGE),
+            ({**QUERY, "namespaceId": "finance"}, NAMESPACE_NAMED_MESSAGE),
+        ):
+            with structlog.testing.capture_logs() as logs:
+                is_error, text = opened.ask("query", arguments)
+            assert is_error and message in text
+            assert _audit(logs)[0]["identity"] is None
+        assert opened.lookups == [] and opened.serve.calls == []
+
+    def test_every_tool_says_what_namespaceId_takes(self, opened: _Opened) -> None:
+        import asyncio
+
+        tools = {tool.name: tool for tool in asyncio.run(opened.mcp.list_tools())}
+        for name in TOOL_NAMES:
+            described = tools[name].description or ""
+            assert (
+                f"namespaceId: The ID of the data domain: the namespaceId that {LIST_TOOL_NAME} gives" in described
+            ), name
+            assert "Data is read\n                only with an ID." in described, name
+            assert "given a data domain's name, nothing is read" in described, name
 
     def test_naming_one_of_them_is_served(self, opened: _Opened) -> None:
         _grant(opened, NS, OTHER_NS)
@@ -321,6 +602,42 @@ class TestSeveralAreOpen:
             is_error, text = opened.ask("query", {**QUERY, "namespaceId": namespace})
             assert not is_error, text
         assert [call["payload"]["namespace"] for call in opened.serve.calls] == [NS, OTHER_NS]
+
+
+class TestOnlyACallWithTheIdReads:
+    """Whatever judges a call by its arguments (a tool policy on the gateway) sees the ID of the data domain read."""
+
+    VALUES = [None, "", "finance", "Finance", "sales", "people", "no-such-domain", NS, OTHER_NS, THIRD_NS]
+
+    @pytest.mark.parametrize("granted", [(NS,), (NS, OTHER_NS), ()], ids=["one", "two", "none"])
+    @pytest.mark.parametrize("opened_ones", [(NS,), (NS, OTHER_NS)], ids=["one-open", "two-open"])
+    def test_every_call_that_reads_data_carries_the_id_of_what_it_reads(
+        self, opened: _Opened, granted: tuple[str, ...], opened_ones: tuple[str, ...]
+    ) -> None:
+        reads: list[tuple[str, str]] = []
+
+        def recording(name: str, stock: Any) -> Any:
+            async def read(ctx: Any, *, namespaceId: str, **arguments: Any) -> Any:  # noqa: N803 - the tool's name
+                reads.append((name, namespaceId))
+                return await stock(ctx, namespaceId=namespaceId, **arguments)
+
+            return read
+
+        opened.tools._stock = {name: recording(name, stock) for name, stock in opened.tools._stock.items()}
+        _grant(opened, *granted)
+        for namespace in opened_ones:
+            opened.open(namespace)
+        for tool in TOOL_NAMES:
+            for value in self.VALUES:
+                arguments = dict(ARGUMENTS[tool])
+                if value is not None:
+                    arguments["namespaceId"] = value
+                before = len(reads)
+                opened.ask(tool, arguments)
+                read = reads[before:]
+                # A stock tool ran only for a call that gave a pinned namespace ID, and ran on that one.
+                assert read == ([(tool, value)] if value in opened_ones else []), (tool, value, read)
+        assert reads, "no call read anything: the check above proved nothing"
 
 
 class TestTheListOfDataDomains:
@@ -509,7 +826,7 @@ class TestTheListOfDataDomains:
         assert published.inputSchema["properties"] == {}
         assert "required" not in published.inputSchema
         assert "FIRST" in published.description
-        assert "namespaceId is required" in published.description
+        assert "namespaceRequired" in published.description
 
     def test_an_endpoint_that_cannot_ask_the_grant_resolver_lists_nothing(self, opened: _Opened) -> None:
         """The list is only as good as the question behind it. Built without a way to ask

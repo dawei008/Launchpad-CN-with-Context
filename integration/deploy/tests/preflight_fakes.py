@@ -20,6 +20,8 @@ CA_NOT_AFTER = "2108-01-01T00:00:00.000Z"
 ENTRY_ALLOCATION, CONSOLE_ALLOCATION = "eipalloc-0123456789abcdef0", "eipalloc-0aaaabbbbccccdddd"
 HOST_ALLOCATION = "eipalloc-0ccccdddd00001111"  # 地址栈给主机的那个地址的分配 ID
 GATEWAY_ROLE = f"arn:aws-cn:iam::{ACCOUNT}:role/launchpad-gateway-role-{REGION}-v3"
+HOST_ROLE = f"arn:aws-cn:iam::{ACCOUNT}:role/launchpad-cn-ops-{REGION}-v3"
+USER_TOKEN_KEY = f"arn:aws-cn:kms:{REGION}:{ACCOUNT}:key/11111111-2222-4333-8444-555555555555"
 RUNTIME_ARN = f"arn:aws-cn:bedrock-agentcore:{REGION}:{ACCOUNT}:runtime/coa3_v3_mcp_svc_launchpad-AbCdEf1234"
 SECRET_ARN = f"arn:aws-cn:secretsmanager:{REGION}:{ACCOUNT}:secret:coa3/llm-gateway-key-AbCdEf"
 PRINCIPAL = "11111111-2222-3333-4444-5555aaaa6666"
@@ -55,6 +57,8 @@ def good_values() -> dict[str, str]:
         {
             "name": "launchpad", "principal": PRINCIPAL, "callerRoleArn": GATEWAY_ROLE,
             "callsPerMinute": 300, "callsPerDay": 50000, "defaultMaxResults": 25, "defaultIncludeProperties": False,
+            # 1.0.11 起：一个人的数据令牌封给专用服务用的那把钥，由谁加密、叫什么（lpcoa_preflight/guard.user_token_key）
+            "userTokenSealerRoleArn": HOST_ROLE, "userTokenKeyAlias": "alias/launchpad-coa-user-token-v3",
         }
     ]  # fmt: skip
     return {
@@ -341,6 +345,8 @@ class World:
             {"Name": "/coa3/mcp/service/launchpad/principal", "Type": "String", "Version": 1, "LastModifiedDate": WHEN},
             {"Name": "launchpad-litellm-api-key", "Type": "SecureString", "Version": 3, "LastModifiedDate": WHEN},
             {"Name": "launchpad-litellm-v3-api-key", "Type": "SecureString", "Version": 1, "LastModifiedDate": WHEN},
+            # 变量里的服务身份带着 userTokenKeyAlias：mcp 栈多建一把钥，把它的 ARN 写在这里（排在最后：别的测试按位置取前几行）
+            {"Name": "/coa3/mcp/service/launchpad/user-token-key-arn", "Type": "String", "Version": 1, "LastModifiedDate": WHEN},
         ]
         self.buckets = {"lpcoa-v3-release": REGION}
         self.roles = {f"launchpad-gateway-role-{REGION}-v3": {"Arn": GATEWAY_ROLE, "CreateDate": WHEN}}

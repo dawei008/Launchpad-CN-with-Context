@@ -375,9 +375,10 @@ All executed queries are subject to a `max_rows` cap (default: 10,000):
 
 ### Deprecated names (still accepted)
 
-Both "agentic" features were rebranded to "deep reasoning". Every old spelling is
-still read and logs a warning on use — nothing breaks on upgrade — but they will be
-removed once callers are migrated. Prefer the new name.
+Both "agentic" features were rebranded to "deep reasoning". These old spellings of
+request options and of `TIER3_STRATEGY` are still read, but they will be removed once
+callers are migrated. Prefer the new name. The old `AGENTIC_*` / `SERVE_AGENTIC_*`
+environment variable names are no longer read.
 
 | Deprecated | Use instead | On use |
 |---|---|---|
@@ -385,8 +386,6 @@ removed once callers are migrated. Prefer the new name.
 | `options.strategy="agentic"` | `options.strategy="deep-reasoning"` | resolves to the Tier-2 agent |
 | `options.agenticGraphTraversal` | `options.deepReasoningGraphTraversal` | enables `explore_graph` |
 | `TIER3_STRATEGY=agentic` | `TIER3_STRATEGY=deep-reasoning` | logs `deprecated_tier3_strategy` |
-| `AGENTIC_*` (9 vars) | `DEEP_REASONING_*` | logs `deprecated_env_var` |
-| `SERVE_AGENTIC_*` (4 vars) | `SERVE_DEEP_REASONING_*` | logs `deprecated_env_var` |
 
 Note `options.mode` and `options.strategy` are different axes that happen to share
 the `deep-reasoning` value: `mode` replaces the T1→T2→T3 cascade with the

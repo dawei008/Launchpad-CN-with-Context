@@ -58,6 +58,7 @@ DOCUMENTS = (
     "launchpad/docs/cn/distribution.md",
     "launchpad/docs/cn/interfaces/*.md",
     "launchpad/samples/*/README.md",
+    "launchpad/channels/*/README.md",
     "launchpad/tests/e2e/**/README.md",
     "launchpad/frontend/src/**/README.md",
     "coa/README.md",

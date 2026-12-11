@@ -1064,7 +1064,9 @@ codex 角色）。中枢全局；页签位于 Settings → Model Providers（`?v
 没有配置身份源时，`/api/auth/oidc/` 下的三个登录接口回 `404 auth.oidc_disabled`，这时只有内置管理员能登录。
 
 个人的 `/v1` 访问凭证（`/api/auth/api-credentials`、`/api/auth/pairings/*`）见
-[cn/interfaces/api-access.md](cn/interfaces/api-access.md)。
+[cn/interfaces/api-access.md](cn/interfaces/api-access.md)。把账户绑定到聊天渠道的一个发送人
+（`/api/auth/channel-bindings/*`，以及渠道进程自己用的 `/v1/channel/*`，对外入口不提供后者）见
+[cn/interfaces/channels.md](cn/interfaces/channels.md)。
 
 **账户。** 控制台不经 `/api/users` 创建账户。一个人第一次在身份源登录时，控制台建一行 `pending` 的成员账户，并回
 `auth.account_pending`。管理员用 `PATCH /api/users/{id} {"status": "active"}` 批准。批准时开始计算有效期，长度是

@@ -131,12 +131,15 @@ def test_termination_protection_is_not_in_the_template():
     assert "DisableApiTermination" not in instance
 
 
-def test_the_ops_role_holds_no_kms_permission():
-    # the ledger has no backup and so no key of one: no
-    # statement of the role names a kms: action
+def test_the_ops_role_decrypts_nothing_with_kms():
+    # the ledger has no backup and so no key of one: no statement of the role names a kms:
+    # action — but the one that ENCRYPTS a person's COA token for the data service
+    # (contract amendment 20; test_host_role_escalation.py says what it may not do)
     role = _load()["Resources"]["InstanceRole"]["Properties"]
     statements = {s["Sid"]: s for p in role["Policies"] for s in p["PolicyDocument"]["Statement"]}
     assert "HostBackupKey" not in statements
+    assert statements["EncryptUserTokensForTheDataService"]["Action"] == "kms:Encrypt"
+    del statements["EncryptUserTokensForTheDataService"]
     with_kms = [
         sid
         for sid, s in statements.items()

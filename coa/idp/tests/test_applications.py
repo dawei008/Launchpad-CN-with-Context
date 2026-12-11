@@ -125,6 +125,8 @@ class TestTheGate:
         for locale in ("zh-CN", "en"):
             texts = keycloak.localization[locale]
             assert set(registration.MESSAGES[locale]) <= set(texts)
+            # the tab's title and the header line, which Keycloak would fill with the realm's display name
+            assert {key: texts.get(key) for key in idp_init.PAGE_FRAME[locale]} == idp_init.PAGE_FRAME[locale]
         # "Taken" is one sentence that says nothing about who holds the name or about any address.
         assert "邮箱" not in keycloak.localization["zh-CN"]["usernameExistsMessage"]
 

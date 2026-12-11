@@ -1169,6 +1169,36 @@ def service_runtime(run: Run) -> None:
     run.check("service_runtime.stack_output_matches_variable", same, f"mcp 栈输出 {names.service_output} 与变量相同（runtime 被替换后 ARN 会变）", same)
 
 
+#: mcp 栈给每个服务身份写的参数：``/<前缀>/mcp/service/<身份名>/`` 下的名字（test_preflight_contract 对着栈的源码核对）。
+SERVICE_PARAMETERS = ("caller-role-arn", "principal", "runtime-arn")
+#: 服务身份里有 userTokenSealerRoleArn、userTokenKeyAlias（谁加密、钥叫什么）时，栈建钥并多写的这一个：钥的 ARN。
+USER_TOKEN_KEY_PARAMETER = "user-token-key-arn"
+#: mcp 栈给每个服务身份建的告警，名字去掉 ``<前缀>-<环境>-mcp-svc-<身份名>-``。
+#: namespaces-changed：开放的数据域经初始化函数被改（或有人试图改）时响的那一个。
+SERVICE_ALARMS = ("namespaces-changed", "refusals", "volume")
+
+
+def service_parameters_wanted(run: Run) -> list[str]:
+    """这个服务身份的配置让 mcp 栈写下的参数名。两项有一项栈就建钥（只有一项时合成就拒绝了）。"""
+    name = run.var("LPCOA_IDENTITY_NAME")
+    identities = json.loads(run.var("SCL_MCP_SERVICE_IDENTITIES"))
+    seals = any(item.get("name") == name and ("userTokenSealerRoleArn" in item or "userTokenKeyAlias" in item) for item in identities)
+    return sorted((*SERVICE_PARAMETERS, *((USER_TOKEN_KEY_PARAMETER,) if seals else ())))
+
+
+def service_parameters(run: Run, rows: list[dict[str, Any]]) -> None:
+    """服务身份的参数按名字核对：该有的都在，没有这一版 mcp 栈不写的。只看元数据。"""
+    path = f"{run.names.service_parameter_path}/"
+    wanted, found = service_parameters_wanted(run), sorted(row["Name"].removeprefix(path) for row in rows)
+    missing, unknown = [name for name in wanted if name not in found], [name for name in found if name not in wanted]
+    run.check(
+        "service_identity.parameters", not missing and not unknown,
+        f"{path} 下恰好是 {'、'.join(wanted)}（只看元数据）。缺的：这一次阶段二没有带着这份服务身份配置部署；"
+        "不认识的：这一版的 mcp 栈不写它（别的版本留下的，或者是手工写的），先查清是谁写的",
+        {"缺的": missing, "不认识的": unknown} if missing or unknown else found,
+    )  # fmt: skip
+
+
 def post_identity_deploy(run: Run) -> None:
     names = run.names
     ready = coa_stacks_ready(run, COA_ALL, "coa.all_stacks_ready")
@@ -1184,11 +1214,9 @@ def post_identity_deploy(run: Run) -> None:
         return
     status = (table or {}).get("Table", {}).get("TableStatus", "不存在")
     run.check("service_identity.rate_table", status == "ACTIVE", f"{names.rate_table} 是 ACTIVE", status)
-    run.check("service_identity.parameters", len(parameters) == 3, f"{names.service_parameter_path}/ 下有 3 个参数（只看元数据）", len(parameters))
+    service_parameters(run, parameters)
     found = sorted(alarm["AlarmName"].removeprefix(names.service_alarm_prefix) for alarm in alarms)
-    # namespaces-changed：开放的数据域经初始化函数被改（或有人试图改）时响的那一个。
-    wanted = ["namespaces-changed", "refusals", "volume"]
-    run.check("service_identity.alarms", found == wanted, "namespaces-changed、refusals、volume 三个告警", found)
+    run.check("service_identity.alarms", found == list(SERVICE_ALARMS), f"{'、'.join(SERVICE_ALARMS)} 三个告警", found)
     if ready:
         # 这一次阶段二把八个带数据的栈又部署了一遍：终止保护应当还开着（栈定义里不写的话，部署会在这里把它关掉）。
         data_stacks_termination_protection(run, COA_PROTECTED)

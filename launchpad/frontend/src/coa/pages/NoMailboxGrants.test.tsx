@@ -63,7 +63,9 @@ const roles = vi.hoisted(() => [
   { roleId: "platform-viewer", name: "Platform Viewer", description: "", scope: "PLATFORM", isBuiltIn: true },
 ]);
 const created = vi.hoisted(() => ({ namespace: vi.fn(), platform: vi.fn() }));
-const directory = vi.hoisted(() => ({ known: false }));
+const directory = vi.hoisted(() => ({ known: false, loading: false }));
+// grants a test adds to the list (both pages list the same ones)
+const extra = vi.hoisted(() => ({ grants: [] as Array<Record<string, string>> }));
 
 vi.mock("../api-hooks/use-get-namespace", () => ({
   useGetNamespace: () => ({
@@ -76,7 +78,7 @@ vi.mock("../api-hooks/use-list-namespace-roles", () => ({
   useListNamespaceRoles: () => ({ data: { roles }, isLoading: false, error: null }),
 }));
 vi.mock("../api-hooks/use-list-namespace-grants", () => ({
-  useListNamespaceGrants: () => ({ ...listed, data: { pages: [{ grants }] } }),
+  useListNamespaceGrants: () => ({ ...listed, data: { pages: [{ grants: [...grants, ...extra.grants] }] } }),
 }));
 vi.mock("../api-hooks/use-create-grant", () => ({
   useCreateGrant: () => ({ mutate: created.namespace, isPending: false }),
@@ -92,7 +94,7 @@ vi.mock("../api-hooks/use-list-platform-roles", () => ({
   useListPlatformRoles: () => ({ data: { roles }, isLoading: false }),
 }));
 vi.mock("../api-hooks/use-list-platform-grants", () => ({
-  useListPlatformGrants: () => ({ ...listed, data: { pages: [{ grants }] } }),
+  useListPlatformGrants: () => ({ ...listed, data: { pages: [{ grants: [...grants, ...extra.grants] }] } }),
 }));
 vi.mock("../api-hooks/use-create-platform-grant", () => ({
   useCreatePlatformGrant: () => ({ mutate: created.platform, isPending: false }),
@@ -108,8 +110,12 @@ vi.mock("../api-hooks/use-delete-platform-grant", () => ({
 vi.mock("../api-hooks/use-console-accounts", () => ({
   useConsoleAccounts: () => ({
     known: directory.known,
-    isLoading: false,
-    principalOf: () => undefined,
+    isLoading: directory.loading,
+    // the ACTIVE accounts by login name: "lisi" has a mailbox, "zhang-san" has none
+    principalOf: (login: string) =>
+      directory.known
+        ? { lisi: "li.si@corp.example", "zhang-san": "zhang-san@platform.invalid" }[login.trim().toLowerCase()]
+        : undefined,
     loginOf: (principal: string | undefined) =>
       directory.known
         ? { "zhang-san@platform.invalid": "zhang-san", "li.si@corp.example": "lisi" }[principal ?? ""]
@@ -157,7 +163,15 @@ beforeEach(() => {
   created.namespace.mockClear();
   created.platform.mockClear();
   directory.known = false;
+  directory.loading = false;
+  extra.grants = [];
 });
+
+/** Each page's grant request and a role it offers. */
+const granting = {
+  "a data domain's permissions": { sent: () => created.namespace, role: "namespace-owner" },
+  "the platform roles": { sent: () => created.platform, role: "platform-viewer" },
+} as const;
 
 describe.each(each)("%s, for an account without an e-mail address", (_name, open) => {
   it("lists the person by login name and never shows the made-up address", () => {
@@ -239,5 +253,117 @@ describe("the platform roles", () => {
       principalType: "User",
       principalId: "wang-wu@platform.invalid",
     });
+  });
+});
+
+describe.each(each)("%s, granting by login name where the console's accounts can be read", (name, open) => {
+  const { sent, role } = granting[name];
+
+  it("asks for the login name", async () => {
+    directory.known = true;
+    open();
+    await userEvent.setup().click(screen.getByRole("button", { name: /grant access/i }));
+    expect(screen.getByText("Login name")).toBeInTheDocument();
+    expect(screen.getByText("The name this person signs in to the console with.")).toBeInTheDocument();
+  });
+
+  it("sends the principal of the account with that login name, its e-mail address", async () => {
+    directory.known = true;
+    open();
+    await grantTo("LiSi", role);
+    expect(sent().mock.calls[0]![0].body).toMatchObject({
+      principalType: "User",
+      principalId: "li.si@corp.example",
+    });
+  });
+
+  it("sends the made-up address of an account without one", async () => {
+    directory.known = true;
+    open();
+    await grantTo("zhang-san", role);
+    expect(sent().mock.calls[0]![0].body.principalId).toBe("zhang-san@platform.invalid");
+  });
+
+  it("grants nothing for a login name no active account has", async () => {
+    directory.known = true;
+    open();
+    await grantTo("wang-wu", role);
+    expect(sent()).not.toHaveBeenCalled();
+    expect(screen.getByText(/^No active console account has the login name wang-wu\./)).toBeInTheDocument();
+  });
+});
+
+describe.each(each)("%s, while the console's accounts are being read", (name, open) => {
+  const { sent, role } = granting[name];
+
+  it("grants nothing for a login name, which the list may give another principal", async () => {
+    directory.loading = true;
+    open();
+    await grantTo("lisi", role);
+    expect(sent()).not.toHaveBeenCalled();
+    expect(screen.getByText("Reading the console's accounts. Try again in a moment.")).toBeInTheDocument();
+  });
+
+  it("still takes an address", async () => {
+    directory.loading = true;
+    open();
+    await grantTo("li.si@corp.example", role);
+    expect(sent().mock.calls[0]![0].body.principalId).toBe("li.si@corp.example");
+  });
+});
+
+describe.each(each)("%s, the same as the other page", (name, open) => {
+  const { sent, role } = granting[name];
+
+  it("takes a group name with spaces around it, without them", async () => {
+    open();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /grant access/i }));
+    const content = dialog().findContent();
+    const kind = content.findAllSelects()[0]!;
+    act(() => kind.openDropdown());
+    act(() => kind.selectOptionByValue("Group"));
+    await user.type(content.findAllInputs()[0]!.findNativeInput().getElement(), "  lead ");
+    const roles = content.findAllSelects()[1]!;
+    act(() => roles.openDropdown());
+    act(() => roles.selectOptionByValue(role));
+    await user.click(screen.getByRole("button", { name: "Grant" }));
+    expect(sent().mock.calls[0]![0].body).toMatchObject({ principalType: "Group", principalId: "lead" });
+  });
+
+  it("counts one match in the singular", async () => {
+    open();
+    await userEvent.setup().type(screen.getByRole("searchbox", { name: "Filter members" }), "data-team");
+    expect(screen.getAllByText("1 match").length).toBeGreaterThan(0);
+    expect(screen.queryByText("1 matches")).toBeNull();
+  });
+
+  it("asks about one principal in the singular", async () => {
+    open();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("checkbox", { name: "Select grant for zhang-san" }));
+    const outside = screen
+      .getAllByRole("button", { name: "Revoke" })
+      .find((button) => !button.closest('[role="dialog"]'))!;
+    await user.click(outside);
+    expect(screen.getByText(/^Are you sure you want to revoke (platform )?access for 1 principal\?$/)).toBeInTheDocument();
+  });
+
+  it("names a grant listed without a principal by what the row shows", () => {
+    extra.grants = [
+      {
+        grantId: "g4",
+        namespaceId: "ns-1",
+        principalType: "User",
+        principalId: "",
+        role: "namespace-owner",
+        grantedBy: "ops@corp.example",
+        grantedAt: "2026-01-01T00:00:00Z",
+      },
+    ];
+    open();
+    const boxes = screen.getAllByRole("checkbox").map((box) => box.getAttribute("aria-label") ?? "");
+    expect(boxes).toContain("Select grant for an unnamed principal");
+    expect(boxes.some((label) => label.includes("—"))).toBe(false);
   });
 });

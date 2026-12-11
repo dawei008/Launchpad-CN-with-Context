@@ -374,7 +374,7 @@ def test_the_list_says_where_and_when_never_what(browser, provider, admin, progr
     got = console_credential(browser, provider)
     assert me(program, got["token"]).status_code == 200
     (shown,) = browser.get("/api/auth/api-credentials").json()["credentials"]
-    assert set(shown) == {"id", "name", "prefix", "origin", "client_host",
+    assert set(shown) == {"channel", "id", "name", "prefix", "origin", "client_host",
                           "workspace_id", "user_id", "username", "created_at", "last_used_at",
                           "expires_at", "idle_expires_at"}
     assert shown["last_used_at"] is not None

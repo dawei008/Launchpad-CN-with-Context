@@ -69,6 +69,8 @@ def repo(tmp_path: pathlib.Path) -> pathlib.Path:
     _write(root, "launchpad/backend/uv.lock", UV_LOCK.format(name="launchpad-backend", version=version, kind="editable", path="."))
     _write(root, "launchpad/infra/pyproject.toml", f'[project]\nname = "launchpad-infra"\nversion = "{version}"\n')
     _write(root, "launchpad/infra/uv.lock", UV_LOCK.format(name="launchpad-infra", version=version, kind="virtual", path="."))
+    _write(root, "launchpad/channels/feishu/pyproject.toml", f'[project]\nname = "launchpad-feishu-channel"\nversion = "{version}"\n')
+    _write(root, "launchpad/channels/feishu/uv.lock", UV_LOCK.format(name="launchpad-feishu-channel", version=version, kind="virtual", path="."))
     _write(root, "launchpad/frontend/package.json", f'{{\n  "name": "launchpad-frontend",\n  "version": "{version}"\n}}\n')
     _write(root, "launchpad/frontend/package-lock.json", json.dumps(
         {"name": "launchpad-frontend", "version": version, "lockfileVersion": 3,

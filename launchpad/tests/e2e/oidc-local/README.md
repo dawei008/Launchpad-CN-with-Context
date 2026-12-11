@@ -185,18 +185,55 @@ Not covered: browsers other than Chromium, the keep-alive pass (its interval is 
 `backend/tests/api_access/test_kept_sign_in.py` and the measurements in the contract's §8), and
 everything `delegation.py` lists as standing in for AWS.
 
+## A bot in Feishu that answers as the person who asked
+
+`feishu_bot.py` walks `docs/cn/interfaces/channels.md` on a fresh `./env.sh up` (47 checks,
+about a minute):
+
+```bash
+(cd ../../../channels/feishu && uv sync --frozen)     # once: the channel process's own environment
+./env.sh up
+../../../backend/.venv/bin/python feishu_bot.py
+./env.sh down
+```
+
+What runs beside the environment: a stand-in for the Feishu open platform on loopback
+(`channels/feishu/tests/fake_feishu.py` — the long connection and the message API as the
+platform's own SDK expects them); the channel process itself, `python -m feishu_channel`,
+with the real `lark-oapi` client, connected to the back end's loopback port; the operator's
+ledger command (`backend/scripts/feishu_channel.py`) with the back end's settings; and what
+`delegation.py` stands behind the back end. The public entrance is the product's nginx
+site, so what it refuses is refused here.
+
+The walk: a channel without an organization answers nobody → an unbound sender's question
+goes nowhere and is kept nowhere → the channel key alone invokes nothing, and nothing of
+the channel is served through the entrance → a program may not be called like the bot, and
+neither page finds the other kind's request → a confirmed request hands nothing over
+before a number was shown, on a program's route, with another channel's key, without the
+sender or for another one; twenty-four wrong numbers at once spend it → the binding, the
+turn as that person through the interceptor (`entry: feishu`), the conversation in the
+ledger → a second person; a stored credential taken out of the channel; a credential whose
+binding row is gone → the account bound to a second sender ends the first and tells it →
+groups, strangers, an event delivered three times, a dropped connection, a late event →
+unbinding, revoking, signing out, a disabled account → an account without the channel's
+environment → the operator ends the channel → the record that stays → what the logs hold.
+
+Nothing here reaches Feishu: the platform's side is a stand-in written from the SDK's own
+client. What only the real platform can show is checked on a deployed environment.
+
 ## The user's identity on an Agent's calls to COA
 
 `delegation.py` walks turns from the console to COA's dedicated MCP service with BOTH
 products' code, on the **sealed path** (`docs/cn/interfaces/coa-delegation.md`;
-amendments 17 and 18 of `docs/cn/interfaces/policy-principal-contracts.md`): the
+amendments 17, 18 and 20 of `docs/cn/interfaces/policy-principal-contracts.md`): the
 person's COA token travels sealed inside the hub's principal token and the gateway's
-interceptor puts it on the call.
+interceptor puts it on the call — from section 11 on, encrypted for the data service
+before it is sealed.
 
 | Piece | How |
 |---|---|
 | Backend | Real: it trades the sign-in's refresh token at the real Keycloak once per turn (and again during a turn that outlives its token), seals the token with the gateway's seal key and signs the principal token. It is restarted once with the settings a deployed console host has (the carrier and interceptor switches, the hub's role, the resource map a bootstrap writes). |
-| S3, KMS, IAM, the AgentCore control plane, CloudWatch Logs | Loopback (`aws_local.py`, and `Kms` in `delegation.py`), reached through `AWS_ENDPOINT_URL_<SERVICE>`: the artifacts bucket with the conditional writes the product uses, the hub's signing key, `PutRolePolicy`, one gateway whose `UpdateGateway` replaces its configuration, and the two list operations that say whether the gateway's application logs are delivered (none are). |
+| S3, KMS, IAM, the AgentCore control plane, CloudWatch Logs | Loopback (`aws_local.py`, `kms_local.py`), reached through `AWS_ENDPOINT_URL_<SERVICE>`: the artifacts bucket with the conditional writes the product uses, the hub's signing key, `PutRolePolicy`, one gateway whose `UpdateGateway` replaces its configuration, and the two list operations that say whether the gateway's application logs are delivered (none are). |
 | Attaching the interceptor | Real: `backend/scripts/attach_policy_interceptor.py` — a dry run, `--apply`, later `--detach --apply` and `--apply` again — with the backend's interpreter, settings and ledger. The engine key and the first seal key are made beforehand by the functions the bootstrap stage calls. |
 | Agent runtime | A loopback endpoint that speaks `InvokeAgentRuntime` (`AWS_ENDPOINT_URL_BEDROCK_AGENTCORE`) and runs, per runtime session, the carrier and the SigV4 Gateway transport the deployer renders for that agent — the self-built Harness, the DeepSeek Harness and the plain `zip_runtime` template — signing as the agent's own execution role. |
 | Gateway | Loopback: names the caller by its IAM role and, while the control plane says the function is attached, runs the interceptor Lambda's own code on the request and on the response (`handler.handle`, its bundle reader over S3), then routes by target. Detached, it sends a request on as it came. |
@@ -207,8 +244,8 @@ The agents are written straight into the ledger (there is no AgentCore to deploy
 ```bash
 (cd ../../../../coa && uv sync --frozen --all-packages)   # once; needs coa/smithy-generated
 ./env.sh up
-../../../backend/.venv/bin/python delegation.py     # 52 checks, about six minutes; exit 0 = all pass
-../../../backend/.venv/bin/python delegation.py --full-length-turn   # 54 checks, 17 minutes more
+../../../backend/.venv/bin/python delegation.py     # 82 checks, about eight minutes; exit 0 = all pass
+../../../backend/.venv/bin/python delegation.py --full-length-turn   # 84 checks, 17 minutes more
 ./env.sh down
 ```
 
@@ -237,6 +274,20 @@ What is walked, each once:
   product's command, a Harness turn and a `zip_runtime` turn are each handed a caller
   reference with the reason `interceptor_missing` and no token, COA refuses the call and
   names the reason; attached again, the next turn is sealed again.
+- **The token encrypted for the data service before it is sealed** (amendment 20; section
+  11, `delegation_sealed.py`; the key service is `kms_local.py`: symmetric keys with a key
+  policy, an encryption context and rotation). Until there the hub holds no key of the data
+  service, as an environment before the attach step of 1.0.11. The attach command is given
+  the key (it probes, records, and keeps it through a detach); turns read as the person
+  while the gateway's request, the data service runtime's payload and the agent runtime's
+  payload — what AgentCore would record — hold no token; only the data service's role
+  decrypts; the data service on sealed only (`userTokenForm`, every spelling) refuses a
+  clear token unread; both states of a rollback; a request copied out of the gateway's log
+  presented again in every way, the three the data service must tell apart among them
+  (another person's digest, another use, a key it is not configured for) — and the one
+  that is accepted, stated; the key service failing, the key rotated in flight and
+  replaced. Not walked: the read-only check (`--verify --require-data-key`), which reads
+  the function and the data target; `backend/tests/policy_principal/test_data_key_attach.py`.
 - Nothing of a token, a sealed value or the seal key is in a log, the ledger, a trace record
   or a bundle.
 

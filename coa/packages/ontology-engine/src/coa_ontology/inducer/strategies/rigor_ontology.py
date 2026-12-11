@@ -48,7 +48,7 @@ from coa_ontology.inducer.strategies.base import (
     logical_table_names,
     pascal_names_for,
     pom_segment,
-    r2rml_column_name_supported,
+    r2rml_column_check,
     reference_index,
     resolve_fk_target_identity,
     simple_fk_constraints,
@@ -976,19 +976,7 @@ class RigorOntologyStrategy(InductionStrategy):
         ref_index = reference_index(tables)
         ambiguous_names = ambiguous_target_names(tables)
 
-        warned_unsupported_columns: set[tuple[str, str]] = set()
-
-        def _column_is_supported(table_name: str, column_name: str) -> bool:
-            if r2rml_column_name_supported(column_name):
-                return True
-            warning_key = (table_name, column_name)
-            if warning_key not in warned_unsupported_columns:
-                warned_unsupported_columns.add(warning_key)
-                log.warning(
-                    "r2rml_column_skipped_embedded_quote",
-                    extra={"table": table_name, "column": column_name},
-                )
-            return False
+        _column_is_supported = r2rml_column_check(log)
 
         # Build lookup indices from the proposal graph
         class_by_identity = self._index_classes_by_table(
