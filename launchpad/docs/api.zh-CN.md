@@ -1055,7 +1055,7 @@ codex 角色）。中枢全局；页签位于 Settings → Model Providers（`?v
 | `GET` | `/api/users/stats` | 管理员 | `{total, pending, active, expired, disabled, expiring_soon, registered_last_7d, active_last_7d, registrations, top_domains, valid_days, deletes_identity}`。`expiring_soon` 是剩余不超过 3 天的有效账户数。`registrations` 是最近 14 天每天新建的账户数。`deletes_identity` 说明在这里删除账户时是否同时删除身份源里的账户。 |
 | `GET` | `/api/users/{user_id}/groups` | 管理员 | `{known, groups[]}`——该账户在身份源里所属用户组的名字，当场向身份源的目录查询（不保存、不写入）。`known: false` 表示目录没有答出来（该身份源没有目录、调用失败、账户不在其中，或这个地址在身份源里现在属于另一个账户），此时 `groups` 为空，不等于“不属于任何组”。用户页用它显示账户经用户组得到的数据服务角色。`404 users.not_found` |
 | `PATCH` | `/api/users/{id}` | 管理员 | 以下任意字段：`status`（`pending`\|`active`\|`disabled`；对待审批账户设为 `active` 即批准并启动其有效期）、`role`、`extend_days`、`expires_at`（`null` = 永不过期）、`permissions`（`{permission_key: bool}` 只改写它点名的键；`null` 让账户回到默认权限）、`workspaces` 或 `workspace_ids`（整体替换该账户的环境授权；两个同时发是 422）。未知的键是 422。回这个账户，形状与列表里的一项相同。 |
-| `DELETE` | `/api/users/{id}` | 管理员 | 两边一起删除该账户，否则都不删：过了下面两项保护之后，先删除身份源里的账户，再删除控制台的行。`{"ok": true, "identity": "deleted" \| "absent" \| "unmanaged"}`（`unmanaged`：这个身份源的账户不归控制台删除，只删了控制台账户）。删除自己的行 → `409 users.self_delete`；该行是最后一个有效且未过期的管理员 → `409 users.last_admin`（配置文件中的内置 admin 不计入）；身份源的账户没有删掉时 → `409 users.identity_kept` / `users.identity_function_outdated`，此时什么都不改动。此人在数据服务里的授权由身份源的函数先收回：回答里 `data_grants_revoked` 是条数；此人是某个数据域唯一的所有者 → `409 users.sole_data_owner`（`detail.namespaces`），什么都不改动；函数没有做完 → `503 users.delete_unfinished`，控制台账户保留，授权可能已经收回了一部分或全部，再删除一次即可做完（`cn/interfaces/users-and-ownership.md` §9） |
+| `DELETE` | `/api/users/{id}` | 管理员 | 两边一起删除该账户，否则都不删：过了下面两项保护之后，先删除身份源里的账户，再删除控制台的行。`{"ok": true, "identity": "deleted" \| "absent" \| "unmanaged"}`（`unmanaged`：这个身份源的账户不归控制台删除，只删了控制台账户）。删除自己的行 → `409 users.self_delete`；该行是最后一个有效且未过期的管理员 → `409 users.last_admin`（配置文件中的内置 admin 不计入）；身份源的账户没有删掉时 → `409 users.identity_kept` / `users.identity_function_outdated`，此时什么都不改动。此人在数据服务里的授权由身份源的函数先收回：回答里 `data_grants_revoked` 是条数；此人是某个数据域唯一的所有者 → `409 users.sole_data_owner`（`detail.namespaces`），什么都不改动；函数没有做完 → `503 users.delete_unfinished`，控制台账户保留，授权可能已经收回了一部分或全部，再删除一次即可做完。账户删掉之后，各 Agent 记下的此人的记忆一并删除：回答里的 `memory: {actors, objects, records, failed}`（有记忆底座的环境）是删掉的数量，`failed` 列出没删掉的部分，账户仍然是已删除（`cn/interfaces/users-and-ownership.md` §9） |
 | `GET` | `/api/users/applications?offset=&limit=&q=` | 管理员 | 在身份源等待审批的申请的一页，按登录名排（`limit` 1 到 100，默认 50；`q` 只留登录名里含这段文字的）：`{items: [{id, username, contact_email, applied_at, source, approvable, problem}], total, offset, limit, unclassified, unclassified_total, groups, registration: {open, reason}}`。`total` 是一共有多少条在等（带 `q` 时是对得上的条数）。身份栈比控制台旧时是 `409 applications.function_outdated`。 |
 | `POST` | `/api/users/applications/reject` | 管理员 | 请求体 `{applications: [{id, username}]}`，1 到 100 条，每条一次。一次拒绝这些申请：`{rejected, not_found, refused}`，每项是 `{id, username}` 的列表；`refused` 里的每条带 `why`（身份源留下了这一条）。 |
 | `POST` | `/api/users/applications/{application_id}/approve` | 管理员 | 请求体 `{groups?, workspace_ids?, extend_days?, expires_at?, permissions?}`。未知的键是 422。在身份源批准这份申请，同时建好已批准的控制台账户，并回这个账户。 |
@@ -1118,3 +1118,27 @@ codex 角色）。中枢全局；页签位于 Settings → Model Providers（`?v
 - `auth.forbidden`（403）。成员会话访问了管理员的接口。
 - `auth.permission_required`（403）。`detail.permission` 是缺少的成员权限。
 - `users.not_found`（404）。路径里的 id 没有对应的账户。
+
+## 控制台数据授权 API / Console Data Grants API
+
+数据域的“权限”页自己向数据服务发授权请求。只有一种情况经过控制台后端：读不了控制台账户列表的人（不是控制台管理员的数据域所有者）按登录名给一个人授权。页面不知道这个账户有没有邮箱，而数据服务认一个人用的是这个人令牌上的地址：有邮箱的是邮箱，没有邮箱的是身份源编出来的地址。所以由后端查这个登录名，再以调用者的身份发授权（`services/login_grants.py`）。
+
+| 方法 | 路径 | 鉴权 | 结果 |
+|---|---|---|---|
+| `POST` | `/api/data-grants/{namespace_id}/by-login` | 会话 | 请求体 `{login, role, table_allowlist?, column_denylist?, allowed_metrics?}`（`login` 里不能有 `@` 和空白，多出的键回 422），请求头 `X-Launchpad-Data: 1`。后端找到控制台用户名是 `login` 的有效账户，用账户的地址作主体、用调用者自己的数据令牌，向数据服务发 `namespace_id` 上的 `CreateGrant`。每项限制照原样发：空的 `table_allowlist`、`allowed_metrics` 到了数据服务还是空列表，数据服务读作“一个都不许”。数据服务怎么判页面自己发的授权，就怎么判这一条。只有数据服务回 201 并带着它写下的授权时才回 `201 {granted: true}`，数据服务的回答一概不转：授权记录里有主体，授权编号也是数据服务用主体拼出来的。 |
+
+回答里从不出现地址。没有有效账户用的登录名（没有这个账户、等待批准、已停用、已过期）回同一个答复。这时数据服务也会被问一次：以调用者的身份，发一个不带主体、不带角色的 `CreateGrant`。数据服务的入口先问授权器，再读请求体。所以在这个数据域上没有授权权的人得到的是授权器的拒绝，和登录名对得上时一字不差，分不出两种情况。有授权权的人得到的是处理函数的 400（它在写任何东西之前就拒了），后端这时回 `422 data_grants.login_unknown`。
+
+在一个数据域上有授权权的人，能用这条路把登录名变成这个人的地址：授权之后，数据域的成员列表里列着主体，能查看这个数据域的人都读得到。这是这条路本来要做的事，下面的计数给它设了上限。
+
+登录名指账户在控制台里的用户名。用自带的身份源时，就是这个人登录时输入的名字。接别的身份源时，控制台可能在第一次登录时改过它（取 `@` 前面的部分，重名再加 `-2`），这个人自己的页面上写着控制台用的名字。
+
+请求直接发给主机上 nginx 转发数据页面的那个入口，不经代理，也不跟随重定向：除了数据服务写下授权的那一种应答，别的都算拒绝。每次调用都计数：每个账户十分钟 30 次。每次调用在 `launchpad.data_grants` 日志里记一行：调用者的账户编号、数据域、登录名和结果，换不到调用者的令牌、连不上数据服务时也记。这一行不记地址，不记令牌。
+
+- `data_grants.login_unknown`（422）。没有有效账户用这个登录名（`detail.login`）。
+- `data_grants.refused`（数据服务回的状态码，否则 502）。数据服务拒绝了授权，说明文字是数据服务的，万一里面有主体就去掉。
+- `data_grants.rate_limited`（429）。调用者十分钟里已经调了 30 次。
+- `data_grants.sign_in_again`（409）。数据服务两次都不接受调用者的登录。重新登录就行，控制台的会话不受影响。
+- `data_grants.unavailable`（503）。这台主机没有数据页面，或者连不上数据服务。
+- `data_pages.no_identity`（403）。内置管理员在身份源没有账户。
+- `data_pages.cross_site`（403）。请求不是控制台自己的页面发的。

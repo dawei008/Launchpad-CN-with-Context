@@ -52,6 +52,9 @@ ECR_REPO = f"arn:{PARTITION}:ecr:{REGION}:{ACCOUNT}:repository/launchpad-agents-
 #: `put_role_policy` and is not listed fails `test_every_module_that_writes_a_role_is_read`.
 POLICY_BUILDERS = (
     "services/agent_iam.py",
+    # rewrites the memory statements of a role an earlier release made (the operator's
+    # narrowing step): the document is `agent_iam`'s, with fewer actions on less
+    "services/memory_access.py",
     "services/workspace_iam.py",
     "services/identity_scope.py",
     "services/policy_interceptor.py",
@@ -206,6 +209,7 @@ def _spec(**over: Any) -> AgentSpec:
     return AgentSpec(**{**base, **over})
 
 
+AGENT_ID = "0123456789abcdef0123456789abcdef"   # a memory grant is one agent's
 AGENT_SPECS = {
     "plain": {},
     "no memory": {"memory": {"short_term": False, "long_term": False}},
@@ -226,7 +230,8 @@ AGENT_SPECS = {
 
 @pytest.mark.parametrize("which", sorted(AGENT_SPECS))
 def test_an_agents_capability_policy_is_inside_the_boundary(which):
-    document = agent_iam.policy_document(_spec(**AGENT_SPECS[which]), CTX)
+    document = agent_iam.policy_document(
+        _spec(**AGENT_SPECS[which]), CTX, agent_id=AGENT_ID)
     assert document["Statement"], which
     assert outside(document) == []
 
@@ -236,8 +241,10 @@ def test_the_spec_matrix_reaches_every_statement_the_capability_policy_can_hold(
     produces, against the Sids the builder's source can produce. A new statement added to
     `policy_document` without a spec here is checked by its actions alone (the static test)
     — this says so by name instead of passing silently."""
-    emitted = {s["Sid"] for which in AGENT_SPECS
-               for s in agent_iam.policy_document(_spec(**AGENT_SPECS[which]), CTX)["Statement"]}
+    emitted = {
+        s["Sid"] for which in AGENT_SPECS
+        for s in agent_iam.policy_document(
+            _spec(**AGENT_SPECS[which]), CTX, agent_id=AGENT_ID)["Statement"]}
     source = (APP / "services" / "agent_iam.py").read_text(encoding="utf-8")
     start = source.index("def _tool_auth_statements")
     end = source.index("# ─── the evaluation worker's execution role")
@@ -315,14 +322,14 @@ def test_what_is_outside_the_boundary_is_reported_not_swallowed():
     unsuffixed = f"launchpad-artifacts-{ACCOUNT}-{REGION}"   # a name without a suffix
     foreign = dataclasses.replace(CTX, artifacts_bucket=unsuffixed)
     leaks = outside(agent_iam.policy_document(
-        _spec(skills=[f"s3://{unsuffixed}/skills/alpha/"]), foreign))
+        _spec(skills=[f"s3://{unsuffixed}/skills/alpha/"]), foreign, agent_id=AGENT_ID))
     assert {sid for sid, _a, _r in leaks} >= {"SkillBundleObjects", "SkillBundleList"}
     other_env = dataclasses.replace(
         CTX, memory_domain_arn=f"arn:{PARTITION}:es:{REGION}:{ACCOUNT}:domain/lp-memory-"
                                f"{REGION}-zz")
     leaks = outside(agent_iam.policy_document(
-        _spec(memory={"short_term": True, "long_term": True}), other_env))
-    assert {sid for sid, _a, _r in leaks} == {"MemorySearch"}
+        _spec(memory={"short_term": True, "long_term": True}), other_env, agent_id=AGENT_ID))
+    assert {sid for sid, _a, _r in leaks} == {"MemorySearch", "MemoryRecordRead"}
 
 
 # ---------------------------------------------------------------------------

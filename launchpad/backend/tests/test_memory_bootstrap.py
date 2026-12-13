@@ -1,5 +1,6 @@
 """Hub + workspace memory substrate bootstrap: resource mapping and the idempotent
-OpenSearch FGAC provisioning (ensure_memory_substrate, map_agent_role)."""
+OpenSearch FGAC provisioning (ensure_memory_substrate). An agent's own security role on
+the index: `tests/test_memory_agent_scope.py`."""
 
 from pathlib import Path
 
@@ -64,10 +65,15 @@ def _server_normalized_role(body: dict) -> dict:
 
 
 class SecOS(FakeOpenSearch):
-    """FakeOpenSearch + the two security-plugin endpoints (GET 404 → PUT). The
-    roles endpoint's GET response is server-normalized (`_server_normalized_role`)
-    the way real OpenSearch's would be; the rolesmapping endpoint echoes verbatim,
-    since that is a plain `{"users": [...]}` document the plugin does not augment."""
+    """FakeOpenSearch + the two security-plugin endpoints (GET 404 → PUT), answering the
+    way the real plugin does. The roles endpoint's GET is server-normalized
+    (`_server_normalized_role`); the rolesmapping endpoint's GET adds `reserved`, `hidden`
+    and the empty `hosts` / `backend_roles` / `and_backend_roles` lists beside `users`; and
+    a PUT that hands one of the read-only keys back is refused with 400 — a stand-in that
+    echoed a mapping as it was written let a PUT of the read-back mapping pass that every
+    real domain refuses."""
+
+    READ_ONLY = ("reserved", "hidden", "static")
 
     def __init__(self):
         super().__init__()
@@ -81,8 +87,14 @@ class SecOS(FakeOpenSearch):
                     live = self.security[path]
                     if "/api/roles/" in path:
                         live = _server_normalized_role(live)
+                    else:
+                        live = {"hosts": [], "users": [], "backend_roles": [],
+                                "and_backend_roles": [], "reserved": False, "hidden": False,
+                                **live}
                     return {path.rsplit("/", 1)[-1]: live}
                 raise core.OpenSearchError(404, "not found")
+            if any(key in (body or {}) for key in self.READ_ONLY):
+                raise core.OpenSearchError(400, "Invalid configuration")
             self.security[path] = body
             return {"status": "CREATED"}
         return self.mapping_request(method, path, body) or {}
@@ -94,7 +106,6 @@ def test_ensure_memory_substrate_creates_then_reuses():
     kw = dict(
         exec_role_arn="arn:aws-cn:iam::111:role/exec",
         extractor_role_arn="arn:aws-cn:iam::111:role/extractor",
-        agent_role_pattern="arn:aws-cn:iam::111:role/launchpad-agent-*",
         log=log.append,
     )
     out = mb.ensure_memory_substrate(os_, **kw)
@@ -112,10 +123,10 @@ def test_ensure_memory_substrate_creates_then_reuses():
     assert "indices_all" in role["index_permissions"][0]["allowed_actions"]
     assert set(role["cluster_permissions"]) == {"cluster_composite_ops", "cluster_monitor"}
     assert os_.security["/_plugins/_security/api/rolesmapping/launchpad_memory_rw_t1"] == {
+        # the shared role and the extraction function: no agent role, by pattern or by name
         "users": [
             "arn:aws-cn:iam::111:role/exec",
             "arn:aws-cn:iam::111:role/extractor",
-            "arn:aws-cn:iam::111:role/launchpad-agent-*",
         ]
     }
     again = mb.ensure_memory_substrate(os_, **kw)
@@ -125,35 +136,23 @@ def test_ensure_memory_substrate_creates_then_reuses():
     assert len([r for r in os_.requests if r[0] == "PUT"]) == 2  # no second PUT
 
 
-def test_map_agent_role_appends_once():
-    os_ = SecOS()
-    mb.ensure_memory_substrate(
-        os_, exec_role_arn="e", extractor_role_arn="x", agent_role_pattern="p", log=lambda m: None
-    )
-    mb.map_agent_role(os_, "arn:aws-cn:iam::111:role/launchpad-agent-a-1234")
-    mb.map_agent_role(os_, "arn:aws-cn:iam::111:role/launchpad-agent-a-1234")
-    assert os_.security["/_plugins/_security/api/rolesmapping/launchpad_memory_rw_t1"]["users"] == [
-        "e",
-        "x",
-        "p",
-        "arn:aws-cn:iam::111:role/launchpad-agent-a-1234",
-    ]
+OTHER_WORKSPACE = "arn:aws-cn:iam::111:role/launchpad-exec-second-workspace"
+MAPPING = "/_plugins/_security/api/rolesmapping/launchpad_memory_rw_t1"
 
 
-def test_ensure_memory_substrate_preserves_fallback_mapped_roles():
-    """An agent role `map_agent_role` appended between bootstrap runs must
-    survive the next `ensure_memory_substrate` pass — the mapping is a superset
-    check, not exact equality, so it must be reported `reused` with zero PUTs."""
+def test_ensure_memory_substrate_preserves_what_another_workspace_mapped():
+    """Another workspace of the environment maps its own execution role through the same
+    call; that entry must survive this workspace's next pass — the mapping is a superset
+    check, not exact equality, so it is reported `reused` with zero PUTs."""
     os_ = SecOS()
-    kw = dict(exec_role_arn="e", extractor_role_arn="x", agent_role_pattern="p", log=lambda m: None)
+    kw = dict(exec_role_arn="e", extractor_role_arn="x", log=lambda m: None)
     mb.ensure_memory_substrate(os_, **kw)
-    mb.map_agent_role(os_, "arn:aws-cn:iam::111:role/launchpad-agent-extra")
+    os_.security[MAPPING]["users"].append(OTHER_WORKSPACE)
     puts_before = len([r for r in os_.requests if r[0] == "PUT"])
 
     out = mb.ensure_memory_substrate(os_, **kw)
 
-    mapping = os_.security["/_plugins/_security/api/rolesmapping/launchpad_memory_rw_t1"]
-    assert "arn:aws-cn:iam::111:role/launchpad-agent-extra" in mapping["users"]
+    assert OTHER_WORKSPACE in os_.security[MAPPING]["users"]
     assert "role mapping launchpad_memory_rw_t1" in out["reused"]
     assert "role mapping launchpad_memory_rw_t1" not in out["created"]
     assert len([r for r in os_.requests if r[0] == "PUT"]) == puts_before
@@ -162,24 +161,43 @@ def test_ensure_memory_substrate_preserves_fallback_mapped_roles():
 def test_ensure_memory_substrate_unions_a_missing_entry_without_dropping_live_ones():
     """A live mapping that drifted to miss one desired entry (e.g. the extractor
     role) is repaired by PUTting the union of what is live and what is desired —
-    never by overwriting with just the desired three, which would drop whatever
-    `map_agent_role` had already added."""
+    never by overwriting with just the desired two, which would drop what another
+    workspace's pass had added."""
     os_ = SecOS()
-    kw = dict(exec_role_arn="e", extractor_role_arn="x", agent_role_pattern="p", log=lambda m: None)
+    kw = dict(exec_role_arn="e", extractor_role_arn="x", log=lambda m: None)
     mb.ensure_memory_substrate(os_, **kw)
-    mb.map_agent_role(os_, "arn:aws-cn:iam::111:role/launchpad-agent-extra")
-    path = "/_plugins/_security/api/rolesmapping/launchpad_memory_rw_t1"
-    os_.security[path]["users"] = ["e", "p", "arn:aws-cn:iam::111:role/launchpad-agent-extra"]
+    os_.security[MAPPING]["users"] = ["e", OTHER_WORKSPACE]
 
     out = mb.ensure_memory_substrate(os_, **kw)
 
-    assert set(os_.security[path]["users"]) == {
-        "e",
-        "p",
-        "x",
-        "arn:aws-cn:iam::111:role/launchpad-agent-extra",
-    }
+    assert set(os_.security[MAPPING]["users"]) == {"e", "x", OTHER_WORKSPACE}
     assert "role mapping launchpad_memory_rw_t1" in out["created"]
+
+
+def test_a_mapping_that_misses_an_entry_is_written_without_the_keys_the_server_added():
+    """A live `GET …/rolesmapping/<role>` comes back with `reserved`, `hidden` and the
+    empty `hosts` / `backend_roles` lists beside `users`, and a PUT that carries `reserved`
+    or `hidden` is refused with 400 (`SecurityApi` answers like OpenSearch 2.19 was read to
+    answer). The union that repairs a mapping is written from the live one: it must not
+    hand those keys back — or the first mapping that needs a repair (another workspace's
+    execution role, an entry somebody took out) fails the memory stage for good."""
+    from tests.memory_fakes import SecurityApi
+
+    api = SecurityApi()
+    kw = dict(exec_role_arn="e", extractor_role_arn="x", log=lambda m: None)
+    mb.ensure_memory_substrate(api, **kw)
+    api.security[MAPPING] = {"users": ["e", OTHER_WORKSPACE], "backend_roles": ["ops"]}
+    assert set(api.request("GET", MAPPING)[MAPPING.rsplit("/", 1)[-1]]) >= {"reserved", "hidden"}
+
+    out = mb.ensure_memory_substrate(api, **kw)
+
+    assert api.security[MAPPING] == {"users": ["e", OTHER_WORKSPACE, "x"],
+                                     "backend_roles": ["ops"]}
+    assert "role mapping launchpad_memory_rw_t1" in out["created"]
+    # a second workspace of the environment maps its own role the same way
+    mb.ensure_memory_substrate(api, exec_role_arn="second", extractor_role_arn="x",
+                               log=lambda m: None)
+    assert api.security[MAPPING]["users"] == ["e", OTHER_WORKSPACE, "x", "second"]
 
 
 def test_security_role_matches_a_server_normalized_and_reordered_live_body():
@@ -206,7 +224,7 @@ def test_ensure_memory_substrate_second_pass_is_all_reused_with_zero_puts():
     must report everything `reused` on the second pass and issue zero PUTs — a
     byte-for-byte comparison would PUT the security role on every re-run."""
     os_ = SecOS()
-    kw = dict(exec_role_arn="e", extractor_role_arn="x", agent_role_pattern="p", log=lambda m: None)
+    kw = dict(exec_role_arn="e", extractor_role_arn="x", log=lambda m: None)
     mb.ensure_memory_substrate(os_, **kw)
     puts_before = len([r for r in os_.requests if r[0] == "PUT"])
 

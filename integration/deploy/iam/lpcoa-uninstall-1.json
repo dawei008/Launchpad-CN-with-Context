@@ -202,7 +202,6 @@
         "ecs:ListServices",
         "ecs:ListTaskDefinitionFamilies",
         "ecs:ListTaskDefinitions",
-        "es:DescribeDomain",
         "events:ListRules",
         "events:ListTargetsByRule",
         "glue:GetCatalogs",

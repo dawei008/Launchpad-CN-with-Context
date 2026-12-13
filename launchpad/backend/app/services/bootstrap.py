@@ -231,6 +231,26 @@ def retire_shared_replay_partitions(
     return replay_memory_retired.retire(workspaces, log=log, delete=delete)
 
 
+def register_memory_senders(log: Callable[[str], None] = print) -> dict[str, int] | None:
+    """The sender entry of every agent with memory on (`memory_access.register_senders`).
+    Never fails the bootstrap: `None` when the ledger could not be read."""
+    from app.core.db import SessionLocal
+    from app.services import memory_access
+
+    try:
+        db = SessionLocal()
+        try:
+            counts = memory_access.register_senders(db, log)
+        finally:
+            db.close()
+    except Exception as exc:  # noqa: BLE001 — the operator's step registers them too
+        log(f"memory extraction: senders not registered ({type(exc).__name__})")
+        return None
+    log(f"memory extraction senders: {counts['registered']} registered · "
+        f"{counts['unchanged']} unchanged · {counts['failed']} failed")
+    return counts
+
+
 def ensure_local_registry_backend() -> None:
     """The bootstrap CLI is not the API process, so no registry backend is registered:
     bring the ledger up and install the local backend when missing. Shared by every
@@ -637,7 +657,6 @@ def run_bootstrap(
     # --- CN memory/KB ---
     # The self-hosted Memory substrate is the launchpad-memory stack. Absent
     # stack ⇒ the console degrades (memory.not_provisioned) instead of failing bootstrap.
-    from app.services import agent_iam
     from app.services import memory_bootstrap as mb
     from app.services.memory_selfhosted import store_id_for
 
@@ -679,7 +698,6 @@ def run_bootstrap(
                 os_http,
                 exec_role_arn=outputs["AgentExecutionRoleArn"],
                 extractor_role_arn=memory_res["memory_extractor_role_arn"],
-                agent_role_pattern=hub.arn("iam", agent_iam.agent_role_pattern(), region=""),
                 log=print,
             ))
         except Exception as exc:  # noqa: BLE001 — degrade by contract, never abort
@@ -737,6 +755,11 @@ def run_bootstrap(
                     config = write_config(
                         {"resources": {**memory_res, "memory_unavailable_reason": ""}}
                     )
+                    # the substrate is in use and the extraction function of this release
+                    # is live whatever step of the stage failed: without their entries the
+                    # agents deployed before this run would have every message redelivered
+                    # into the dead-letter queue (see the `else` below)
+                    memory_summary["senders"] = register_memory_senders(log=print)
                 else:
                     # The stack exists but the FGAC endpoint could not be reached or
                     # authorized and the probe agrees — degrade like the stack-absent
@@ -752,6 +775,10 @@ def run_bootstrap(
             memory_summary.update(substrate)
             memory_summary["endpoint"] = memory_res["memory_os_endpoint"]
             config = write_config({"resources": memory_res})
+            # the extraction function acts on a message only from a registered sender
+            # (`services/memory_access.py`): the agents deployed before this run get their
+            # entry here. It adds; what narrows an agent's role is the operator's step.
+            memory_summary["senders"] = register_memory_senders(log=print)
     # --- end CN memory/KB ---
 
     # --- CN evaluation worker ---

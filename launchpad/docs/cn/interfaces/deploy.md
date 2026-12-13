@@ -547,7 +547,10 @@ Rules:
   `launchpad_memory_rw_<env>` whose index permissions cover exactly that
   prefix — `backend/tests/test_index_naming.py` proves no environment's role
   matches another's indices. Generated agents and the extractor Lambda learn
-  the prefix from `LAUNCHPAD_ENV_NAME`.
+  the prefix from `LAUNCHPAD_ENV_NAME`. That role is the hub's and the extraction
+  function's; an agent with memory has a read-only role of its own there,
+  `launchpad_memory_agent_<env>_<agent id>` (`memory-backend.md`, "What an agent's role
+  may do with memory").
 * **The IAM patterns end in the name.** The ops role's resource patterns carry the
   suffix at their end (`repository/launchpad-*-<EnvName>`,
   `project/launchpad-*-<EnvName>`, `launchpad-memory-extract-*-<EnvName>`; roles by
@@ -1973,6 +1976,29 @@ All console users reach the entry from ONE address
 (the host's), so the entry's per-address connection limit is shared by everyone using the
 data pages; the limits above keep the console below it.
 
+**The back end sends one request itself, a grant by login name.** A data domain's
+Permissions page that cannot read the console's accounts (a data domain's owner who is not
+a console administrator) cannot tell whether a login name's account has a mailbox. The
+entry knows the person by the address on their token. So such a grant goes to
+`POST /api/data-grants/{namespace_id}/by-login` (`services/login_grants.py`, the route in
+`docs/api.md`). The back end finds the active account with that login name in the ledger.
+It posts the page's `CreateGrant` to `<entry>/api/namespaces/{namespace_id}/grants` with
+the account's address as the principal and the caller's token from `token_for` above, and
+trades once more on the entry's 401, as the pages' retry does. The entry's origin comes from
+the same `data-pages.env` nginx is rendered from (`Settings.data_pages_dir`). The entry CA is
+`oidc_ca_bundle`, the same file. The request leaves from the host's own address, as nginx's
+do, with no proxy, and a redirect is not followed. COA decides the grant as it decides the
+page's own. Only COA's 201 with the grant it wrote counts as granted. The answer is
+`{granted: true}` and nothing of COA's answer, since the grant and its id (COA builds it
+from the key) both name the principal. For a login name no active account has, the back
+end posts a `CreateGrant` without a principal and a role, as the caller. The entry asks the
+authorizer before it reads a body (`coa_entry.api_auth`), so a caller who may not grant there
+gets the authorizer's 403, the same as for a known name. A caller who may grant gets the
+handler's 400, written before any table is touched, and the back end answers 422. On COA's
+side such a call leaves the authorizer's decision line and the entry's request line with
+status 400 or 403, and no grant. Every call counts, 30 per account in ten minutes, and is a
+line of the `launchpad.data_grants` log.
+
 ### 11.1 What nginx sends (`infra/ec2/nginx-site.sh`)
 
 Every response of every location (`/api/`, `/v1/`, `/assets/`, the SPA) carries, on every status
@@ -2717,6 +2743,50 @@ partition (both spellings are allowed); whether a role that carries a boundary i
 without removing the boundary first; that the pinned CDK CLI assumes nothing but the deploy
 and file-publishing roles for this app; that AgentCore, Lambda and CodeBuild make no call
 on the caller's behalf that the narrowed S3 and CloudFormation statements refuse.
+
+### 14.5 Agent roles made before an agent's role was confined to its own memory
+
+A release up to 1.0.11 gave every agent with memory on the whole memory store in S3 and
+mapped every agent role to the memory index's read-write role. This release's deploys
+write the confined grant (`memory-backend.md`, "What an agent's role may do with
+memory"); the roles and the mapping an earlier release wrote stay as they are until the
+operator narrows them, on the console host:
+
+```bash
+sudo scripts/agent-memory.sh narrow            # read-only: what would change, per agent
+sudo scripts/agent-memory.sh narrow --apply    # change it
+sudo scripts/agent-memory.sh narrow            # read back: "nothing to change", exit status 0
+```
+
+The list names every agent whose role carries a memory grant, with the memory statements
+of its role as they are and as they will be, whether its own role on the index and its
+entry as a sender of extraction messages exist, and the agent roles the read-write mapping
+still names — and any index role whose agent is gone or no longer has a memory grant.
+`--apply` writes, per agent, the index role and the sender entry and then the narrowed
+policy, removes those leftover index roles, and takes the agent roles out of the mapping
+last — only when every agent has its own index role. No agent is deployed again and no runtime is touched. A
+step that cannot be done is listed with its reason (`AccessDenied` on the role policy: the
+role does not carry this environment's permissions boundary, §14.4 — deploying that agent
+again makes the role anew) and the others go on; the exit status is 1 while anything is
+left. The bootstrap of every update registers the sender entries by itself (they add
+nothing to a role); it narrows nothing.
+
+What the step cannot narrow it lists and does not pass over: an agent with memory on
+whose runtime uses the shared execution role (`per_agent_execution_roles` off, or the
+agent was published while it was off) is under `NOT NARROWED`, and the exit status stays 1
+while there is one or while the switch is off — that agent's role still reaches the whole
+store, and its long-term memory is no longer written. Per-agent roles on and the agent
+published again is the way out. `backend/scripts/migrate_agent_roles.py` lists the same
+agents for an environment without memory; it exits 1 when a runtime's role could not be
+read. What "nothing to change" does NOT say is how far reading on the shared index is
+confined: that is the engine's, measured per service software (`memory-backend.md`, "What
+stays possible"; the upgrade checklist has the operator read the domain's version).
+
+Two more commands of the same script are about memory filed under a user name that no
+account has (an account deleted before deleting an account removed its memory):
+`sudo scripts/agent-memory.sh unowned` lists it and deletes nothing;
+`sudo scripts/agent-memory.sh forget --user-name <name>` counts what one such name holds
+and, with `--apply`, deletes it — refused while an account of that name exists.
 
 ## 15. The Gateway interceptor and the person's data token
 

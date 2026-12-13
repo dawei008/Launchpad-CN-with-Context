@@ -77,7 +77,7 @@ export function useUserActions(onChanged: () => void) {
     setBusyId(user.id);
     setDeleteError(null);
     try {
-      const { identity, data_grants_revoked: revoked } = await api.deleteUser(user.id);
+      const { identity, data_grants_revoked: revoked, memory } = await api.deleteUser(user.id);
       // what became of the account at the identity provider is part of the answer
       const key =
         identity === "deleted"
@@ -87,7 +87,14 @@ export function useUserActions(onChanged: () => void) {
             : "usersPage.deletedConsoleOnly";
       // and so is what became of the person's grants in the data service, when there were any
       const grants = revoked ? ` ${t("usersPage.deletedDataGrants", { count: revoked })}` : "";
-      toast("success", `${t(key, { username: user.username })}${grants}`);
+      // and what agents remembered about the person: removed with the account, or — the
+      // account is gone all the same — what could not be removed, which is said as an error
+      const kept = memory?.failed.length
+        ? ` ${t("usersPage.deletedMemoryKept", { detail: memory.failed.join("; ") })}`
+        : "";
+      const remembered =
+        memory && memory.actors > 0 && !kept ? ` ${t("usersPage.deletedMemory", { count: memory.actors })}` : "";
+      toast(kept ? "error" : "success", `${t(key, { username: user.username })}${grants}${remembered}${kept}`);
       onChanged();
       return true;
     } catch (err) {

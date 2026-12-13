@@ -168,3 +168,14 @@ def security_role_name(env_name: str | None = None) -> str:
     """`launchpad_memory_rw_<env>` (OpenSearch role names allow `_`, and the base already
     uses it)."""
     return f"{SECURITY_ROLE_BASE}_{_env(env_name)}"
+
+
+AGENT_SECURITY_ROLE_BASE = "launchpad_memory_agent"
+
+
+def agent_security_role_name(agent_id: str, env_name: str | None = None) -> str:
+    """`launchpad_memory_agent_<env>_<agent id>`: the security role of ONE agent on the
+    memory index (read-only, with document-level security on its own actors' records)."""
+    if not re.fullmatch(r"[A-Za-z0-9-]+", agent_id or ""):
+        raise ValueError("an agent's security role is named after its id")
+    return f"{AGENT_SECURITY_ROLE_BASE}_{_env(env_name)}_{agent_id}"

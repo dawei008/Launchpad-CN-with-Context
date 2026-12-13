@@ -21,7 +21,8 @@
     coa-synth      COA：宁夏区整套合成（不带凭证，占位地址）；再按部署工具允许的最长名字合成，查名字长度等 ［重］
     lp-setup       Launchpad：按锁文件装依赖                               ［重］
     lp-verify      Launchpad：make verify（含并入的数据页面的测试）；再按最长的环境名合成，查名字长度等；
-                   再在这个检出的控制台和真的 Keycloak 上走数据服务验收里由浏览器走的几项（要 Docker） ［重］
+                   再在这个检出的控制台和真的 Keycloak 上走数据服务验收里由浏览器走的几项（要 Docker）；
+                   再跑这个检出里随内部测试带着的门禁步骤（公开副本不带内部测试，那里一步也没有） ［重］
 分组：light = 前五段；coa = 六个 coa- 段；launchpad = 两个 lp- 段。
 
 重的段经排队脚本跑（一台机器上几个工作区同时跑门禁时不互相挤占）：排队脚本取自环境变量
@@ -49,6 +50,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import functools
 import json
 import os
 import re
@@ -122,6 +124,24 @@ def _pytest(*paths: str) -> tuple[Step, ...]:
                  for path in paths)
 
 
+_INTERNAL_STEP = "{product}/**/tests/internal/*/gate.sh"     # git 的 glob 写法：** 跨任意多层目录，* 只在一层之内
+
+
+@functools.lru_cache(maxsize=None)
+def _internal_steps(product: str) -> tuple[Step, ...]:
+    """这个检出里随内部测试一起带着的门禁步骤：产品目录下某个内部测试目录的下一层、被 git 跟踪的 gate.sh，
+    一个脚本一步，步骤名是它所在目录的名字。内部测试的目录不进公开副本，所以那里一步也没有，这一段照常算数。
+    每一步都可以说“没跑”（退出 77：缺它要的东西）；那时它那一段记为 skipped，不算通过。"""
+    listed = subprocess.run(["git", "-C", str(REPO), "ls-files", "--", f":(glob){_INTERNAL_STEP.format(product=product)}"],
+                            capture_output=True, text=True)
+    if listed.returncode != 0:
+        if (REPO / ".git").exists():        # 是个检出而 git 答不上来：不能当成“这里没有内部步骤”悄悄少跑
+            raise RuntimeError(f"git ls-files 失败（退出码 {listed.returncode}）：{listed.stderr.strip()[:200]}")
+        return ()                           # 不是 git 检出的树（导出时的临时目录）：没有内部测试，也就没有步骤
+    paths = sorted(line for line in listed.stdout.splitlines() if line)
+    return tuple(Step(f"internal: {Path(path).parent.name}", ("bash", path), may_skip=True) for path in paths)
+
+
 def sections() -> tuple[Section, ...]:
     """全部的段，按固定顺序。{out} 和 {tmp} 在运行时换成输出目录和临时目录。"""
     mise = ("mise", "exec", "--")
@@ -174,6 +194,7 @@ def sections() -> tuple[Section, ...]:
             _at_the_longest_names("launchpad"),
             # 在 make verify 构建的控制台上走：coa/e2e-cn/tests 的替身是手写的，验收的各项只在这里碰到控制台本身
             Step("console walk", ("bash", "coa/e2e-cn/tests/console_local/gate.sh"), may_skip=True),
+            *_internal_steps("launchpad"),
         ), heavy=True, needs="lp-setup", env="launchpad"),
     )
 

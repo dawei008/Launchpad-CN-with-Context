@@ -23,7 +23,7 @@ import pytest
 from strands.hooks import AfterInvocationEvent
 
 from app.services import opensearch_http as core
-from tests.memory_fakes import FakeChat
+from tests.memory_fakes import FakeChat, sent_by_agent
 from tests.test_memory_runtime import MEM_ENV, SPEC
 from tests.test_memory_runtime import _load as load_runtime
 
@@ -112,8 +112,12 @@ def test_a_knowledge_base_message_left_on_the_queue_is_dropped_beside_a_memory_o
     caplog.set_level(logging.INFO, logger="launchpad.memory_extractor")
     left = {"kind": kind, "kb_id": "KBAAA", "ds_id": "DS1", "job_id": "j1",
             "uri": "s3://bkt/kb/KBAAA/docs/a.md"}
-    event = {"Records": [{"messageId": "m-kb", "body": json.dumps(left)},
-                         {"messageId": "m-mem", "body": json.dumps(message)}]}
+    blocks = [message[name] for name in ("extract_model", "embedding") if name in message]
+    event = sent_by_agent(
+        monkeypatch, deps.s3, MEM_ENV["LAUNCHPAD_MEMORY_BUCKET"], ACTOR.split("__")[0],
+        {"Records": [{"messageId": "m-kb", "body": json.dumps(left)},
+                     {"messageId": "m-mem", "body": json.dumps(message)}]},
+        providers=tuple((b["credential_provider"], b["base_url"]) for b in blocks))
     # neither is redelivered: the knowledge-base one cannot be done any more
     assert handler.lambda_handler(event, None) == {"batchItemFailures": []}
     outcomes = {r.getMessage().split()[0]: r.getMessage() for r in caplog.records

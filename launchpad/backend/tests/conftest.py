@@ -443,6 +443,21 @@ def hermetic_registry_search(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def hermetic_login_grants(monkeypatch):
+    """A grant by login name is sent to COA's entry (`services/login_grants.py`) — an HTTPS
+    call. The suite has no entry: the call fails as an unreachable one would, and the count
+    of calls starts empty. `tests/coa_delegation/test_grant_by_login.py` puts a stand-in
+    entry there."""
+    from app.services import login_grants
+
+    def no_entry(*_args, **_kwargs):
+        raise OSError("no data service entry in the hermetic suite")
+
+    monkeypatch.setattr(login_grants, "_send", no_entry)
+    login_grants.reset()
+
+
+@pytest.fixture(autouse=True)
 def hermetic_kb_retirement(monkeypatch):
     """The backend's start hands the storage of retired knowledge bases to a daemon thread
     that talks to S3 and OpenSearch; the suite never starts it (`tests/test_kb_retirement.py`
@@ -549,6 +564,44 @@ def hermetic_gateway_log_delivery(monkeypatch):
             return {"deliveries": []}
 
     monkeypatch.setattr(gateway_log_delivery, "_logs_client", lambda _ctx: NoDeliveries())
+
+
+@pytest.fixture(autouse=True)
+def memory_access_world(monkeypatch):
+    """An agent deployed with memory on gets a security role on the memory index and an
+    entry as a sender of extraction messages, and an account's delete removes the person's
+    memory (`services/memory_access.py`, `person_memory.py`): calls to the index as its
+    administrator, to S3 and one `iam:GetRole` for the role's id. The suite never makes
+    them: every test gets a security API and a bucket of its own, a role id derived from
+    the role's name, and runtimes that use their agent's own role. A test that asserts on
+    them takes this fixture."""
+    import hashlib
+    from types import SimpleNamespace
+
+    from app.services import memory_access
+    from tests.memory_fakes import FakeS3, SecurityApi
+
+    world = SimpleNamespace(opensearch=SecurityApi(), s3=FakeS3())
+    world.role_id = lambda name: "AROA" + hashlib.sha256(name.encode()).hexdigest()[:17].upper()
+    monkeypatch.setattr(memory_access, "_opensearch", lambda _ws: world.opensearch)
+    monkeypatch.setattr(memory_access, "_s3", lambda _ws: world.s3)
+    monkeypatch.setattr(memory_access, "_role_id", lambda _iam, name: world.role_id(name))
+
+    # which role an agent's runtime uses is AgentCore's to say: its own, unless a test
+    # puts another ARN (or an exception, for a read that fails) under the agent's id
+    world.runtime_roles = {}
+
+    def runtime_role(workspace, agent):
+        from app.services import agent_iam
+
+        value = world.runtime_roles.get(agent.id)
+        if isinstance(value, Exception):
+            raise value
+        return value or workspace.arn(
+            "iam", f"role/{agent_iam.role_name_for(agent.name, agent.id)}", region="")
+
+    monkeypatch.setattr(memory_access, "_runtime_role", runtime_role, raising=False)
+    return world
 
 
 @pytest.fixture(autouse=True)

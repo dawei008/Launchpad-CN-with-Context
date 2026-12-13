@@ -92,6 +92,21 @@ def merged_eval_reason(written: list[dict]) -> str:
     return merged["eval_worker_unavailable_reason"]
 
 
+SENDERS_STUB = {"registered": 2, "unchanged": 1, "failed": 0}
+
+
+@pytest.fixture(autouse=True)
+def sender_registrations(monkeypatch):
+    """The memory stage registers the agents' roles as senders of extraction messages
+    (`memory_access.register_senders`): counted here, answered with fixed numbers."""
+    from app.services import memory_access
+
+    calls: list[int] = []
+    monkeypatch.setattr(memory_access, "register_senders",
+                        lambda _db, _log=None: calls.append(1) or dict(SENDERS_STUB))
+    return calls
+
+
 def _fake_logs_with_spans_policy():
     """CloudWatch Logs stub whose account already carries the aws/spans resource
     policy, so the hub observability block finds it and does not
@@ -117,7 +132,7 @@ def _two_stack_outputs(base_outputs: dict, memory_outputs: dict | None = MEMORY_
     return lookup
 
 
-def test_run_bootstrap_records_the_memory_substrate(monkeypatch):
+def test_run_bootstrap_records_the_memory_substrate(monkeypatch, sender_registrations, capsys):
     outputs = {
         "ArtifactsBucketName": "bucket",
         "EcrRepoName": "repo",
@@ -207,6 +222,11 @@ def test_run_bootstrap_records_the_memory_substrate(monkeypatch):
     assert summary["memory"]["endpoint"] == MEMORY_OUTPUTS["MemoryDomainEndpoint"]
     assert summary["memory"]["unavailable_reason"] == ""
     assert "index launchpad-t1-memory" in summary["memory"]["created"]
+    # the extraction function arrives with the same update and acts on registered senders
+    # only: the agents deployed before this run are registered by the stage itself
+    assert sender_registrations == [1] and summary["memory"]["senders"] == SENDERS_STUB
+    assert ("memory extraction senders: 2 registered · 1 unchanged · 0 failed"
+            in capsys.readouterr().out)
 
 
 def test_run_bootstrap_without_the_memory_stack_records_the_reason(monkeypatch):
@@ -414,7 +434,7 @@ class _ProvisionedButFlakyOS(SecOS):
     "previous_reason", ["", "launchpad-memory-t1 stack not deployed in us-west-2"]
 )
 def test_memory_stage_clears_the_reason_when_the_substrate_probe_passes(
-    monkeypatch, capsys, previous_reason
+    monkeypatch, capsys, previous_reason, sender_registrations
 ):
     """A transient failure of one idempotent FGAC step on a healthy,
     already-provisioned domain must not become `memory_unavailable_reason` — that would
@@ -443,6 +463,11 @@ def test_memory_stage_clears_the_reason_when_the_substrate_probe_passes(
     # the probe asked the security API for both the role and its mapping
     assert fake_os.probe_role_gets == 1 and fake_os.probe_mapping_gets == 1
     assert mb.workspace_has_shared_memory(merged)  # the architect keeps shared memory
+    # the substrate is in use and the new extraction function is live: a step of the stage
+    # that timed out must not leave every agent's messages unregistered and on their way
+    # to the dead-letter queue
+    assert sender_registrations == [1] and summary["memory"]["senders"] == SENDERS_STUB
+    assert "memory extraction senders: 2 registered · 1 unchanged · 0 failed" in out
 
 
 class _DeadDomainOS:

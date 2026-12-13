@@ -54,6 +54,7 @@ from app.routers.capabilities import router as capabilities_router
 from app.routers.channels import public_router as channels_public_router
 from app.routers.channels import router as channels_router
 from app.routers.chat import router as chat_router
+from app.routers.data_grants import router as data_grants_router
 from app.routers.data_pages import router as data_pages_router
 from app.routers.governance import router as governance_router
 from app.routers.identity import router as identity_router
@@ -338,6 +339,7 @@ def create_app(resume_jobs: bool = False) -> FastAPI:
             policy_audit.install(policy_audit.CloudWatchDecisionSink.from_settings())
     app.include_router(auth_router)
     app.include_router(data_pages_router)  # nginx's auth subrequest for the data pages
+    app.include_router(data_grants_router)  # a data domain's grant by login name
     app.include_router(overview_router)
     app.include_router(capabilities_router)  # feature set the console navigation renders
     app.include_router(announcements_router)

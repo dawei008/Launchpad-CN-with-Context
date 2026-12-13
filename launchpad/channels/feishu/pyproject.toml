@@ -1,6 +1,6 @@
 [project]
 name = "launchpad-feishu-channel"
-version = "1.0.11"
+version = "1.0.12"
 description = "A bot in Feishu that answers with one Launchpad Agent, as the person who asked"
 requires-python = ">=3.12"
 license = "Apache-2.0"

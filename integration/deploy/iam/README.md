@@ -28,7 +28,7 @@
 
 ## 清单
 
-逐个动作哪几件事要、放在什么资源范围上，在 `required-actions.json` 里，`integration/deploy/iam/lpcoa-permissions list` 按服务打印，末尾有总数。三件事的差别：升级要的都在从零部署要的里面，只多两个只读的动作（更新主机栈的工具读模板摘要、读栈的事件）；从零部署比升级多的是升级不碰的四个栈（地址、构建主机、数据卷、负载均衡）、建发布桶、专用运行时的日志组和资源策略、存模型网关的密钥；验收比部署多两个动作，单独一份，理由见下；只有卸载要的是删除类的动作和 `destroy.sh` 清理用的 9 个服务，放在 `lpcoa-uninstall-1.json`。
+逐个动作哪几件事要、放在什么资源范围上，在 `required-actions.json` 里，`integration/deploy/iam/lpcoa-permissions list` 按服务打印，末尾有总数。三件事的差别：升级要的都在从零部署要的里面，只多三个只读的动作（更新主机栈的工具读模板摘要、读栈的事件；升级清单里读记忆的域的服务软件版本，`es:DescribeDomain`）；从零部署比升级多的是升级不碰的四个栈（地址、构建主机、数据卷、负载均衡）、建发布桶、专用运行时的日志组和资源策略、存模型网关的密钥；验收比部署多两个动作，单独一份，理由见下；只有卸载要的是删除类的动作和 `destroy.sh` 清理用的 9 个服务，放在 `lpcoa-uninstall-1.json`。
 
 | 服务 | 用在哪 | 资源范围 |
 |---|---|---|
@@ -46,7 +46,7 @@
 | `logs` | 建专用运行时的日志组、设保留期、读审计行；卸载时删留下的日志组 | 专用运行时的日志组；卸载加函数的日志组，和名字以 `<前缀>-<环境>-` 开头的四种（`/ecs/`、`/aws/ecs/containerinsights/`、`/aws/events/` 下的和不带路径的） |
 | `secretsmanager` | 存模型网关的密钥；查两样密钥在不在；卸载时删，连这套环境的凭据提供方背后的对象一起。部署、升级、卸载都不读密钥的值 | `<前缀>-<环境>-*`；卸载加 `bedrock-agentcore-identity!default/` 下这套环境的提供方的对象（只删）；验收读值，只到 `<前缀>-<环境>-idp/*` |
 | `sts` | 核对账户；卸载时扮演 CDK 引导栈的角色 | `cdk-*-role-*-cn-northwest-1` |
-| `ecs`、`servicediscovery`、`route53`、`glue`、`lakeformation`、`es`、`ram` | 只在卸载：`destroy.sh` 停服务、注销任务定义、清服务发现和数据目录里的登记，删保留下来的搜索域 | ECS 的服务收在 `<前缀>-<环境>-*`，其余 `*` |
+| `ecs`、`servicediscovery`、`route53`、`glue`、`lakeformation`、`es`、`ram` | 只在卸载：`destroy.sh` 停服务、注销任务定义、清服务发现和数据目录里的登记，删保留下来的搜索域。`es:DescribeDomain` 升级之后也用一次：读记忆的域的服务软件版本（只读） | ECS 的服务收在 `<前缀>-<环境>-*`，其余 `*` |
 | `athena`、`events` | 只在卸载：`destroy.sh` 删运行中的服务在栈之外建的两样，每个数据域的 Athena 工作组（连查询历史）和开了事件触发重扫的 Glue 数据源的事件规则 | 工作组 `<前缀>-<环境>-*`，规则 `<前缀>-<环境>-glue-rescan-*`；只删，列举和读标签在 `*` 上 |
 | `apigateway`、`cloudwatch`、`servicequotas`、`cloudtrail`、`cognito-idp`、`s3tables` | 只读：预检的快照、配额、查是谁改的；CloudFormation 读资源时顺带读的 | `*` |
 

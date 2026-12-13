@@ -19,10 +19,18 @@ import { useUserActions } from "./actions";
  * The person's roles and grants in the data service go with the account, first: the dialog
  * says so, the answer says how many went, and the only owner of a data domain is not deleted —
  * the refusal names the data domains.
+ *
+ * What agents remember about the person goes with the account as well: the dialog says so
+ * before, the answer says that it went — or, the account being deleted all the same, what
+ * could not be removed, as an error.
  */
 
 let deletesIdentity: boolean | Error = true;
-let outcome: { ok: boolean; identity: string; data_grants_revoked?: number } | Error = { ok: true, identity: "deleted" };
+type Memory = { actors: number; objects: number; records: number; failed: string[] };
+let outcome: { ok: boolean; identity: string; data_grants_revoked?: number; memory?: Memory } | Error = {
+  ok: true,
+  identity: "deleted",
+};
 const deleted: string[] = [];
 
 vi.mock("../../../lib/api", async (importOriginal) => {
@@ -98,6 +106,7 @@ describe("before confirming", () => {
     open();
     await waitFor(() => expect(body()).toContain("统一登录"));
     expect(body()).toContain("zhangsan");
+    expect(body()).toContain("各 Agent 记下的此人的记忆（对话事件和长期记录）也一并删除");
     expect(body()).toContain("一起删除");
     expect(body()).toContain("不能再登录");
     expect(confirm().disabled).toBe(false);
@@ -183,6 +192,47 @@ describe("after confirming", () => {
     fireEvent.click(confirm());
     await waitFor(() => expect(toasts).toHaveLength(1));
     expect(toasts[0][1]).not.toContain("授权");
+  });
+
+  it("says that what agents remembered about the person went with the account", async () => {
+    outcome = { ok: true, identity: "deleted", memory: { actors: 2, objects: 4, records: 6, failed: [] } };
+    open();
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    fireEvent.click(confirm());
+    await waitFor(() => expect(toasts).toHaveLength(1));
+    expect(toasts[0][0]).toBe("success");
+    expect(toasts[0][1]).toContain("各 Agent 记下的此人的记忆已删除（2 段）");
+  });
+
+  it.each([[{ actors: 0, objects: 0, records: 0, failed: [] }], [undefined]])(
+    "says nothing about memory when there was none (%s)",
+    async (memory) => {
+      outcome = { ok: true, identity: "deleted", memory };
+      open();
+      await waitFor(() => expect(confirm().disabled).toBe(false));
+      fireEvent.click(confirm());
+      await waitFor(() => expect(toasts).toHaveLength(1));
+      expect(toasts[0][0]).toBe("success");
+      expect(toasts[0][1]).not.toContain("记忆");
+    },
+  );
+
+  it("memory that could not be removed is said as an error, with the account deleted", async () => {
+    outcome = {
+      ok: true,
+      identity: "deleted",
+      memory: { actors: 1, objects: 0, records: 0, failed: ["records not deleted (HTTP 503)"] },
+    };
+    open();
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    fireEvent.click(confirm());
+    await waitFor(() => expect(toasts).toHaveLength(1));
+    expect(deleted).toEqual(["u-1"]);
+    expect(toasts[0][0]).toBe("error");
+    expect(toasts[0][1]).toContain("控制台账户和统一登录的账户都已删除");
+    expect(toasts[0][1]).toContain("此人的记忆有一部分没有删掉（records not deleted (HTTP 503)）");
+    expect(toasts[0][1]).toContain("agent-memory.sh unowned");
+    expect(toasts[0][1]).not.toContain("记忆已删除");
   });
 
   it("the only owner of a data domain is not deleted: the refusal names the data domains and what to do", async () => {

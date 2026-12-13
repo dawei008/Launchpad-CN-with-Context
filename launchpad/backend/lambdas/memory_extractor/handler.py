@@ -204,9 +204,10 @@ class TurnStopped(RetryableError):
 
 class DroppedMessage(RuntimeError):
     """The resource the message refers to no longer exists — the agent whose memory
-    snapshots carried the event (deleted with the agent). Nothing a redelivery could fix: the job
-    record is marked FAILED with the reason, the message is acknowledged and dropped,
-    and one WARNING line says so (never a silent cycle to the DLQ)."""
+    snapshots carried the event (deleted with the agent) — or the message names what is
+    not its sender's (`check_sender`). Nothing a redelivery could fix: the message is
+    acknowledged and dropped, and one WARNING line says so (never a silent cycle to the
+    DLQ); where a job record exists it is marked FAILED with the reason."""
 
 
 class InputTooLongError(RuntimeError):
@@ -1655,6 +1656,113 @@ def process_memory_extract(body: dict[str, Any], deps: Deps) -> dict[str, Any]:
 
 
 # ----------------------------------------------------------------------------
+# Who sent the message
+# ----------------------------------------------------------------------------
+# The queue takes messages from every agent's execution role, and an agent's process —
+# own code, or a shell tool and an injected instruction — writes whatever it likes into
+# one. What a message says is therefore held to who SENT it: SQS stamps each message with
+# the sender's role id (`SenderId`, `<role id>:<session>`), which no sender chooses, and the
+# hub registers that id for the agent the role was made for (`app/services/memory_access.py`,
+# one object per role beside the memory prefix, where no agent's role may write). A message
+# is acted on only when its sender is registered and everything it names is that agent's:
+# the actor, the event's key under that actor and session, and — for the two model blocks —
+# an address and a credential provider the registry holds. A message that names what is
+# not its sender's (actor, bucket, event key) is dropped with a line in the log, before a
+# byte is read or a request sent. Two things are NOT dropped — nothing is read or sent for
+# them either, and the message is redelivered, reaching the dead-letter queue if nothing
+# changes: a sender that is not registered (yet: an agent deployed before the registration
+# existed), and a model block the sender's entry does not hold (an agent that was not
+# published again after a provider's address changed — its users' turns).
+
+SENDERS_PREFIX = "memory-senders"
+
+
+class UnregisteredSender(RetryableError):
+    """The role that sent the message has no entry (or the entry could not be read)."""
+
+
+class UnregisteredProvider(RetryableError):
+    """A model block of the message names an address or a credential provider the sender's
+    entry does not hold. Nothing is sent — and the message is not dropped: an entry lists
+    the providers as they were when it was written, so after a provider's address changed
+    the messages of an agent that was not published again name the old one. Those are real
+    turns; redelivered, they are acted on if the entry comes to hold their address again
+    and otherwise end in the dead-letter queue, where they are kept and counted."""
+
+
+def sender_role_id(record: dict[str, Any]) -> str:
+    sender = str((record.get("attributes") or {}).get("SenderId") or "")
+    return sender.split(":", 1)[0]
+
+
+def _sender_entry(deps: Deps, role_id: str) -> dict[str, Any] | None:
+    """The hub's entry for this role, read on every message (the registry's providers in
+    it change when an agent is deployed again); None when there is none."""
+    if not re.fullmatch(r"[A-Za-z0-9]+", role_id or ""):
+        return None
+    bucket = os.environ.get("LAUNCHPAD_MEMORY_BUCKET", "")
+    try:
+        raw = deps.s3.get_object(
+            Bucket=bucket, Key=f"{SENDERS_PREFIX}/{role_id}.json")["Body"].read()
+    except ClientError as exc:
+        if _is_missing_s3(exc):
+            return None
+        raise UnregisteredSender(
+            f"the sender's entry could not be read ({exc.response.get('Error', {}).get('Code')})"
+        ) from exc
+    try:
+        entry = json.loads(raw)
+    except ValueError:
+        return None
+    return entry if isinstance(entry, dict) and entry.get("agent_id") else None
+
+
+def check_sender(body: dict[str, Any], role_id: str, deps: Deps) -> None:
+    """Raise unless the message is its sender's to send (see the block comment above):
+    `UnregisteredSender` (redelivered) for a role without an entry, `DroppedMessage` for a
+    message that names what is not the sender's, `UnregisteredProvider` (redelivered) for
+    a model block the entry does not hold."""
+    entry = _sender_entry(deps, role_id)
+    if entry is None:
+        raise UnregisteredSender(
+            f"sender {role_id or '<none>'} is not registered for any agent — the hub "
+            "registers an agent's role when it is deployed (scripts/agent-memory.sh narrow)"
+        )
+    agent_id = str(entry["agent_id"])
+    actor_id = str(body.get("actor_id") or "")
+    if not actor_id.startswith(f"{agent_id}__"):
+        raise DroppedMessage(
+            f"sender {role_id} is agent {agent_id}: the message names an actor that is not "
+            "that agent's — dropped")
+    own_bucket = os.environ.get("LAUNCHPAD_MEMORY_BUCKET", "")
+    if body.get("bucket") and body["bucket"] != own_bucket:
+        raise DroppedMessage(f"sender {role_id}: the message names another bucket — dropped")
+    parts = str(body.get("event_key") or "").split("/")
+    under = [str(body.get("store_id") or ""), actor_id,
+             f"session_{body.get('session_id') or ''}", "events"]
+    if len(parts) != 6 or parts[1:5] != under or not parts[5]:
+        raise DroppedMessage(
+            f"sender {role_id} is agent {agent_id}: the event key is not under the "
+            "message's own store, actor and session — dropped")
+    registered = {
+        (str(p.get("credential_provider") or ""), str(p.get("base_url") or "").rstrip("/"))
+        for p in entry.get("providers") or [] if isinstance(p, dict)
+    }
+    for name in ("extract_model", "embedding"):
+        block = body.get(name)
+        if not isinstance(block, dict) or not block.get("model_id"):
+            continue  # no block: the message names no model and fails as before
+        named = (str(block.get("credential_provider") or ""),
+                 str(block.get("base_url") or "").rstrip("/"))
+        if named not in registered:
+            raise UnregisteredProvider(
+                f"sender {role_id} is agent {agent_id}: the {name} block names an address "
+                "or a credential provider the registry does not hold — nothing was sent; "
+                "the message is redelivered and kept in the dead-letter queue (publish the "
+                "agent again after a provider's address changed)")
+
+
+# ----------------------------------------------------------------------------
 # Entry points
 # ----------------------------------------------------------------------------
 
@@ -1698,6 +1806,8 @@ def _handle_event(event: dict[str, Any], context: Any) -> dict[str, Any]:
             getattr(context, "aws_request_id", None),
         )
         try:
+            if body.get("kind") == "memory_extract":  # any other kind is poison below
+                check_sender(body, sender_role_id(record), deps)
             result = process_message(body, deps)
         except DroppedMessage as exc:
             # ack-and-drop: the agent is gone

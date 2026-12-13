@@ -1602,7 +1602,7 @@ overview is in [architecture.md](architecture.md#sign-in-accounts-and-authorizat
 | `GET` | `/api/users/stats` | admin | `{total, pending, active, expired, disabled, expiring_soon, registered_last_7d, active_last_7d, registrations, top_domains, valid_days, deletes_identity}`. `expiring_soon` counts active accounts with 3 days or less left. `registrations` is the number of accounts created on each of the last 14 days. `deletes_identity` says whether deleting an account here also deletes it at the provider. |
 | `GET` | `/api/users/{user_id}/groups` | admin | `{known, groups[]}` — the bare names of the groups the account is in at the identity provider, asked of its directory now (nothing is kept or written). `known: false` = the directory did not say (no directory with this provider, the call failed, the account is not there, or another identity holds its address there today); `groups` is then empty, which is not "in no group". The Users page reads it to show a data-service role an account holds through a group. `404 users.not_found` |
 | `PATCH` | `/api/users/{id}` | admin | Any of `status` (`pending`\|`active`\|`disabled`; `active` on a pending account approves it and starts its validity window), `role`, `extend_days`, `expires_at` (`null` = never expires), `permissions` (`{permission_key: bool}` sets the keys it names; `null` returns the account to the defaults), and `workspaces` or `workspace_ids` (full replacement of the account's workspace grants; sending both is 422). An unknown key is 422. Answers the account in the list's item shape. |
-| `DELETE` | `/api/users/{id}` | admin | Removes the account on both sides or not at all: after the two guards below, the account at the identity provider is deleted first, then the console's row. `{"ok": true, "identity": "deleted" \| "absent" \| "unmanaged"}` (`unmanaged`: this provider's accounts are not the console's to delete — only the console account went). `409 users.self_delete` for the caller's own row; `409 users.last_admin` when the row is the last active, non-expired administrator (the config admin does not count); `409 users.identity_kept` / `users.identity_function_outdated` when the provider's account stays — nothing is changed then. The person's grants in the data service are taken back first, by the provider's function: `data_grants_revoked` in the answer says how many; `409 users.sole_data_owner` (`detail.namespaces`) while the person is the only owner of a data domain, nothing changed; `503 users.delete_unfinished` when the function did not finish — the console account is kept, some or all of the grants may be gone, deleting again finishes it (`cn/interfaces/users-and-ownership.md` §9) |
+| `DELETE` | `/api/users/{id}` | admin | Removes the account on both sides or not at all: after the two guards below, the account at the identity provider is deleted first, then the console's row. `{"ok": true, "identity": "deleted" \| "absent" \| "unmanaged"}` (`unmanaged`: this provider's accounts are not the console's to delete — only the console account went). `409 users.self_delete` for the caller's own row; `409 users.last_admin` when the row is the last active, non-expired administrator (the config admin does not count); `409 users.identity_kept` / `users.identity_function_outdated` when the provider's account stays — nothing is changed then. The person's grants in the data service are taken back first, by the provider's function: `data_grants_revoked` in the answer says how many; `409 users.sole_data_owner` (`detail.namespaces`) while the person is the only owner of a data domain, nothing changed; `503 users.delete_unfinished` when the function did not finish — the console account is kept, some or all of the grants may be gone, deleting again finishes it. Once the account is deleted, what agents remember about the person is removed too: `memory: {actors, objects, records, failed}` (an environment with the memory substrate) counts what went and lists in `failed` what could not be removed — the account stays deleted (`cn/interfaces/users-and-ownership.md` §9) |
 | `GET` | `/api/users/applications?offset=&limit=&q=` | admin | One page of the applications that wait at the provider, by login name (`limit` 1 to 100, default 50; `q` keeps the login names that contain it): `{items: [{id, username, contact_email, applied_at, source, approvable, problem}], total, offset, limit, unclassified, unclassified_total, groups, registration: {open, reason}}`. `total` is how many wait in all (with `q`, how many match). `409 applications.function_outdated` while the identity stack is older than the console. |
 | `POST` | `/api/users/applications/reject` | admin | Body `{applications: [{id, username}]}`, 1 to 100, each once. Rejects them in one call: `{rejected, not_found, refused}`, each a list of `{id, username}`; `refused` entries carry `why` (the provider kept that one). |
 | `POST` | `/api/users/applications/{application_id}/approve` | admin | Body `{groups?, workspace_ids?, extend_days?, expires_at?, permissions?}`. An unknown key is 422. Approves the application at the provider and creates the approved console account. Answers that account. |
@@ -1694,3 +1694,54 @@ errors:
 - `auth.permission_required` (403). `detail.permission` names the missing member
   permission.
 - `users.not_found` (404). No account has the id in the path.
+
+## Console Data Grants API
+
+A data domain's Permissions page sends its grants to the data service itself. One case goes
+through the console's backend instead. Somebody who cannot read the console's accounts (a
+data domain's owner who is not a console administrator) grants a role to a person by login
+name. The page cannot tell whether that account has an e-mail address. The data service
+knows a person by the address on their token, which is their mailbox, or for an account
+without one the address the identity provider made up. So the backend looks the login name
+up and sends the grant as the caller (`services/login_grants.py`).
+
+| Method | Path | Auth | Result |
+|---|---|---|---|
+| `POST` | `/api/data-grants/{namespace_id}/by-login` | session | Body `{login, role, table_allowlist?, column_denylist?, allowed_metrics?}`, header `X-Launchpad-Data: 1`. `login` holds no `@` and no space, and an unknown key is 422. The backend finds the ACTIVE account whose console user name is `login`. It sends the data service `CreateGrant` on `namespace_id` with the account's address as the principal and the caller's own data token. Each restriction goes as it came: an empty `table_allowlist` or `allowed_metrics` is an empty list there, which the data service reads as "none". The data service decides the grant as it decides the page's own grants. Answers `201 {granted: true}` only when the data service answered 201 with the grant it wrote, and nothing of that answer: the grant names the principal, and so does the grant's id, which the data service builds from it. |
+
+The address never appears in an answer. A login name that no active account has gets one
+answer, whether the account does not exist, waits for approval, is disabled or has run out.
+The data service is asked in that case too, as the caller, with a `CreateGrant` that names
+no principal and no role. The data service's entry asks its authorizer before it reads the
+body. So somebody who may not grant on that data domain gets the authorizer's refusal, the
+same answer as for a known login name, and cannot tell the two apart. Somebody who may grant
+there gets the handler's 400, which it answers before it writes anything, and the backend
+then answers `422 data_grants.login_unknown`.
+
+Somebody who may grant on a data domain can turn a login name into the person's address: the
+grant appears with its principal on the data domain's member list, which everybody who may
+view the data domain reads. That is what the route is for. The count below bounds it.
+
+The login name is the account's console user name. With the bundled identity provider it is
+the name the person signs in with. With another provider the console may have changed it at
+the first sign-in (the part before an `@`, a `-2` when the name was taken), and the person's
+own page shows the name the console uses.
+
+The request goes straight to the entry the host's nginx forwards the data pages to, with no
+proxy, and a redirect is not followed: an answer other than the data service's written grant
+is a refusal. Every call counts, 30 per account in ten minutes. Each call writes one line to
+the `launchpad.data_grants` log with the caller's account id, the data domain, the login
+name and the outcome, also when no token could be had for the caller or the data service
+could not be reached. The line holds no address and no token.
+
+- `data_grants.login_unknown` (422). No active account has the login name (`detail.login`).
+- `data_grants.refused` (the data service's status, else 502). The data service refused the
+  grant. The message is the data service's, with the principal taken out should it hold one.
+- `data_grants.rate_limited` (429). The caller asked 30 times in ten minutes.
+- `data_grants.sign_in_again` (409). The data service did not accept the caller's sign-in,
+  twice. Signing in again fixes it. The console session stays.
+- `data_grants.unavailable` (503). This host has no data pages, or the data service cannot
+  be reached.
+- `data_pages.no_identity` (403). The built-in administrator has no account at the identity
+  provider.
+- `data_pages.cross_site` (403). The request did not come from the console's own page.

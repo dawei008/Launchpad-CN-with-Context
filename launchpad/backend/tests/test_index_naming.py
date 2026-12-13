@@ -196,7 +196,7 @@ def test_memory_bootstrap_provisions_only_this_environments_slice(env_t1):
     from tests.test_memory_bootstrap import OUTPUTS, SecOS
 
     os_ = SecOS()
-    kw = dict(exec_role_arn="e", extractor_role_arn="x", agent_role_pattern="p", log=lambda m: None)
+    kw = dict(exec_role_arn="e", extractor_role_arn="x", log=lambda m: None)
     out = mb.ensure_memory_substrate(os_, **kw)
     assert out["created"] == [
         "index launchpad-t1-memory",
@@ -210,7 +210,7 @@ def test_memory_bootstrap_provisions_only_this_environments_slice(env_t1):
         {"index_patterns": ["launchpad-t1-*"], "allowed_actions": ["indices_all"]}
     ]
     assert os_.security["/_plugins/_security/api/rolesmapping/launchpad_memory_rw_t1"] == {
-        "users": ["e", "x", "p"]
+        "users": ["e", "x"]
     }
     assert all(path.endswith("_t1") for path in os_.security), list(os_.security)
     # the resource map hands the runtime library the same name
@@ -221,9 +221,10 @@ def test_memory_bootstrap_provisions_only_this_environments_slice(env_t1):
     # the reused memory index also reports its (no-op) v2 mapping check
     assert again["created"] == [] and len(again["reused"]) == 5
     assert "mapping launchpad-t1-memory v2 fields" in again["reused"]
-    mb.map_agent_role(os_, "arn:aws-cn:iam::111:role/launchpad-agent-a-1234-t1")
-    mapping = os_.security["/_plugins/_security/api/rolesmapping/launchpad_memory_rw_t1"]
-    assert mapping["users"][-1] == "arn:aws-cn:iam::111:role/launchpad-agent-a-1234-t1"
+    # an agent's own security role carries the environment too, and names its index
+    assert naming.agent_security_role_name("abc123") == "launchpad_memory_agent_t1_abc123"
+    assert mb.agent_security_role_body("abc123")["index_permissions"][0]["index_patterns"] == [
+        "launchpad-t1-memory"]
 
 
 def test_stack_names_the_memory_stack_and_the_domain_stack_are_both_suffixed(env_t1):
@@ -240,8 +241,12 @@ def test_agent_role_statements_name_the_environments_indices(env_t1):
         name="probe", method="zip_runtime", system_prompt="p",
         memory={"short_term": True, "long_term": True},
     )
-    by = {s["Sid"]: s for s in agent_iam.policy_document(spec, MEM_CTX)["Statement"]}
-    assert by["MemorySearch"]["Resource"] == [f"{MEM_CTX.memory_domain_arn}/launchpad-t1-memory/*"]
+    by = {s["Sid"]: s for s in agent_iam.policy_document(
+        spec, MEM_CTX, agent_id="abc123")["Statement"]}
+    assert by["MemorySearch"]["Resource"] == [
+        f"{MEM_CTX.memory_domain_arn}/launchpad-t1-memory/_search"]
+    assert by["MemoryRecordRead"]["Resource"] == [
+        f"{MEM_CTX.memory_domain_arn}/launchpad-t1-memory/_doc/*"]
 
 
 def test_runtime_environment_carries_the_env_name_whenever_it_carries_an_endpoint(

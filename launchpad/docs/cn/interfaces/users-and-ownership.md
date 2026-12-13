@@ -1093,6 +1093,17 @@ goes in this order, so that no failure leaves half of it:
    the answer does not say that nothing was changed (below);
 3. only then the console account goes (grants, sessions, kept tokens, `/v1` credentials).
 
+**What agents remember about the person goes with the account, last.** An agent's memory
+of a person is filed under the person's user name (`<agent id>__<user name>`), and the name
+can be applied for again: the next account of that name would be recalled the last
+person's preferences and would read those records, on the Memory page, as its own. After
+step 3 the route removes the events, snapshots and long-term records of every such actor
+(`services/person_memory.purge`, by exact actor) and answers `memory: {actors, objects,
+records, failed}`; what could not be removed is in `failed` and the account stays deleted —
+`scripts/agent-memory.sh unowned` lists it afterwards. Disabling an account removes
+nothing. Contract: [memory-backend.md](memory-backend.md), "A person's memory goes with
+the account". The key is still the user name, not the account: that is not changed here.
+
 **The person's grants in the data service go with the account, first.** The data
 service grants a person access by the address their token carries, the address of an
 account without a mailbox is made from its login name, and a deleted account's login name

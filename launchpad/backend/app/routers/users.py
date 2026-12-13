@@ -22,7 +22,7 @@ from app.core.config import get_settings
 from app.core.db import SQLITE_MAX_INT, get_db
 from app.core.errors import AppError
 from app.routers.auth import require_identity
-from app.services import idp_applications, idp_directory
+from app.services import idp_applications, idp_directory, memory_access, person_memory
 from app.services import users as users_service
 
 router = APIRouter(prefix="/api/users", tags=["users"])
@@ -164,10 +164,17 @@ def delete_user(
     `data_grants_revoked` says how many (absent where the function did not say — no data
     service there, or `unmanaged`). The console reads and writes no grant itself. The
     only owner of a data domain is not deleted: 409 `users.sole_data_owner` names the
-    domains, with nothing changed."""
+    domains, with nothing changed.
+
+    What agents remember about the person — the memory filed under their user name — is
+    deleted once the account is: `memory` in the answer (an environment with the memory
+    substrate) counts the agent partitions, objects and records removed, and lists in
+    `failed` what could not be (the account stays deleted). An account that is only
+    disabled keeps its memory."""
     identity = require_identity(request)
     settings = get_settings()
     user = users_service.get_user(db, user_id)
+    username = user.username
     users_service.require_deletable(db, user, actor_user_id=identity.user_id)
     outcome = idp_applications.delete_identity(
         user, decided_by=identity.username, settings=settings
@@ -181,4 +188,11 @@ def delete_user(
     answer: dict[str, Any] = {"ok": True, "identity": outcome.identity}
     if outcome.data_grants_revoked is not None:
         answer["data_grants_revoked"] = outcome.data_grants_revoked
+    # the account is gone: what agents remember about the person goes too, or the next
+    # account of that name is recalled it (`services/person_memory.py`). Never fails the
+    # delete — what could not be removed is said in the answer and stays listed by
+    # `scripts/agent-memory.sh unowned`.
+    workspaces = list(memory_access.contexts(db).values())
+    if workspaces:
+        answer["memory"] = person_memory.purge(workspaces, username).as_dict()
     return answer

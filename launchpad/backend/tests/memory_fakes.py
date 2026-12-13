@@ -6,6 +6,7 @@ these — no AWS network call at test time."""
 import copy
 import hashlib
 import io
+import json
 import math
 from collections import Counter
 from datetime import UTC, datetime
@@ -316,6 +317,61 @@ class FakeOpenSearch:
         return len(to_delete)
 
 
+class SecurityApi(FakeOpenSearch):
+    """FakeOpenSearch plus the security plugin's roles and role mappings, answering the way
+    OpenSearch 2.19 does (read off a real one): a GET adds `reserved` / `hidden` / `static`
+    to a role and `fls` / `masked_fields` to each of its index entries, keeping the `dls` it
+    was given; a mapping comes back with `hosts`, `backend_roles`, `and_backend_roles`,
+    `reserved` and `hidden` beside `users`; a PUT that carries one of the read-only keys is
+    refused with 400; GET and DELETE of what is not there are 404; a GET of `roles` or
+    `rolesmapping` itself answers every one, by name."""
+
+    READ_ONLY = ("reserved", "hidden", "static")
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.security: dict[str, dict[str, Any]] = {}
+        self.writes: list[tuple[str, str]] = []
+
+    def request(self, method: str, path: str, body: Any = None, params: Any = None) -> dict:
+        if not path.startswith("/_plugins/_security/api/"):
+            return super().request(method, path, body, params)
+        self.requests.append({"method": method, "path": path, "body": body, "params": params})
+        name = path.rsplit("/", 1)[-1]
+        if method == "GET" and name in ("roles", "rolesmapping"):   # every one of a kind
+            under = f"{path}/"
+            return {key[len(under):]: self._as_read(key, stored)
+                    for key, stored in self.security.items() if key.startswith(under)}
+        if method == "GET":
+            if path not in self.security:
+                raise OpenSearchError(404, f"'{name}' not found.")
+            return {name: self._as_read(path, self.security[path])}
+        self.writes.append((method, path))
+        if method == "DELETE":
+            if path not in self.security:
+                raise OpenSearchError(404, f"'{name}' not found.")
+            del self.security[path]
+            return {"status": "OK"}
+        if any(key in (body or {}) for key in self.READ_ONLY):
+            raise OpenSearchError(400, "Invalid configuration")
+        created = path not in self.security
+        self.security[path] = json.loads(json.dumps(body))
+        return {"status": "CREATED" if created else "OK"}
+
+    @staticmethod
+    def _as_read(path: str, stored: dict[str, Any]) -> dict[str, Any]:
+        out = {"reserved": False, "hidden": False, **stored}
+        if "/api/roles/" in path:
+            out["static"] = False
+            out["index_permissions"] = [
+                {"fls": [], "masked_fields": [], **entry}
+                for entry in stored.get("index_permissions") or []]
+        else:
+            for key in ("hosts", "users", "backend_roles", "and_backend_roles"):
+                out.setdefault(key, [])
+        return out
+
+
 def cosine(a: list[float], b: list[float]) -> float:
     dot = sum(x * y for x, y in zip(a, b, strict=False))
     norm_a = math.sqrt(sum(x * x for x in a))
@@ -400,6 +456,10 @@ class FakeS3:
             out["NextContinuationToken"] = str(offset + MaxKeys)
         return out
 
+    def delete_object(self, *, Bucket: str, Key: str, **kw: Any) -> dict:
+        self.objects.pop((Bucket, Key), None)
+        return {}
+
     def delete_objects(self, *, Bucket: str, Delete: dict, **kw: Any) -> dict:
         deleted = []
         for obj in Delete.get("Objects", []):
@@ -427,6 +487,29 @@ class _FakeS3Paginator:
             if not page.get("IsTruncated"):
                 return
             token = page.get("NextContinuationToken")
+
+
+AGENT_ROLE_ID = "AROAEXTRACTORTESTS000"
+
+
+def sent_by_agent(monkeypatch, s3: FakeS3, bucket: str, agent_id: str, event: dict,
+                  providers: tuple[tuple[str, str], ...] = ()) -> dict:
+    """`event` (the SQS event a test built for the extraction function) as SQS delivers it
+    when the agent's execution role sent every message in it: each record stamped with the
+    role's `SenderId`, the role registered for `agent_id` in the function's own bucket the
+    way the hub registers it (`memory_access.sender_key` / `sender_entry`'s shape, with
+    `providers` as the registry's (credential provider, address) pairs)."""
+    from app.services import memory_access
+
+    monkeypatch.setenv("LAUNCHPAD_MEMORY_BUCKET", bucket)
+    entry = {"agent_id": agent_id, "providers": [
+        {"credential_provider": name, "base_url": url} for name, url in providers]}
+    s3.put_object(Bucket=bucket, Key=memory_access.sender_key(AGENT_ROLE_ID),
+                  Body=json.dumps(entry).encode())
+    for record in event["Records"]:
+        record.setdefault(
+            "attributes", {"SenderId": f"{AGENT_ROLE_ID}:AgentCore-MicroVM-0-DEFAULT"})
+    return event
 
 
 class FakeSQS:

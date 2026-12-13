@@ -62,7 +62,7 @@ const roles = vi.hoisted(() => [
   { roleId: "namespace-owner", name: "Namespace Owner", description: "", scope: "NAMESPACE", isBuiltIn: true },
   { roleId: "platform-viewer", name: "Platform Viewer", description: "", scope: "PLATFORM", isBuiltIn: true },
 ]);
-const created = vi.hoisted(() => ({ namespace: vi.fn(), platform: vi.fn() }));
+const created = vi.hoisted(() => ({ namespace: vi.fn(), platform: vi.fn(), byLogin: vi.fn() }));
 const directory = vi.hoisted(() => ({ known: false, loading: false }));
 // grants a test adds to the list (both pages list the same ones)
 const extra = vi.hoisted(() => ({ grants: [] as Array<Record<string, string>> }));
@@ -82,6 +82,10 @@ vi.mock("../api-hooks/use-list-namespace-grants", () => ({
 }));
 vi.mock("../api-hooks/use-create-grant", () => ({
   useCreateGrant: () => ({ mutate: created.namespace, isPending: false }),
+}));
+// the console's back end: a login name, looked up there and granted as the caller
+vi.mock("../api-hooks/use-grant-by-login", () => ({
+  useGrantByLogin: () => ({ mutate: created.byLogin, isPending: false }),
 }));
 vi.mock("../api-hooks/use-delete-grant", () => ({
   useDeleteGrant: () => ({
@@ -162,6 +166,7 @@ async function grantTo(typed: string, role: string) {
 beforeEach(() => {
   created.namespace.mockClear();
   created.platform.mockClear();
+  created.byLogin.mockReset();
   directory.known = false;
   directory.loading = false;
   extra.grants = [];
@@ -200,23 +205,56 @@ describe.each(each)("%s, for an account without an e-mail address", (_name, open
   });
 });
 
-describe("granting on a data domain", () => {
-  it("takes a login name for an account without an e-mail address, and says so", async () => {
+describe("granting on a data domain where the console's accounts cannot be read", () => {
+  it("takes any account's login name, and says so", async () => {
     pages["a data domain's permissions"]();
     await userEvent.setup().click(screen.getByRole("button", { name: /grant access/i }));
     expect(screen.getByText("E-mail or login name")).toBeInTheDocument();
     expect(
-      screen.getByText(/For an account without an e-mail address, its login name\./),
+      screen.getByText("The person's e-mail address, or the name they sign in to the console with."),
     ).toBeInTheDocument();
   });
 
-  it("sends the account's principal for a login name", async () => {
+  it("sends a login name to the console, which finds the account's principal", async () => {
     pages["a data domain's permissions"]();
-    await grantTo("Wang-Wu", "namespace-owner");
-    expect(created.namespace.mock.calls[0]![0].body).toMatchObject({
-      principalType: "User",
-      principalId: "wang-wu@platform.invalid",
+    await grantTo(" Wang-Wu ", "namespace-owner");
+    expect(created.namespace).not.toHaveBeenCalled();
+    expect(created.byLogin.mock.calls[0]![0]).toEqual({
+      namespaceId: "ns-1",
+      body: { login: "Wang-Wu", role: "namespace-owner" },
     });
+  });
+
+  it("sends the restrictions with the login name", async () => {
+    pages["a data domain's permissions"]();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /grant access/i }));
+    await user.type(screen.getByRole("textbox", { name: "Table allowlist" }), "orders{Enter}");
+    const content = dialog().findContent();
+    await user.type(content.findAllInputs()[0]!.findNativeInput().getElement(), "lisi");
+    const select = content.findAllSelects()[1]!;
+    act(() => select.openDropdown());
+    act(() => select.selectOptionByValue("namespace-owner"));
+    await user.click(screen.getByRole("button", { name: "Grant" }));
+    expect(created.byLogin.mock.calls[0]![0].body).toEqual({
+      login: "lisi",
+      role: "namespace-owner",
+      table_allowlist: ["orders"],
+    });
+  });
+
+  it.each([
+    ["data_grants.login_unknown", /^No active console account has the login name wang-wu\./],
+    ["data_grants.rate_limited", /^Too many grants by login name in a short time\./],
+    ["data_grants.sign_in_again", /^Sign in to the console again, then grant once more\.$/],
+    ["data_grants.refused", /^Access denied$/],
+  ])("says why when the console answers %s", async (code, said) => {
+    created.byLogin.mockImplementation((_input, { onError }) =>
+      onError({ code, message: "Access denied" }),
+    );
+    pages["a data domain's permissions"]();
+    await grantTo("wang-wu", "namespace-owner");
+    expect(await screen.findByText(said)).toBeInTheDocument();
   });
 
   it.each(["wang.wu@corp.example", "wang-wu@platform.invalid"])("sends the address %s as typed", async (address) => {
@@ -229,9 +267,8 @@ describe("granting on a data domain", () => {
     pages["a data domain's permissions"]();
     await grantTo("wang wu", "namespace-owner");
     expect(created.namespace).not.toHaveBeenCalled();
-    expect(
-      screen.getByText("Enter an e-mail address, or the login name of an account without one."),
-    ).toBeInTheDocument();
+    expect(created.byLogin).not.toHaveBeenCalled();
+    expect(screen.getByText("Enter an e-mail address or a login name.")).toBeInTheDocument();
   });
 });
 
@@ -271,6 +308,7 @@ describe.each(each)("%s, granting by login name where the console's accounts can
     directory.known = true;
     open();
     await grantTo("LiSi", role);
+    expect(created.byLogin).not.toHaveBeenCalled();
     expect(sent().mock.calls[0]![0].body).toMatchObject({
       principalType: "User",
       principalId: "li.si@corp.example",

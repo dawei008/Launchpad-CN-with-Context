@@ -13,7 +13,7 @@ import pytest
 from botocore.exceptions import ClientError
 
 from app.services import opensearch_http as core
-from tests.memory_fakes import FakeChat, FakeEmbedder, FakeOpenSearch, FakeS3
+from tests.memory_fakes import FakeChat, FakeEmbedder, FakeOpenSearch, FakeS3, sent_by_agent
 
 LAMBDA_DIR = Path(__file__).resolve().parents[1] / "lambdas" / "memory_extractor"
 T0 = datetime(2026, 10, 9, 12, 0, tzinfo=UTC)
@@ -50,6 +50,12 @@ def _deps(handler, outputs):
         now=lambda: T0,
         env={"extract_model": "modelgw.glm-5.3", "context_events": 4},
     )
+
+
+def _sent(monkeypatch, deps, event, providers=()):
+    """The event as the agent's own (registered) role sent it — what the function's entry
+    point acts on (`tests/test_memory_extractor_sender.py` has every other sender)."""
+    return sent_by_agent(monkeypatch, deps.s3, BUCKET, ACTOR.split("__")[0], event, providers)
 
 
 def _event(deps, prompt, answer, session="sess-1", ts=T0):
@@ -250,14 +256,16 @@ def test_lambda_handler_reports_partial_batch_failures(handler, monkeypatch, cap
     key, _ = _event(deps, "a", "b")
     monkeypatch.setattr(handler, "default_deps", lambda: deps)
     caplog.set_level(logging.INFO, logger="launchpad.memory_extractor")
+    events = key.rsplit("/", 1)[0]
     event = {
         "Records": [
             {"messageId": "m1", "body": json.dumps(_msg(key))},
-            {"messageId": "m2", "body": json.dumps(_msg(f"memory/{STORE}/{ACTOR}/s/slow.json"))},
+            {"messageId": "m2", "body": json.dumps(_msg(f"{events}/slow.json"))},
             {"messageId": "m3", "body": "not json"},
-            {"messageId": "m4", "body": json.dumps(_msg("memory/x/y/session_z/events/gone.json"))},
+            {"messageId": "m4", "body": json.dumps(_msg(f"{events}/gone.json"))},
         ]
     }
+    event = _sent(monkeypatch, deps, event)
     # m2 is transient -> retried; m3 is poison and m4's agent is gone -> both dropped.
     assert handler.lambda_handler(event, None) == {"batchItemFailures": [{"itemIdentifier": "m2"}]}
     # exactly one line per message, naming id / kind / job / outcome / duration
@@ -556,7 +564,8 @@ def test_a_size_refusal_after_the_shrink_is_failed_with_the_reason_and_dropped_n
     key, _ = _long_turn(deps, 3000, context=2, max_prompt_chars=20_000)
     monkeypatch.setattr(handler, "default_deps", lambda: deps)
     caplog.set_level(logging.INFO, logger="launchpad.memory_extractor")
-    event = {"Records": [{"messageId": "m1", "body": json.dumps(_msg(key))}]}
+    event = _sent(monkeypatch, deps, {
+        "Records": [{"messageId": "m1", "body": json.dumps(_msg(key))}]})
     assert handler.lambda_handler(event, None) == {"batchItemFailures": []}  # acked, not retried
     assert len(embedder.lengths) == 2  # the call, the one shrunk retry — nothing more
     job = deps.opensearch.get_doc(core.jobs_index("t1"), handler.message_job_id(_msg(key)))
@@ -616,7 +625,8 @@ def test_another_model_validation_error_is_failed_and_redelivered_not_dropped(
     key, _ = _event(deps, "hello", "hi")
     monkeypatch.setattr(handler, "default_deps", lambda: deps)
     caplog.set_level(logging.INFO, logger="launchpad.memory_extractor")
-    event = {"Records": [{"messageId": "m1", "body": json.dumps(_msg(key))}]}
+    event = _sent(monkeypatch, deps, {
+        "Records": [{"messageId": "m1", "body": json.dumps(_msg(key))}]})
     assert handler.lambda_handler(event, None) == {
         "batchItemFailures": [{"itemIdentifier": "m1"}]}  # redelivered, never acked
     job = deps.opensearch.get_doc(core.jobs_index("t1"), handler.message_job_id(_msg(key)))
@@ -889,7 +899,9 @@ def test_an_unresolvable_embedding_row_fails_the_memory_job_with_a_readable_reas
     body = {**_msg(key), "embedding": _openai_block()}
     monkeypatch.setattr(handler, "default_deps", lambda: deps)
     caplog.set_level(logging.INFO, logger="launchpad.memory_extractor")
-    event = {"Records": [{"messageId": "m1", "body": json.dumps(body)}]}
+    block = _openai_block()
+    event = _sent(monkeypatch, deps, {"Records": [{"messageId": "m1", "body": json.dumps(body)}]},
+                  providers=((block["credential_provider"], block["base_url"]),))
     assert handler.lambda_handler(event, None) == {"batchItemFailures": []}  # dropped, not DLQ
     job = deps.opensearch.get_doc(core.jobs_index("t1"), handler.message_job_id(body))
     assert job["status"] == "FAILED" and job["failure_code"] == "model_resolution"
@@ -1066,9 +1078,9 @@ def test_persistent_truncation_marks_retryable_failure_without_ops(handler, monk
     deps = dataclasses.replace(deps, chat=model.chat)
     key, _ = _event(deps, "Tea and email", "Noted")
     monkeypatch.setattr(handler, "default_deps", lambda: deps)
-    result = handler.lambda_handler({"Records": [
+    result = handler.lambda_handler(_sent(monkeypatch, deps, {"Records": [
         {"messageId": "one", "body": json.dumps(_msg(key))}
-    ]}, None)
+    ]}), None)
     assert result == {"batchItemFailures": [{"itemIdentifier": "one"}]}
     assert not deps.opensearch.indices[core.memory_index("t1")]
     job = deps.opensearch.get_doc(core.jobs_index("t1"), handler.message_job_id(_msg(key)))
@@ -1106,9 +1118,9 @@ def test_deadline_refuses_retry_and_records_job_request_correlation(handler, mon
             return 200_000 if not model.calls else 95_000
 
     with caplog.at_level(logging.INFO, logger=handler.logger.name):
-        result = handler.lambda_handler({"Records": [
+        result = handler.lambda_handler(_sent(monkeypatch, deps, {"Records": [
             {"messageId": "one", "body": json.dumps(_msg(key))}
-        ]}, Context())
+        ]}), Context())
     assert result == {"batchItemFailures": [{"itemIdentifier": "one"}]}
     assert len(model.calls) == 1 and not deps.opensearch.indices[core.memory_index("t1")]
     job = deps.opensearch.get_doc(core.jobs_index("t1"), handler.message_job_id(_msg(key)))

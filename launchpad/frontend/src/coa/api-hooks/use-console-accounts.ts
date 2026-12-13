@@ -15,8 +15,10 @@
  *
  * Somebody who may not read the list (a platform administrator of the data
  * service, or a data domain's owner, who is not one of the console's
- * administrators) gets `known: false`: the page then asks for the principal
- * itself and says where to find it.
+ * administrators) gets `known: false`. A data domain's Permissions page then
+ * sends a login name to the console's back end, which looks the account up
+ * (`MemberGrants/grants.ts` `namespacePerson`); the members page asks for the
+ * principal itself and says where to find it.
  */
 import { useQuery } from "@tanstack/react-query";
 

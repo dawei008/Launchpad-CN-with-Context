@@ -27,27 +27,25 @@ from app.core.config import get_settings
 from app.core.db import DEFAULT_WORKSPACE_ID, SessionLocal
 from app.models.ledger import Agent
 from app.services import agent_iam
+from app.services.agentcore import runtime as rt
 from app.services.agentcore.client import control_client
 from app.services.runtime_discovery import DISCOVERED_METHOD
 from app.services.workspace import WorkspaceContext, default_workspace_context
 
 
 def _live_role(agent: Agent, workspace: WorkspaceContext) -> str | None:
-    """The role the runtime is actually using, or None when it cannot be read."""
+    """The role the agent's runtime is using; None for an agent without a runtime (never
+    deployed). Every method's agent is a runtime. Raises when AWS did not answer — the
+    caller says so: "could not read" is not "not on the shared role"."""
     if not agent.resource_id:
         return None
-    try:
-        from app.services.agentcore import runtime as rt
+    return rt.get_runtime(control_client(workspace), agent.resource_id).get("roleArn") or ""
 
-        if agent.method == "harness":
-            from app.services.agentcore import harness as hc
 
-            return hc.get_harness(control_client(workspace), agent.resource_id).get(
-                "executionRoleArn"
-            )
-        return rt.get_runtime(control_client(workspace), agent.resource_id).get("roleArn")
-    except Exception:  # noqa: BLE001 — reporting must not hard-fail on one agent
-        return None
+def _why(exc: BaseException) -> str:
+    response = getattr(exc, "response", None)
+    code = (response.get("Error") or {}).get("Code") if isinstance(response, dict) else ""
+    return str(code or type(exc).__name__)
 
 
 def main() -> int:
@@ -77,12 +75,17 @@ def main() -> int:
         db.close()
 
     on_shared: list[tuple[Agent, str]] = []
-    unknown: list[Agent] = []
+    unknown: list[tuple[Agent, str]] = []
+    undeployed: list[Agent] = []
     migrated: list[Agent] = []
     for agent in agents:
-        role = _live_role(agent, workspace)
+        try:
+            role = _live_role(agent, workspace)
+        except Exception as exc:  # noqa: BLE001 — one agent must not end the report
+            unknown.append((agent, _why(exc)))
+            continue
         if role is None:
-            unknown.append(agent)
+            undeployed.append(agent)
         elif shared and role == shared:
             on_shared.append((agent, role))
         else:
@@ -98,10 +101,17 @@ def main() -> int:
         target = agent_iam.role_name_for(agent.name, agent.id)
         print(f"  {agent.name} ({agent.method}) → will become {target}")
 
+    if undeployed:
+        print(f"\nnever deployed (no runtime): {len(undeployed)}")
+        for agent in undeployed:
+            print(f"  {agent.name} ({agent.method})")
+
     if unknown:
         print(f"\ncould not read the live role: {len(unknown)}")
-        for agent in unknown:
-            print(f"  {agent.name} ({agent.method}) — no resource_id, or AWS read failed")
+        for agent, why in unknown:
+            print(f"  {agent.name} ({agent.method}) — {why}")
+        print("  This is NOT a statement that these agents are off the shared role: read "
+              "them again\n  (the host's role needs bedrock-agentcore:GetAgentRuntime).")
 
     if on_shared:
         print(
@@ -112,7 +122,7 @@ def main() -> int:
             "Pin the agent's requirements FIRST (each one as name==version) — a\n"
             "re-publish re-validates the spec, and an unpinned requirement is refused."
         )
-    return 0
+    return 1 if unknown else 0
 
 
 if __name__ == "__main__":

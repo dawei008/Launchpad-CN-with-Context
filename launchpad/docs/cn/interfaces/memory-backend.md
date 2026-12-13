@@ -17,7 +17,9 @@ in `Settings.features`. Storage: S3 snapshots `memory/<store>/<actor>/session_<s
 (events written by the runtime hook; see `memory-runtime.md` §3), OpenSearch
 `launchpad-<env>-memory` (long-term records) and `launchpad-<env>-jobs` (extraction job
 status) on the environment's own OpenSearch domain (`lp-memory-<region>-<env>`, stack
-`launchpad-memory-domain-<env>`), reached through the FGAC role `launchpad_memory_rw_<env>`
+`launchpad-memory-domain-<env>`), reached by the hub and the extraction function through
+the FGAC role `launchpad_memory_rw_<env>` and by each agent through a read-only role of its
+own ("What an agent's role may do with memory", below)
 (`app/core/naming.py::index_name` / `index_patterns` / `security_role_name`;
 `memory_bootstrap.py` provisions them), and SQLite `memory_stores` (console-created stores; the workspace default
 `launchpad_memory-<workspace_id>` is synthesized on read until the console edits it for
@@ -143,6 +145,152 @@ foreign actor (`/facts/default`) cannot be told from one by shape, and the membe
 namespaces always name their actor. The record delete asks afterwards whether the actor is the platform's partition of the
 caller's own memory (`memory.record_forbidden` for an unscoped one). Tests: `tests/test_memory_actor_scope.py`,
 `tests/test_agent_visibility.py::test_memory_console_hides_hidden_agents_actors`.
+
+## What an agent's role may do with memory
+
+An agent's process holds its execution role, and a member who builds an own-code agent
+(or an agent with a shell tool and an injected instruction) does with that role whatever
+it may. So what the role may do is held to the agent's own actors — `<agent id>__…`,
+`memory_backend.scoped_actor` — in each of the three places memory lives
+(`services/memory_access.py`). In S3, on the queue and for every write on the index that
+is decided by IAM and by the platform's own check, and it is whole. For READS on the index
+it is decided by the index's engine, and it is not whole: see "What stays possible".
+
+| where | what the agent's role may do | where it is decided |
+|---|---|---|
+| S3: events, session snapshots | read, write, delete and list under `<prefix>/<store>/<agent id>__*` — not the store, where the other agents' events lie | the role's policy (`agent_iam._memory_statements`, [memory-runtime.md](memory-runtime.md) §5) |
+| the memory index | a search and a read by id, and no write, change or delete of any record. An ordinary search and a read by id answer with the records of its own actors; what a search can learn beyond them is the engine's to decide ("What stays possible") | the role's policy (`_search`, `_doc/*`) and the agent's own security role on the index, `launchpad_memory_agent_<env>_<agent id>`: `indices:data/read/search` + `indices:data/read/get` on `launchpad-<env>-memory` with document-level security `actor_id` prefix `<agent id>__`, mapped to that one role ARN (`memory_bootstrap.ensure_agent_access`) |
+| the extraction queue | send; the function acts on a message only when the role that SENT it is registered for the agent the message names | `lambdas/memory_extractor/handler.py::check_sender` |
+
+The read-write role `launchpad_memory_rw_<env>` is mapped to the shared execution role and
+the extraction function, never to an agent role, by pattern or by name. The records are
+written by the extraction function; the runtime library never wrote one.
+
+**Who sent a message.** SQS stamps every message with its sender's role id (`SenderId`,
+`<role id>:<session name>`), which no sender chooses. When an agent with memory on is
+deployed the hub writes `memory-senders/<role id>.json` into the memory bucket —
+`{"agent_id", "providers": [{"credential_provider", "base_url"}, …]}`, the providers being
+every address-and-credential pair of the model registry at that moment — beside the memory
+prefix, where no agent's role is granted a key and the bucket's expiry rule does not
+reach. The function reads the entry for every message and then:
+
+- no entry for the sender (or it could not be read): the message is **redelivered**, and
+  reaches the dead-letter queue if nobody registers the sender. Never acted on, never
+  dropped: an agent deployed before the entries existed gets its entry from the bootstrap
+  (`memory_access.register_senders`, in the memory stage of every update — also when a
+  step of that stage failed on a substrate that is in use; the update's output carries
+  `memory extraction senders: N registered · M unchanged · 0 failed`);
+- the actor is not `<the entry's agent id>__…`, the event key is not exactly
+  `<prefix>/<the message's store>/<its actor>/session_<its session>/events/<name>`, or the
+  message names another bucket: the message is **dropped**, with one WARNING line that
+  names the sender's role id and the agent — never the actor — before an object is read or
+  a request sent;
+- a model block (`extract_model`, `embedding`) names an address or a credential provider
+  the entry does not hold: nothing is read and no request is made, and the message is
+  **redelivered** — after three receives it is in the dead-letter queue, kept for 14 days.
+  It is not dropped because it is usually nobody's forgery: see the next paragraph.
+
+A provider whose address changed is in an agent's entry from its next deploy (or the next
+bootstrap); the blocks baked into the agent's environment change only with a deploy. So
+after an address changed, the agents with memory are published again: until one is, its
+extraction messages name the old address, are refused from the moment its entry lists the
+new one — the next host update, which nobody connects with it — and end in the dead-letter
+queue with a WARNING line per receive that names the agent. Those messages keep naming the
+old address: publishing the agent again makes its NEW turns extracted, not the ones in the
+dead-letter queue. The hub itself sends no extraction message today (`create_turn_event`
+has no caller in the product); a sender that is not an agent's role has no entry.
+
+**An environment upgraded from a release that granted more** (1.0.8 – 1.0.11: the whole
+store in S3, the index read-write through a wildcard mapping of every agent role, no check
+of the sender). Its roles and its mapping were written by that release and stay until the
+operator's step: `sudo scripts/agent-memory.sh narrow` lists, per agent, the memory
+statements of its role as they are and as they will be, whether its index role and its
+sender entry exist, and the agent roles the read-write mapping still names; `narrow --apply`
+writes the index role and the sender entry (they add), then the narrowed policy
+(`agent_iam.narrowed_memory_statements` — only the memory statements, by Sid; nothing is
+added to a role without them), and takes the agent roles out of the mapping last, only when
+every agent has its own index role. No agent is deployed again; a step that cannot be done
+is listed and the others go on.
+
+The step narrows an agent's OWN role, so it also reads which role each agent with memory
+on really runs as (`GetAgentRuntime`): an agent whose runtime uses the shared execution
+role — `per_agent_execution_roles` off, or an agent published while it was off and not
+since — is listed as `NOT NARROWED`, with what to do (per-agent roles on, publish the
+agent again), and a role that could not be read is listed as not read. While there is such
+an agent, or while the switch is off, the command exits 1 and does not say "nothing to
+change": it never reports as narrowed what it could not narrow. Its last sentence, when it
+passes, says what it read — the roles' policies, the index's roles and mappings, the
+sender entries — and that it does not measure what a search can learn on the index.
+
+**Taking the agents' index roles away again.** Each one, and its mapping, is named after
+its agent (`launchpad_memory_agent_<env>_<agent id>`) and maps that agent's one role ARN;
+nothing an agent needs is mapped anywhere else. They go with the agent's role (agent
+delete), and `memory_bootstrap.agent_access_ids` reads every one off the security API by
+that name, so they can be removed without their agents: the operator's step removes the
+ones whose agent is gone or no longer has a memory grant, and a release in which agents no
+longer read the index removes them all the same way (`remove_agent_access` for each id) —
+agents deployed before it then recall nothing until they are deployed again, without a
+failed turn (the library is fail-soft). Tests: `tests/test_memory_agent_scope.py` (the policy by a
+small IAM evaluation, the index role against a security API that answers like OpenSearch
+2.19 — what a real engine does with that role a stand-in cannot say; it was measured on
+a deployed environment, below), `tests/test_memory_extractor_sender.py`,
+`tests/test_memory_access_narrow.py` (the roles exactly as release 1.0.11 wrote them).
+
+**What stays possible.** Three things.
+
+*Reading on the index is confined by the index's engine, as far as that engine does it.*
+The index is one for the environment and every agent's role may search it; that a search
+answers with the agent's own records only is OpenSearch's document-level security, not
+IAM and not the platform. Measured on a deployed environment (engine OpenSearch 2.19,
+service software `OpenSearch_2_19_R20261119-P1`, and again on a newly installed one at
+`OpenSearch_2_19_R20261119-P2` with the same answers), from an own-code agent's process with
+its own role: no record of another agent can be read and no other agent or user can be
+listed — the requests known to step around document-level security are refused there by
+the engine itself — but words that occur in other agents' records (with how often) and
+the number of records in the whole index can still be probed, without whose they are or
+which record. On an OpenSearch without the upstream fix the same role reads every agent's
+records in full: that is a published defect of the engine, and nothing in the role can prevent it while the index is shared — so the
+statement above holds for the service software it was measured on and has to be measured
+again after the domain's service software changes; until then it is to be taken as not
+holding. The upgrade checklist has the operator read the domain's version. The events in
+S3 are not affected. Closing this needs agents off the index (recall through the
+platform), which is not this change.
+
+*One agent's process reads and writes the memory of ALL its own users*: the actor is
+`<agent>__<person>` and the role is the agent's. That includes the
+turn events themselves: they lie under the agent's own prefix, so its process can rewrite
+an event of any of its users — the "user said" line too — before the extraction function
+reads it, and the function writes the records from what it finds; and it can record
+events, and have them extracted, under any name after `<agent id>__`. Closing that needs
+the events out of the agent's reach (written by the platform), which is not this change. An agent invoked with
+an actor that is not its own — a direct invoke outside the platform that names none (the
+templates then say `default`), an A2A runtime deployed before it knew its id — runs without
+memory: its role does not reach that actor.
+
+*An agent on the shared execution role is not confined at all, and its long-term memory
+stops.* With `per_agent_execution_roles` off every agent runs on the shared execution
+role, and an agent published while it was off stays on it until it is published again.
+That role keeps the whole store and the read-write role of the index. And the extraction
+function acts on no message it sends — one entry registers one role for one agent — so
+the messages are redelivered into the dead-letter queue and such an agent's long-term
+memory is no longer written, without a failed turn. The switch is on by default and the
+deployment guide does not set it; the operator's step lists the agents concerned (above).
+
+## A person's memory goes with the account
+
+The actor's second half is the person's user NAME, and a name can be applied for again
+once its account is deleted. `DELETE /api/users/{id}` therefore removes, after the account
+row is gone, what every agent remembers about the person (`services/person_memory.purge`):
+the objects under each `<agent id>__<user name>` actor and the records of those actors —
+by exact actor, never by a prefix or a suffix (`…__bob` is also how `…__a__bob` ends), the
+way a replay partition is deleted. The answer carries `memory: {actors, objects, records,
+failed}`; what could not be removed is in `failed` (a step and an error code) and the
+account stays deleted. A disabled account keeps its memory.
+`sudo scripts/agent-memory.sh unowned` lists — and deletes nothing — the memory filed
+under a user name no account has (accounts deleted before this existed, agents deleted
+since); `agent-memory.sh forget --user-name <name>` lists what one such name holds and,
+with `--apply`, deletes it — refused while an account of that name exists. Tests:
+`tests/test_person_memory.py`.
 
 ## Replay partitions
 

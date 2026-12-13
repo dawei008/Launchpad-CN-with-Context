@@ -187,13 +187,17 @@ gateway 路由。
 
 | 配置项 | 默认值 | 作用 |
 |---|---|---|
-| `per_agent_execution_roles` | `true` | 设为 false 可回退到共享角色。 |
+| `per_agent_execution_roles` | `true` | 设为 false 可回退到共享角色。有 agent 用记忆的环境不要这样设：用着共享角色的 agent 没有收到它自己的记忆上，并且从 1.0.12 起它的长期记忆不再写入（见下）。 |
 | `agent_role_count_warn_threshold` | `800` | 达到该数量后开始告警。 |
 
 **IAM 默认配额是每账号 1000 个角色**,本特性按 agent 线性消耗。demo 规模下不成问题,
 但真撞上配额时,表现会是一次莫名其妙的部署失败。
 
-**运行时用着共享角色的 agent 照常运行。** 下一次**重新发布**会给它建自己的角色，并把运行时
+**运行时用着共享角色的 agent 照常运行，记忆除外。** 从 1.0.12 起，把一个 agent 收到它自己的
+记忆上的是它自己的角色，抽取函数也只处理 agent 自己的、登记过的角色发来的消息。所以开了记忆、
+运行时还用着共享角色的 agent 没有被收窄（共享角色够得到整个记忆存储，写得了记忆索引），它的
+长期记忆也不再写入；对话不失败。在控制台主机上 `sudo scripts/agent-memory.sh narrow` 会把这样的
+agent 列出来，有一个就不报通过。下一次**重新发布**会给它建自己的角色，并把运行时
 换过去。不要手写 `UpdateAgentRuntime`：它会重置未传的字段，从而静默清掉文件系统挂载、
 protocol 配置或环境变量。用下面的命令列出运行时用着共享角色的 agent：
 
@@ -206,8 +210,11 @@ cd backend && uv run python scripts/migrate_agent_roles.py
 
 > **为什么有共享角色、而且它带着宽泛的授权。** 它支撑在它上面运行的 agent
 > （`per_agent_execution_roles: false`，或运行时写着共享角色的 agent）；收窄它会抽掉这些
-> agent 的授权。它的信任策略里没有 `aws:SourceArn` 条件。另外注意 per-agent 角色**不**提供
-> 什么：记忆是单一的共享库，按 actor id 分区而不是按 IAM 隔离；账号的 1000 个角色配额按
+> agent 的授权。它的信任策略里没有 `aws:SourceArn` 条件。另外注意 per-agent 角色提供什么、
+> 不提供什么：记忆是单一的共享库，按 actor id 分区。从 1.0.12 起，一个 agent 自己的角色在
+> 存储桶里只够得到它自己的那一份，在记忆索引上什么都写不了；在这个共用的索引上，一次检索能
+> 知道别的 agent 的记录的多少，靠的是索引引擎的文档级限制，不是 IAM
+> （`docs/cn/interfaces/memory-backend.md` 的“What stays possible”）。账号的 1000 个角色配额按
 > 每个 agent 一个的速度消耗。
 
 **部署成功并不能证明策略正确。** 这些策略是按 spec 收窄的,而过紧的语句会在**调用**时

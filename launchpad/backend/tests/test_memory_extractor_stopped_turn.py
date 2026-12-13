@@ -27,7 +27,7 @@ from botocore.exceptions import ClientError
 from app.services import opensearch_http as core
 from app.services import stopped_record
 from app.services.stopped_record import AgentRecord, StoppedTurn
-from tests.memory_fakes import FakeS3
+from tests.memory_fakes import FakeS3, sent_by_agent
 from tests.test_memory_extractor import (
     ACTOR,
     BUCKET,
@@ -220,7 +220,8 @@ def test_the_batch_handler_has_the_waiting_message_redelivered(handler, monkeypa
                     ts=STOPPED_AT + timedelta(seconds=8))
     monkeypatch.setattr(handler, "default_deps", lambda: deps)
     caplog.set_level(logging.INFO, logger="launchpad.memory_extractor")
-    event = {"Records": [{"messageId": "m1", "body": json.dumps(_msg(key))}]}
+    event = sent_by_agent(monkeypatch, deps.s3, BUCKET, ACTOR.split("__")[0], {
+        "Records": [{"messageId": "m1", "body": json.dumps(_msg(key))}]})
 
     assert handler.lambda_handler(event, None) == {
         "batchItemFailures": [{"itemIdentifier": "m1"}]}

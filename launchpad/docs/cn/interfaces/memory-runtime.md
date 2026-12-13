@@ -163,8 +163,11 @@ scoped on the stored `store_id` + `actor_id` fields and never on the bare agent 
 `DELETE /api/memory/records/{id}?actor_id=` (one document, `OpenSearchHttp.delete_doc` of
 the mirrored core, §7) and the
 agent-delete residue step `memory_records` (`delete_by_query` on `store_id` + prefix
-`actor_id: <agent_id>__`). The runtime library never deletes; there is no per-record S3
-object to remove (S3 holds §3 snapshots and turn events only).
+`actor_id: <agent_id>__`). The runtime library never deletes or writes a record — its role
+could not: the records are written by the extraction function — and there is no per-record
+S3 object to remove (S3 holds §3 snapshots and turn events only). Deleting an account
+removes the person's memory with every agent (`services/person_memory.py`,
+[memory-backend.md](memory-backend.md), "A person's memory goes with the account").
 
 ## 5. IAM
 
@@ -173,16 +176,31 @@ Statements on the per-agent execution role (`agent_iam.py`), all built with
 
 | Sid | Actions | Resource |
 |---|---|---|
-| `MemorySnapshotObjects` | `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` | `<bucket>/memory/<store>/*` |
-| `MemorySnapshotList` | `s3:ListBucket` | `<bucket>` with condition `s3:prefix = memory/<store>/*` |
-| `MemoryExtractionQueue` | `sqs:SendMessage` | the extraction queue ARN |
-| `MemorySearch` | `es:ESHttpGet`, `es:ESHttpPost`, `es:ESHttpPut`, `es:ESHttpHead` | `<domain>/launchpad-<env>-memory/*` |
+| `MemorySnapshotObjects` | `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` | `<bucket>/memory/<store>/<agent id>__*` — this agent's actors, not the store |
+| `MemorySnapshotList` | `s3:ListBucket` | `<bucket>` with condition `s3:prefix = memory/<store>/<agent id>__*` |
+| `MemoryExtractionQueue` | `sqs:SendMessage` | the extraction queue ARN (the function checks who sent a message) |
+| `MemorySearch` | `es:ESHttpPost` | `<domain>/launchpad-<env>-memory/_search` |
+| `MemoryRecordRead` | `es:ESHttpGet` | `<domain>/launchpad-<env>-memory/_doc/*` |
 | `ModelCredentialApiKey` | (unconditional) | the model-credential token-vault/workload-identity resources |
 
-`<domain>` is the environment's own domain `lp-memory-<region>-<env>`. The IAM resource scopes
-the agent to its environment's index names, and the FGAC role `launchpad_memory_rw_<env>`
-(mapped to the environment's agent-role pattern) confines it to the
-environment's `index_patterns()`.
+`<domain>` is the environment's own domain `lp-memory-<region>-<env>`. The two index
+statements are the two calls this library makes (`OpenSearchHttp.search`, `get_doc`); which
+documents they return is decided on the index, where the agent's role is mapped to a
+security role of its own, `launchpad_memory_agent_<env>_<agent id>`: search and read by id
+on `launchpad-<env>-memory` and no write, with document-level security on the `actor_id`
+prefix `<agent id>__`. This library's own queries return the agent's records only; what a
+search of another shape can learn there is the engine's to decide and is not nothing
+(words and counts, on the service software it was measured on). The hub makes the role in
+the provision stage and removes it with the agent's role. The whole rule, what an
+environment upgraded from an earlier release does about roles that grant more, and what
+stays possible: [memory-backend.md](memory-backend.md), "What an agent's role may do with
+memory".
+
+An `actor_id` that is not `<agent id>__…` is outside the grant: the snapshot manager, the
+hook and recall are fail-soft, so such a turn runs without memory (a line on stderr). The
+platform always sends its scoped actor (`memory_backend.scoped_actor`, a replay's
+partition, an A2A context's); a direct invoke that names none falls to the templates'
+`default` and has no memory.
 
 Embedding calls reuse the unconditional `ModelCredentialApiKey` grant — no
 separate statement, since the resolved bearer key is the same one the agent's own model

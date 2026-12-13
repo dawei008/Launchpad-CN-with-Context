@@ -24,6 +24,7 @@ CTX = RoleContext(
 )
 # A workspace whose self-hosted memory substrate exists: the resource map carries
 # the store id, snapshot bucket, extraction queue and OpenSearch domain.
+AGENT_ID = "abcdef1234567890abcdef1234567890"  # a memory grant is written for one agent
 MEM_CTX = dataclasses.replace(
     CTX,
     memory_store_id="launchpad_memory-default",
@@ -207,19 +208,22 @@ class TestKnowledgeBases:
         assert not {"KnowledgeSearch", "ManagedKbRetrieval", "ManagedKbAgenticRetrieval",
                     "AgentCoreWorkloadIdentity"} & _sids(spec)
         mem = {s["Sid"] for s in agent_iam.policy_document(
-            _spec(knowledge_bases=[{"kb_id": "KB1"}]), MEM_CTX)["Statement"]}
+            _spec(knowledge_bases=[{"kb_id": "KB1"}]), MEM_CTX, agent_id=AGENT_ID)["Statement"]}
         assert "KnowledgeSearch" not in mem
 
 
 class TestMemorySubstrate:
     """S3 snapshot prefix, extraction queue and the memory index — only for agents
-    with memory on, in a workspace whose substrate exists."""
+    with memory on, in a workspace whose substrate exists, and only for that agent's own
+    actors (`tests/test_memory_agent_scope.py` asks what each statement lets through)."""
 
-    def test_memory_agents_get_prefix_scoped_s3_sqs_and_es_grants(self):
+    def test_memory_agents_get_their_own_actors_in_s3_the_queue_and_a_read_of_the_index(self):
         spec = _spec(memory={"short_term": True, "long_term": True})
-        by = {s["Sid"]: s for s in agent_iam.policy_document(spec, MEM_CTX)["Statement"]}
+        by = {s["Sid"]: s for s in agent_iam.policy_document(
+            spec, MEM_CTX, agent_id=AGENT_ID)["Statement"]}
+        own = f"memory/launchpad_memory-default/{AGENT_ID}__*"
         assert by["MemorySnapshotObjects"]["Resource"] == [
-            CTX.arn("s3", "bkt/memory/launchpad_memory-default/*", region="", account="")
+            CTX.arn("s3", f"bkt/{own}", region="", account="")
         ]
         assert set(by["MemorySnapshotObjects"]["Action"]) == {
             "s3:GetObject", "s3:PutObject", "s3:DeleteObject",
@@ -227,28 +231,28 @@ class TestMemorySubstrate:
         assert by["MemorySnapshotList"]["Resource"] == [
             CTX.arn("s3", "bkt", region="", account="")
         ]
-        assert by["MemorySnapshotList"]["Condition"] == {
-            "StringLike": {"s3:prefix": ["memory/launchpad_memory-default/*"]}
-        }
+        assert by["MemorySnapshotList"]["Condition"] == {"StringLike": {"s3:prefix": [own]}}
         assert by["MemoryExtractionQueue"] == {
             "Sid": "MemoryExtractionQueue", "Effect": "Allow", "Action": ["sqs:SendMessage"],
             "Resource": [MEM_CTX.memory_queue_arn],
         }
-        assert by["MemorySearch"]["Resource"] == [
-            f"{MEM_CTX.memory_domain_arn}/launchpad-t1-memory/*"]
-        assert set(by["MemorySearch"]["Action"]) == {
-            "es:ESHttpGet", "es:ESHttpPost", "es:ESHttpPut", "es:ESHttpHead",
-        }
+        # a search and a read by id: the two calls of the runtime library, no write
+        assert by["MemorySearch"] == {
+            "Sid": "MemorySearch", "Effect": "Allow", "Action": ["es:ESHttpPost"],
+            "Resource": [f"{MEM_CTX.memory_domain_arn}/launchpad-t1-memory/_search"]}
+        assert by["MemoryRecordRead"] == {
+            "Sid": "MemoryRecordRead", "Effect": "Allow", "Action": ["es:ESHttpGet"],
+            "Resource": [f"{MEM_CTX.memory_domain_arn}/launchpad-t1-memory/_doc/*"]}
 
     def test_a_pinned_store_scopes_the_prefix(self):
         spec = _spec(memory={"short_term": True, "memory_id": "team_notes-abcd1234"})
-        by = {s["Sid"]: s for s in agent_iam.policy_document(spec, MEM_CTX)["Statement"]}
+        by = {s["Sid"]: s for s in agent_iam.policy_document(
+            spec, MEM_CTX, agent_id=AGENT_ID)["Statement"]}
+        own = f"memory/team_notes-abcd1234/{AGENT_ID}__*"
         assert by["MemorySnapshotObjects"]["Resource"] == [
-            CTX.arn("s3", "bkt/memory/team_notes-abcd1234/*", region="", account="")
+            CTX.arn("s3", f"bkt/{own}", region="", account="")
         ]
-        assert by["MemorySnapshotList"]["Condition"]["StringLike"]["s3:prefix"] == [
-            "memory/team_notes-abcd1234/*"
-        ]
+        assert by["MemorySnapshotList"]["Condition"]["StringLike"]["s3:prefix"] == [own]
 
     def test_without_a_substrate_no_memory_statement_appears(self):
         sids = _sids(_spec(memory={"short_term": True, "long_term": True}))
@@ -262,9 +266,11 @@ class TestMemorySubstrate:
     def test_no_queue_means_no_queue_statement(self):
         ctx = dataclasses.replace(MEM_CTX, memory_queue_arn="")
         spec = _spec(memory={"short_term": True})
-        sids = {s["Sid"] for s in agent_iam.policy_document(spec, ctx)["Statement"]}
+        sids = {s["Sid"] for s in agent_iam.policy_document(
+            spec, ctx, agent_id=AGENT_ID)["Statement"]}
         assert "MemoryExtractionQueue" not in sids
-        assert {"MemorySnapshotObjects", "MemorySnapshotList", "MemorySearch"} <= sids
+        assert {"MemorySnapshotObjects", "MemorySnapshotList", "MemorySearch",
+                "MemoryRecordRead"} <= sids
 
     def test_arns_follow_the_context_partition(self):
         cn = RoleContext(
@@ -278,11 +284,12 @@ class TestMemorySubstrate:
             memory_domain_arn=cn.arn("es", "domain/lp-memory"),
         )
         spec = _spec(memory={"short_term": True, "long_term": True})
-        by = {s["Sid"]: s for s in agent_iam.policy_document(spec, cn)["Statement"]}
+        by = {s["Sid"]: s for s in agent_iam.policy_document(
+            spec, cn, agent_id=AGENT_ID)["Statement"]}
         assert by["MemorySnapshotObjects"]["Resource"] == [
-            "arn:aws-cn:s3:::b/memory/launchpad_memory-ws1/*"
+            f"arn:aws-cn:s3:::b/memory/launchpad_memory-ws1/{AGENT_ID}__*"
         ]
-        for sid in ("MemoryExtractionQueue", "MemorySearch"):
+        for sid in ("MemoryExtractionQueue", "MemorySearch", "MemoryRecordRead"):
             assert all(r.startswith("arn:aws-cn:") for r in by[sid]["Resource"]), sid
 
     def test_role_context_reads_the_substrate_from_the_resource_map(self):

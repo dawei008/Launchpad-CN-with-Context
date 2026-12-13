@@ -160,7 +160,10 @@ def test_the_synth_names_the_new_environment_and_placeholder_addresses():
 def test_launchpad_is_verified_through_its_own_gate():
     [verify] = [section for section in G.sections() if section.id == "lp-verify"]
     assert (verify.steps[0].argv, verify.steps[0].cwd) == (("make", "verify"), "launchpad")
-    assert [step.name for step in verify.steps] == ["make verify", "names at their longest", "console walk"]
+    names = [step.name for step in verify.steps]
+    assert names[:3] == ["make verify", "names at their longest", "console walk"]
+    # 后面只可能是这个检出里随内部测试带着的步骤（公开副本里没有）
+    assert all(name.startswith("internal: ") for name in names[3:])
 
 
 def test_the_browser_driven_items_are_walked_on_the_real_console_in_the_whole_gate():
@@ -168,12 +171,56 @@ def test_the_browser_driven_items_are_walked_on_the_real_console_in_the_whole_ga
     走一遍（coa/e2e-cn/tests/console_local/gate.sh）。coa/e2e-cn/tests 的替身是手写的，验收的各项只有在这里碰到
     控制台本身。它不在轻量门禁里；整套门禁里只有它可以说“没跑”（没有 Docker 时）。"""
     [verify] = [section for section in G.sections() if section.id == "lp-verify"]
-    walk = verify.steps[-1]
+    [walk] = [step for step in verify.steps if step.name == "console walk"]
     assert walk.argv == ("bash", "coa/e2e-cn/tests/console_local/gate.sh") and walk.cwd == "." and walk.may_skip
     assert (REPO / walk.argv[1]).is_file()
-    assert [step.name for section in G.sections() for step in section.steps if step.may_skip] == ["console walk"]
+    may_skip = [step.name for section in G.sections() for step in section.steps if step.may_skip]
+    assert may_skip[0] == "console walk" and all(name.startswith("internal: ") for name in may_skip[1:])
     assert "lp-verify" not in G.GROUPS["light"]
 
+
+def test_a_checkout_brings_its_internal_gate_steps_and_one_without_them_has_none(tmp_path, monkeypatch):
+    """随内部测试带着的门禁步骤是找出来的，不是写死的：产品目录下某个内部测试目录的下一层、被 git 跟踪的 gate.sh。
+    公开副本不带内部测试的目录：那里找不到，lp-verify 就是前三步，照常算数。不是 git 仓库的树（导出时的临时目录）也一样。"""
+    def steps(tree):
+        monkeypatch.setattr(G, "REPO", tree)
+        G._internal_steps.cache_clear()
+        try:
+            return G._internal_steps("sample")
+        finally:
+            G._internal_steps.cache_clear()
+
+    def path(step, under="pkg"):          # 规则自己的写法填上名字：一个脚本该在的位置
+        return G._INTERNAL_STEP.format(product="sample").replace("**", under).replace("*", step)
+
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    assert steps(bare) == ()                                        # 不是 git 仓库
+    repo = tmp_path / "repo"
+    is_a_step = [path("probe"), path("walk", under="deep/er")]
+    is_not = [
+        path("probe").replace("/gate.sh", "/deeper/gate.sh"),       # 再往下一层
+        path("probe").replace("/probe/gate.sh", "/gate.sh"),        # 直接放在内部测试目录里
+        path("walk").replace("gate.sh", "other.sh"),                # 不叫 gate.sh
+        "sample/pkg/tests/probe/gate.sh",                           # 不在内部测试目录下
+        path("probe").replace("sample/", "another/", 1),            # 别的产品的
+    ]
+    for rel in (*is_a_step, *is_not):
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text("#!/bin/sh\n")
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    assert steps(repo) == ()                                        # 没有被跟踪的
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    found = steps(repo)
+    assert [(step.name, step.argv) for step in found] == [
+        ("internal: walk", ("bash", is_a_step[1])), ("internal: probe", ("bash", is_a_step[0]))]
+    assert all(step.may_skip and step.cwd == "." for step in found)
+    # 是个检出而 git 答不上来：报错，不当成“一步也没有”
+    real = subprocess.run
+    monkeypatch.setattr(G.subprocess, "run", lambda argv, **kw: real(["git", "-C", str(repo), "no-such-command"], **kw))
+    with pytest.raises(RuntimeError, match="git ls-files 失败"):
+        steps(repo)
+    assert steps(bare) == ()                                        # 不是检出：照旧没有
 
 def test_the_checks_that_read_a_synthesis_run_where_the_toolchain_is_installed():
     """读 CDK 合成结果的检查在 tools 段里只读仓库里的模板（合成那几条跳过）；两个产品各自装好依赖之后的段里，

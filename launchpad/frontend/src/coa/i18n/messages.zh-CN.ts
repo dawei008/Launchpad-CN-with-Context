@@ -2809,6 +2809,16 @@ export const MESSAGES_ZH_CN = {
     "填这个人的邮箱地址。没有设置邮箱的账户填登录名。两者都能在此人的“我的权限”页上看到。",
   "Enter an e-mail address, or the login name of an account without one.":
     "请填邮箱地址；没有设置邮箱的账户请填登录名。",
+  // a data domain's Permissions page, for somebody who cannot read the console's accounts:
+  // a login name is looked up by the console's back end (components/MemberGrants/grants.ts)
+  "The person's e-mail address, or the name they sign in to the console with.":
+    "填这个人的邮箱地址，或此人登录控制台时用的名字。",
+  "Enter an e-mail address or a login name.": "请填邮箱地址或登录名。",
+  "Too many grants by login name in a short time. Try again in a few minutes.":
+    "短时间内按登录名授权的次数太多，请过几分钟再试。",
+  "The data service cannot be reached right now. Try again in a moment.":
+    "暂时连不上数据服务，请稍后再试。",
+  "Sign in to the console again, then grant once more.": "请重新登录控制台，再授权一次。",
   "What people see wherever the namespace is listed. It can be changed later.":
     "列出数据域的地方显示这个名称，可以写中文，之后可以修改。",
   Identifier: "标识符",

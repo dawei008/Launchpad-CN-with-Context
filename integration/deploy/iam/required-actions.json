@@ -2090,10 +2090,12 @@
   },
   "es:DescribeDomain": {
    "tasks": [
+    "upgrade",
     "down"
    ],
    "from": [
-    "coa/scripts/lib/retained_resources.py"
+    "coa/scripts/lib/retained_resources.py",
+    "docs/deployment-guide/release-notes.md"
    ]
   },
   "events:DeleteRule": {

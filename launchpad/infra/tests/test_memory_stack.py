@@ -422,6 +422,28 @@ def _resource_strings(statement: dict) -> list[str]:
     return rendered
 
 
+def test_the_extractor_reads_the_memory_and_who_may_send_and_writes_nothing_in_the_bucket(
+    env_template: Template,
+):
+    """The function reads events under `memory/` and, beside it, the entries that say
+    which role sends for which agent (`memory-senders/`, written by the hub: the backend's
+    `services/memory_access.py`). It writes no object: an entry it could write would not be
+    worth reading."""
+    s3 = [s for s in _extractor_statements(env_template)
+          if any(str(a).startswith("s3:") for a in (
+              s["Action"] if isinstance(s["Action"], list) else [s["Action"]]))]
+    assert s3
+    # the key patterns under the bucket (the bucket itself is a token of the base stack)
+    objects = sorted({r.split("${token}/", 1)[-1]
+                      for s in s3 for r in _resource_strings(s) if r.endswith("/*")})
+    assert objects == ["memory-senders/*", "memory/*"]
+    for statement in s3:
+        actions = statement["Action"] if isinstance(statement["Action"], list) else [
+            statement["Action"]]
+        assert all(a.startswith(("s3:GetObject", "s3:GetBucket", "s3:List")) for a in actions), (
+            actions)
+
+
 def test_extractor_may_read_the_credential_provider_at_the_token_vault_level(
         env_template: Template):
     # The service authorises GetApiKeyCredentialProvider on the

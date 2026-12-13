@@ -177,6 +177,10 @@ BUSINESS_USER_WRITES: frozenset[tuple[str, str]] = frozenset(
         # confirmation, on its own page (`routers/channels.py`)
         ("POST", "/api/auth/channel-bindings/{code}/approve"),
         ("POST", "/api/auth/channel-bindings/{code}/deny"),
+        # a data domain's grant to a login name: sent to the data service as the member,
+        # with the member's own token — the data service decides it, as it decides the
+        # grant the data pages send themselves (`services/login_grants.py`)
+        ("POST", "/api/data-grants/{namespace_id}/by-login"),
         # reads that take a body
         ("POST", "/api/policy-engines/{engine_id}/format"),
         ("POST", "/api/policy-engines/{engine_id}/simulate"),
@@ -222,6 +226,10 @@ ROUTE_POLICY: dict[tuple[str, str], str] = {
     # `auth_request` subrequest; 404 for anything else — services/data_pages.py). Any
     # signed-in account may be asked about; the route itself refuses the built-in admin.
     ("GET", "/api/coa/authorize"): MEMBER,
+    # a data domain's grant to a login name, for a Permissions page that cannot read the
+    # console's accounts: the data service decides it with the caller's own token
+    # (services/login_grants.py: counted per account, refuses the built-in admin)
+    ("POST", "/api/data-grants/{namespace_id}/by-login"): MEMBER,
     # ---- agents: lifecycle changes are member-grantable permissions (off until
     # granted, revocable per user); reads and invoke are plain member ----
     ("GET", "/api/agents"): MEMBER,
@@ -618,6 +626,8 @@ HUB_GLOBAL_PREFIXES = (
     # the data pages: COA's own data domains, not a Launchpad workspace, decide what a
     # person sees there (docs/cn/interfaces/deploy.md §11.0)
     "/api/coa",
+    # … and a data domain's grant by login name, which the data service decides
+    "/api/data-grants",
 )
 
 
@@ -664,6 +674,7 @@ WORKSPACE_EXEMPT: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/auth/channel-bindings/{code}/deny"),
         ("GET", "/api/auth/channel-bindings/{code}/number"),
         ("GET", "/api/coa/authorize"),
+        ("POST", "/api/data-grants/{namespace_id}/by-login"),
         ("GET", "/api/announcements"),
         ("GET", "/api/announcements/manage"),
         ("GET", "/api/announcements/{announcement_id}"),

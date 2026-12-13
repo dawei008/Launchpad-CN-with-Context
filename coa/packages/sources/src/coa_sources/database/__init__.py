@@ -4,4 +4,4 @@
 
 """Structured Data Ingestion — connectors and scan pipeline for Context Ontology Accelerator."""
 
-__version__ = "1.0.11"
+__version__ = "1.0.12"

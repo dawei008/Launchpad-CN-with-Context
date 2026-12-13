@@ -38,7 +38,7 @@ from app.services import memory_backend
 from app.services import opensearch_http as core
 from app.services.memory_selfhosted import SelfHostedMemoryBackend
 from tests.conftest import set_default_resources, ws_ctx
-from tests.memory_fakes import FakeChat, FakeOpenSearch, FakeS3, FakeSQS, cosine
+from tests.memory_fakes import FakeChat, FakeOpenSearch, FakeS3, FakeSQS, cosine, sent_by_agent
 from tests.property.ledger_invariants import (
     active_ids,
     assert_memory_index_invariants,
@@ -1422,11 +1422,13 @@ def test_lambda_handler_classification_of_a_domain_wide_fault(handler, monkeypat
         "workspace_id": DEFAULT_WORKSPACE_ID,
         "actor_id": ACTOR,
         "session_id": "s1",
-        "event_key": "memory/x/events/none",
+        "event_key": f"memory/{STORE}/{ACTOR}/session_s1/events/none.json",
         "long_term": True,
         "bucket": BUCKET,
     }
-    out = handler.lambda_handler({"Records": [{"messageId": "m1", "body": json.dumps(body)}]}, None)
+    event = sent_by_agent(monkeypatch, world.deps.s3, BUCKET, ACTOR.split("__")[0], {
+        "Records": [{"messageId": "m1", "body": json.dumps(body)}]})
+    out = handler.lambda_handler(event, None)
     assert out["batchItemFailures"] == [{"itemIdentifier": "m1"}]
 
 
@@ -1434,8 +1436,12 @@ def test_lambda_handler_classification_of_a_domain_wide_fault(handler, monkeypat
 def test_lambda_handler_belt_retries_a_raw_transient_exception(handler, monkeypatch, fault):
     """The outer catch: a transport / overload exception that escapes a processor RAW is still
     a redelivery; a content error (`ValueError`) and a 4xx the content caused stay poison."""
-    monkeypatch.setattr(handler, "default_deps", lambda: None)
-    record = {"messageId": "m1", "body": json.dumps({"kind": "memory_extract"})}
+    deps = handler.Deps(s3=FakeS3(), opensearch=None, now=None, env={})
+    monkeypatch.setattr(handler, "default_deps", lambda: deps)
+    body = {"kind": "memory_extract", "store_id": STORE, "actor_id": ACTOR, "session_id": "s1",
+            "event_key": f"memory/{STORE}/{ACTOR}/session_s1/events/e.json"}
+    record = sent_by_agent(monkeypatch, deps.s3, BUCKET, ACTOR.split("__")[0], {
+        "Records": [{"messageId": "m1", "body": json.dumps(body)}]})["Records"][0]
 
     def raising(exc):
         def process(body, deps):

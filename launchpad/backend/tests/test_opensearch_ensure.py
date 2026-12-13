@@ -260,7 +260,6 @@ def test_ensure_memory_substrate_treats_a_raced_index_as_reused():
     out = mb.ensure_memory_substrate(
         os_, exec_role_arn="arn:aws-cn:iam::111:role/exec",
         extractor_role_arn="arn:aws-cn:iam::111:role/extractor",
-        agent_role_pattern="arn:aws-cn:iam::111:role/launchpad-agent-*",
     )
     names = [naming.memory_index(), naming.jobs_index()]
     assert seen == names
@@ -288,7 +287,6 @@ def test_ensure_memory_substrate_fails_the_stage_on_an_incompatible_raced_index(
         mb.ensure_memory_substrate(
             os_, exec_role_arn="arn:aws-cn:iam::111:role/exec",
             extractor_role_arn="arn:aws-cn:iam::111:role/extractor",
-            agent_role_pattern="arn:aws-cn:iam::111:role/launchpad-agent-*",
-        )
+            )
     assert exc.value.name == naming.memory_index()
     assert exc.value.problems == ["field 'store_id' missing"]

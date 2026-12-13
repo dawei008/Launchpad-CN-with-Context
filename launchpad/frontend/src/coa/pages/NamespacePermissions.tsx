@@ -33,6 +33,7 @@ import { useGetNamespace } from "@api-hooks/use-get-namespace";
 import { useListNamespaceRoles } from "@api-hooks/use-list-namespace-roles";
 import { useListNamespaceGrants } from "@api-hooks/use-list-namespace-grants";
 import { useCreateGrant } from "@api-hooks/use-create-grant";
+import { useGrantByLogin } from "@api-hooks/use-grant-by-login";
 import { useDeleteGrant } from "@api-hooks/use-delete-grant";
 import type { GrantSummary } from "@api-hooks/use-list-namespace-grants";
 import type { RoleSummary } from "@coa/control-plane-client";
@@ -65,15 +66,16 @@ import {
   grantedColumns,
   groupPrincipal,
   matchCount,
+  namespacePerson,
+  noSuchLogin,
   personField,
-  personPrincipal,
   selectGrantLabel,
   useNextPageAtEnd,
   useRoleNameMap,
   useRoleOptions,
-  type Resolved,
+  type PersonGrant,
 } from "@components/MemberGrants/grants";
-import { useAppI18n } from "../i18n/LocaleProvider";
+import { useAppI18n, type AppTranslate } from "../i18n/LocaleProvider";
 
 type Translate = ReturnType<typeof useAppI18n>["t"];
 
@@ -647,6 +649,7 @@ const CreateGrantModal: React.FC<CreateGrantModalProps> = ({
   const [allowedMetrics, setAllowedMetrics] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const createGrant = useCreateGrant();
+  const grantByLogin = useGrantByLogin();
 
   const roleOptions = useRoleOptions(roles);
 
@@ -662,10 +665,10 @@ const CreateGrantModal: React.FC<CreateGrantModalProps> = ({
     }
   }, [visible]);
 
-  /** The principal to grant to, or the reason there is none. */
-  const resolvePrincipal = (): Resolved => {
+  /** The principal (or the login name) to grant to, or the reason there is none. */
+  const resolvePrincipal = (): PersonGrant => {
     if (principalType === PrincipalType.USER)
-      return personPrincipal(principalId, accounts, t);
+      return namespacePerson(principalId, accounts, t);
     const group = groupPrincipal(principalId);
     if (!principalId.trim()) return { problem: t("Principal ID is required") };
     return group
@@ -686,6 +689,25 @@ const CreateGrantModal: React.FC<CreateGrantModalProps> = ({
     }
     setError(null);
     const denylist = columnDenylistRowsToMap(columnDenylistRows);
+    if ("login" in who) {
+      grantByLogin.mutate(
+        {
+          namespaceId,
+          body: {
+            login: who.login,
+            role: selectedRole.value!,
+            ...(tableAllowlist.length ? { table_allowlist: tableAllowlist } : {}),
+            ...(Object.keys(denylist).length ? { column_denylist: denylist } : {}),
+            ...(allowedMetrics.length ? { allowed_metrics: allowedMetrics } : {}),
+          },
+        },
+        {
+          onSuccess: () => onDismiss(),
+          onError: (e) => setError(loginGrantFailure(e, who.login, t)),
+        },
+      );
+      return;
+    }
     createGrant.mutate(
       {
         namespaceId,
@@ -713,13 +735,13 @@ const CreateGrantModal: React.FC<CreateGrantModalProps> = ({
       principalType={principalType}
       onPrincipalTypeChange={setPrincipalType}
       canSubmit={!!principalId && !!selectedRole}
-      submitting={createGrant.isPending}
+      submitting={createGrant.isPending || grantByLogin.isPending}
       onSubmit={handleSubmit}
       onDismiss={onDismiss}
     >
       <FormField
         {...(principalType === PrincipalType.USER
-          ? personField(accounts, t)
+          ? personField(accounts, t, { byLogin: true })
           : { label: t("Group name") })}
       >
         <Input
@@ -800,3 +822,23 @@ const CreateGrantModal: React.FC<CreateGrantModalProps> = ({
     </GrantModalFrame>
   );
 };
+
+/** What the form says when a grant by login name was not made. */
+function loginGrantFailure(
+  error: { code?: string; message?: string },
+  login: string,
+  t: AppTranslate,
+): string {
+  switch (error.code) {
+    case "data_grants.login_unknown":
+      return noSuchLogin(login, t);
+    case "data_grants.rate_limited":
+      return t("Too many grants by login name in a short time. Try again in a few minutes.");
+    case "data_grants.unavailable":
+      return t("The data service cannot be reached right now. Try again in a moment.");
+    case "data_grants.sign_in_again":
+      return t("Sign in to the console again, then grant once more.");
+    default:
+      return error.message || t("Failed to create grant");
+  }
+}

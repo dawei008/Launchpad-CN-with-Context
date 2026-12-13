@@ -1160,6 +1160,16 @@ export interface AttachedSkill {
   error_code?: string;
 }
 
+/** `POST /api/data-grants/{namespaceId}/by-login`: the grant form's fields, a login name
+ *  where the principal would be. */
+export interface LoginGrantBody {
+  login: string;
+  role: string;
+  table_allowlist?: string[];
+  column_denylist?: Record<string, string[]>;
+  allowed_metrics?: string[];
+}
+
 export class ApiError extends Error {
   code: string;
   detail: unknown;
@@ -5203,6 +5213,16 @@ export const api = {
     return request<UserListResult>(`/api/users${suffix ? `?${suffix}` : ""}`);
   },
   userStats: () => request<UserStats>("/api/users/stats"),
+  /** A data domain's grant to the ACTIVE account with this login name, for somebody who
+   *  cannot read the account list: the back end sends the grant to the data service as the
+   *  caller, under the account's address, and the data service decides it. The answer
+   *  says it was granted and nothing else (the grant names the principal). Sent with the header the data pages' writes carry (a form
+   *  cannot add it). */
+  grantByLogin: (namespaceId: string, body: LoginGrantBody) =>
+    request<{ granted: boolean }>(
+      `/api/data-grants/${encodeURIComponent(namespaceId)}/by-login`,
+      { method: "POST", body: JSON.stringify(body), headers: { "X-Launchpad-Data": "1" } },
+    ),
   /** The account's groups at the identity provider, by bare name, as its directory says
    *  them now (ADMIN; nothing is kept). `known: false` = the directory did not say, and
    *  `groups` is then empty — not "in no group". */
@@ -5369,6 +5389,11 @@ export const api = {
        *  account (the provider's function does it, before it deletes the account);
        *  absent where there is no data service for it to ask */
       data_grants_revoked?: number;
+      /** what agents remembered about the person (the memory filed under the user name),
+       *  removed with the account: the agent partitions, objects and long-term records
+       *  that went, and in `failed` what could not be removed — the account is deleted
+       *  all the same. Absent in an environment without the memory substrate */
+      memory?: { actors: number; objects: number; records: number; failed: string[] };
     }>(`/api/users/${id}`, { method: "DELETE" }),
   /** Stage a BYOC source zip; the returned upload_id goes into spec.byoc. */
   uploadByocArtifact: (file: File, pythonVersion?: ByocPythonVersion) => {

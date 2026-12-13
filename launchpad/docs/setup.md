@@ -216,14 +216,21 @@ re-publish (a dropped capability shrinks the policy), and deleted with the agent
 
 | Setting | Default | Effect |
 |---|---|---|
-| `per_agent_execution_roles` | `true` | Set false to fall back to the shared role. |
+| `per_agent_execution_roles` | `true` | Set false to fall back to the shared role. Not where agents use memory: an agent on the shared role is not confined to its own memory, and from 1.0.12 its long-term memory is no longer written (below). |
 | `agent_role_count_warn_threshold` | `800` | Warn once this many roles exist. |
 
 **The IAM default quota is 1000 roles per account**, and this consumes one per agent.
 At demo scale that is not a concern, but hitting it would surface as an
 otherwise-mysterious deploy failure.
 
-**An agent whose runtime uses the shared role runs as it is.** Its next **re-publish**
+**An agent whose runtime uses the shared role runs as it is — except for its memory.**
+From 1.0.12 what confines an agent to its own memory is its own role, and the extraction
+function acts only on messages sent by an agent's own, registered role. An agent with
+memory on that still runs on the shared role is therefore not confined (the shared role
+reaches the whole memory store and writes the memory index), and its long-term memory is
+no longer written; its turns do not fail. On the console host
+`sudo scripts/agent-memory.sh narrow` lists such agents and does not pass while there is
+one. Its next **re-publish**
 creates its own role and moves the runtime to it. A hand-rolled `UpdateAgentRuntime` is
 not the way, because it resets omitted fields and would silently clear file-system mounts,
 protocol config or the environment. List the agents whose runtime uses the shared role
@@ -239,8 +246,12 @@ unpinned requirement is refused (below).
 > **Why the shared role exists and carries broad grants.** It backs agents that run
 > on it (`per_agent_execution_roles: false`, or an agent whose runtime names the
 > shared role); narrowing it would strip grants from those agents. Its trust policy carries
-> no `aws:SourceArn` condition. Note also what per-agent roles do **not** give you:
-> memory is a single shared store partitioned by actor id, not by IAM, and the
+> no `aws:SourceArn` condition. Note also what per-agent roles do and do not give you.
+> Memory is a single shared store partitioned by actor id. From 1.0.12 an agent's own
+> role reaches only its own partition of it in S3 and writes nothing on the memory index;
+> what a search on that shared index can learn of other agents' records is confined by
+> the index engine's document-level security, not by IAM
+> (`docs/cn/interfaces/memory-backend.md`, "What stays possible"). And the
 > account's 1000-role quota is consumed one role per agent.
 
 **A green deploy does not prove a policy is correct.** These policies are scoped per

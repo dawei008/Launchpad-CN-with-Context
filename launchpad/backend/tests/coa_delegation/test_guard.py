@@ -359,6 +359,8 @@ GUARDED = {
     "services/coa_seal.py": None,
     # the token's plaintext goes to KMS from here, and KMS's ciphertext comes back
     "services/coa_data_seal.py": None,
+    # a grant by login name: the caller's data token goes to COA's entry from here
+    "services/login_grants.py": None,
     "services/oidc.py": {"refresh_access_token", "_token_post", "exchange_code"},
     "templates/principal_carrier.py.tmpl": None,
     # the functions through whose hands the principal token, the sealed value or the

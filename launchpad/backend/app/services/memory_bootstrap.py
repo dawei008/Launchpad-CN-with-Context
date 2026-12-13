@@ -11,7 +11,9 @@ Every OpenSearch write is idempotent — a PUT only happens when the current GET
 from the desired body — so a second bootstrap pass reports everything `reused`.
 """
 
+import json
 from collections.abc import Callable, Mapping
+from fnmatch import fnmatchcase
 from typing import Any
 
 from botocore.exceptions import ClientError
@@ -20,6 +22,7 @@ from app.core import naming, paging
 from app.core.naming import resource_name
 from app.services import embedding_backend, opensearch_ensure
 from app.services import opensearch_http as core
+from app.services.memory_backend import SCOPE_SEP
 
 # Base name; `memory_stack_name()` applies `Settings.env_name`: the per-environment
 # stack (SQS, extractor Lambda, IAM; re-exports the shared domain's outputs).
@@ -304,10 +307,164 @@ def security_role_body() -> dict[str, Any]:
     }
 
 
-def role_mapping_body(
-    exec_role_arn: str, extractor_role_arn: str, agent_role_pattern: str
-) -> dict[str, list[str]]:
-    return {"users": [exec_role_arn, extractor_role_arn, agent_role_pattern]}
+def role_mapping_body(exec_role_arn: str, extractor_role_arn: str) -> dict[str, list[str]]:
+    """Who holds the read-write role: the shared execution role and the extraction
+    function. No agent role is mapped to it, by pattern or by name — an agent has a
+    security role of its own (`agent_security_role_body`)."""
+    return {"users": [exec_role_arn, extractor_role_arn]}
+
+
+# ── one agent's access to the memory index ──────────────────────────────────────
+# What the runtime library does there is a search and a read by id (`memory_runtime.py.tmpl`
+# `OpenSearchMemoryStore`); the records are written by the extraction function. So an
+# agent's role is mapped to a security role of its own that allows those two actions on the
+# memory index, with document-level security on `actor_id` (which
+# `memory_backend.scoped_actor` begins with the agent's id). That takes every write away.
+# Which documents a search can learn of is then the ENGINE's to enforce: the library's own
+# queries get the agent's records only; what else a search can learn depends on the engine
+# (`docs/cn/interfaces/memory-backend.md`, "What stays possible").
+AGENT_INDEX_ACTIONS = ("indices:data/read/search", "indices:data/read/get")
+
+
+def agent_actor_prefix(agent_id: str) -> str:
+    return f"{agent_id}{SCOPE_SEP}"
+
+
+def agent_security_role_body(agent_id: str) -> dict[str, Any]:
+    dls = {"bool": {"filter": [{"prefix": {"actor_id": agent_actor_prefix(agent_id)}}]}}
+    return {
+        "cluster_permissions": [],
+        "index_permissions": [{
+            "index_patterns": [naming.memory_index()],
+            "dls": json.dumps(dls, separators=(",", ":"), sort_keys=True),
+            "allowed_actions": list(AGENT_INDEX_ACTIONS),
+        }],
+        "tenant_permissions": [],
+    }
+
+
+def agent_role_mapping_body(role_arn: str) -> dict[str, list[str]]:
+    return {"users": [role_arn]}
+
+
+def _agent_paths(agent_id: str) -> tuple[str, str]:
+    name = naming.agent_security_role_name(agent_id)
+    return (f"/_plugins/_security/api/roles/{name}",
+            f"/_plugins/_security/api/rolesmapping/{name}")
+
+
+def _agent_security_get(os_http: Any, path: str) -> dict[str, Any] | None:
+    try:
+        return os_http.request("GET", path).get(path.rsplit("/", 1)[-1])
+    except core.OpenSearchError as exc:
+        if exc.status == 404:
+            return None
+        raise
+
+
+def _agent_role_matches(desired: dict[str, Any], live: dict[str, Any] | None) -> bool:
+    """Equality of what decides: the cluster permissions and, per index entry, the
+    patterns, the actions AND the document-level query (compared as JSON, a live GET may
+    reformat it). A role that drifted wider in any of them is written again."""
+    if not live or set(live.get("cluster_permissions") or []):
+        return False
+
+    def entries(body: dict[str, Any]) -> set[tuple[frozenset[str], frozenset[str], str]]:
+        out = set()
+        for entry in body.get("index_permissions") or []:
+            try:
+                dls = json.dumps(json.loads(entry.get("dls") or "null"), sort_keys=True)
+            except ValueError:
+                dls = str(entry.get("dls"))
+            out.add((frozenset(entry.get("index_patterns") or []),
+                     frozenset(entry.get("allowed_actions") or []), dls))
+        return out
+
+    return entries(desired) == entries(live)
+
+
+def agent_access_state(os_http: Any, agent_id: str, role_arn: str) -> bool:
+    """True when the agent's security role and its mapping are what `ensure_agent_access`
+    writes. Read-only."""
+    role_path, mapping_path = _agent_paths(agent_id)
+    if not _agent_role_matches(agent_security_role_body(agent_id),
+                               _agent_security_get(os_http, role_path)):
+        return False
+    mapping = _agent_security_get(os_http, mapping_path) or {}
+    return (list(mapping.get("users") or []) == [role_arn]
+            and not mapping.get("backend_roles") and not mapping.get("hosts")
+            and not mapping.get("and_backend_roles"))
+
+
+def ensure_agent_access(os_http: Any, agent_id: str, role_arn: str) -> bool:
+    """The agent's security role and its mapping to the agent's execution role, and to
+    nobody else. Idempotent; True when something was written."""
+    if agent_access_state(os_http, agent_id, role_arn):
+        return False
+    role_path, mapping_path = _agent_paths(agent_id)
+    os_http.request("PUT", role_path, agent_security_role_body(agent_id))
+    os_http.request("PUT", mapping_path, agent_role_mapping_body(role_arn))
+    return True
+
+
+def remove_agent_access(os_http: Any, agent_id: str) -> bool:
+    """Delete the agent's mapping and security role; an absent one is fine. True when
+    something was there."""
+    removed = False
+    role_path, mapping_path = _agent_paths(agent_id)
+    for path in (mapping_path, role_path):
+        try:
+            os_http.request("DELETE", path)
+            removed = True
+        except core.OpenSearchError as exc:
+            if exc.status != 404:
+                raise
+    return removed
+
+
+# What a role mapping is written with. A live GET answers more (`reserved`, `hidden`), and
+# a PUT that hands those back is refused with 400 by the security API.
+_MAPPING_KEYS = ("users", "backend_roles", "hosts", "and_backend_roles", "description")
+
+
+def agent_access_ids(os_http: Any) -> list[str]:
+    """The agent ids that have a security role or a mapping of their own on the index,
+    read off the security API by the name every one of them carries
+    (`naming.agent_security_role_name`). What makes them removable without knowing the
+    agents: an agent that is gone, or all of them once agents stop reading the index."""
+    prefix = naming.agent_security_role_name("x")[:-1]
+    names: set[str] = set()
+    for kind in ("roles", "rolesmapping"):
+        listed = os_http.request("GET", f"/_plugins/_security/api/{kind}")
+        names.update(name for name in listed if str(name).startswith(prefix))
+    return sorted(name[len(prefix):] for name in names)
+
+
+def agent_role_entries(
+    users: list[str], agent_role_pattern: str, keep: tuple[str, ...] = ()
+) -> list[str]:
+    """The entries of the read-write mapping that are agent roles of this environment:
+    the wildcard a release before this one mapped (`agent_iam.agent_role_pattern`) and any
+    role ARN it matches — except `keep`, the roles the substrate itself maps (the shared
+    execution role's name also begins `launchpad-agent-`). Nothing else is one."""
+    return [user for user in users if user not in keep
+            and (user == agent_role_pattern or fnmatchcase(user, agent_role_pattern))]
+
+
+def unmap_agent_roles(
+    os_http: Any, agent_role_pattern: str, keep: tuple[str, ...] = ()
+) -> list[str]:
+    """Take this environment's agent roles out of the read-write mapping; every other
+    entry stays. Returns what was removed (nothing: no write)."""
+    live = _security_get(os_http, _mapping_path()) or {}
+    users = list(live.get("users") or [])
+    gone = agent_role_entries(users, agent_role_pattern, keep)
+    if gone:
+        kept = [user for user in users if user not in gone]
+        body = {key: value for key, value in live.items()
+                if key in _MAPPING_KEYS and key != "users" and value}
+        os_http.request("PUT", _mapping_path(), {**body, "users": kept})
+    return gone
 
 
 def _security_get(os_http: Any, path: str) -> dict[str, Any] | None:
@@ -322,11 +479,13 @@ def _security_get(os_http: Any, path: str) -> dict[str, Any] | None:
 def _is_covered(desired: dict[str, Any], live: dict[str, Any]) -> bool:
     """True when every entry `desired` wants is already present in `live`.
 
-    Used for the role mapping only: `map_agent_role` appends agent
-    roles one at a time outside `ensure_memory_substrate`, so the live mapping is
-    allowed to carry *more* than the three base entries without counting as a
-    mismatch — the fixed `security_role_body` still needs exact equality, since a
-    permissions body silently drifting wider would be a privilege escalation.
+    Used for the role mapping only: another workspace of the environment maps its own
+    execution role through the same call, so the live mapping is allowed to carry *more*
+    than the two base entries without counting as a mismatch — the fixed
+    `security_role_body` still needs exact equality, since a permissions body silently
+    drifting wider would be a privilege escalation. What may NOT stay there is an agent
+    role: an environment upgraded from a release that mapped them has them taken out by
+    `unmap_agent_roles` (`scripts/narrow_agent_memory_access.py`, an operator's step).
     """
     for key, value in desired.items():
         live_value = live.get(key)
@@ -379,13 +538,14 @@ def _security_role_matches(desired: dict[str, Any], live: dict[str, Any]) -> boo
 
 
 def _unioned(desired: dict[str, Any], live: dict[str, Any]) -> dict[str, Any]:
-    """`live` extended with whatever `desired` list entries it is missing.
+    """`live` extended with whatever `desired` list entries it is missing, as a body the
+    security API takes: the keys a mapping is written with, never the ones it only reads
+    back, and no empty list the server filled in.
 
     The role-mapping PUT body is always this union, never `desired` alone, so a
-    re-run can never *drop* an agent role `map_agent_role` added since the last
-    `ensure_memory_substrate` pass.
+    re-run can never *drop* an entry another workspace's pass added.
     """
-    merged = dict(live)
+    merged = {key: value for key, value in live.items() if key in _MAPPING_KEYS and value}
     for key, value in desired.items():
         if isinstance(value, list):
             current = list(merged.get(key) or [])
@@ -440,7 +600,6 @@ def ensure_memory_substrate(
     *,
     exec_role_arn: str,
     extractor_role_arn: str,
-    agent_role_pattern: str,
     log: Callable[[str], None] = lambda _m: None,
 ) -> dict[str, list[str]]:
     """Idempotent: the two fixed indices, the FGAC security role and its role
@@ -467,7 +626,7 @@ def ensure_memory_substrate(
         os_http,
         "role mapping",
         _mapping_path(),
-        role_mapping_body(exec_role_arn, extractor_role_arn, agent_role_pattern),
+        role_mapping_body(exec_role_arn, extractor_role_arn),
         created,
         reused,
         superset=True,
@@ -509,13 +668,3 @@ def probe_memory_substrate(os_http: Any) -> tuple[bool, str]:
         f"cluster {status}; {len(fixed_indices())} indices present; "
         f"security role and role mapping {security_role()} present",
     )
-
-
-def map_agent_role(os_http: Any, role_arn: str) -> None:
-    """Fallback in case the OpenSearch security plugin rejects a wildcard
-    inside `rolesmapping.users`: append one agent role's exact ARN, once."""
-    live = _security_get(os_http, _mapping_path()) or {"users": []}
-    users = list(live.get("users") or [])
-    if role_arn in users:
-        return
-    os_http.request("PUT", _mapping_path(), {"users": users + [role_arn]})

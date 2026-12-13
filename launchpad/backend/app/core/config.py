@@ -392,6 +392,11 @@ class Settings(BaseSettings):
     # and on one updated before its provider. Empty = never ask, and the authorize route
     # answers 404.
     coa_console_scope: str = "coa-console"
+    # Where the host writes what nginx's data-pages site needs (infra/ec2/data-pages.sh;
+    # `LAUNCHPAD_DATA_PAGES_DIR` there too): its `data-pages.env` names COA's entry, to
+    # which a grant by login name is sent as the caller (`services/login_grants.py`) — the
+    # same entry nginx forwards the pages to. No such file = no data service to grant in.
+    data_pages_dir: str = "/etc/nginx/launchpad-data-pages"
 
     @field_validator("coa_console_scope")
     @classmethod

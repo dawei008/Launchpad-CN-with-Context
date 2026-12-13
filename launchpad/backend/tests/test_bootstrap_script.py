@@ -161,6 +161,7 @@ def test_bootstrap_summary_omits_policy_resources(
             "unavailable_reason": "",
             "created": [],
             "reused": ["domain", "queue", "lambda"],
+            "senders": {"registered": 0, "unchanged": 0, "failed": 0},
         },
         # the self-hosted policy stage
         policy={

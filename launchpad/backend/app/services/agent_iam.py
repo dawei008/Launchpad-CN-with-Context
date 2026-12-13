@@ -34,6 +34,7 @@ from app.models.ledger import Agent
 from app.schemas import skill_path
 from app.schemas.agent import AgentSpec
 from app.services import aws_clients, identity_scope, role_boundary
+from app.services.memory_backend import SCOPE_SEP
 from app.services.workspace import WorkspaceContext
 
 _ROLE_PREFIX = "launchpad-agent-"
@@ -418,29 +419,61 @@ def model_credential_providers() -> list[str]:
 
 
 # --- CN memory/KB ---
-def _memory_statements(spec: AgentSpec, ctx: RoleContext) -> list[dict[str, Any]]:
+
+def _own_actors(agent_id: str) -> str:
+    """`<agent_id>__*`: every actor of this agent (`memory_backend.scoped_actor`), as the
+    tail of an S3 key pattern. An id that is empty or carries an IAM wildcard would name
+    other agents' actors, so it is refused."""
+    if not agent_id or any(ch in agent_id for ch in "*?/$"):
+        raise ValueError("a memory grant is written for one agent: its id is required")
+    return f"{agent_id}{SCOPE_SEP}*"
+
+
+def _memory_index_statements(domain_arn: str) -> list[dict[str, Any]]:
+    """What the runtime library does on the memory index and nothing else: a search and a
+    read by id. Which documents those return is the index's own decision (the agent's
+    security role there, `memory_bootstrap.agent_security_role_body`)."""
+    index = f"{domain_arn}/{naming.memory_index()}"
+    return [
+        {
+            "Sid": "MemorySearch",
+            "Effect": "Allow",
+            "Action": ["es:ESHttpPost"],
+            "Resource": [f"{index}/_search"],
+        },
+        {
+            "Sid": "MemoryRecordRead",
+            "Effect": "Allow",
+            "Action": ["es:ESHttpGet"],
+            "Resource": [f"{index}/_doc/*"],
+        },
+    ]
+
+
+def _memory_statements(spec: AgentSpec, ctx: RoleContext, agent_id: str) -> list[dict[str, Any]]:
     """S3 snapshot prefix, extraction queue and the memory index — only for agents with
     memory on, in a workspace whose substrate exists. The embedding provider's key
     grant is the unconditional ModelCredentialApiKey; nothing here names a model.
 
-    Scope: this agent's store prefix `<prefix>/<store>/*` (a spec-pinned store or the
-    workspace's), the one extraction queue, and this environment's memory index
-    (`launchpad-memory` / `launchpad-<env>-memory`) of the shared domain — never the
-    bucket root, the queue family or the whole domain.
+    Scope: THIS agent's actors in its store, `<prefix>/<store>/<agent_id>__*` (a
+    spec-pinned store or the workspace's) — never the store, where every other agent's
+    events lie; the one extraction queue (whose reader checks who sent a message); a search
+    and a read by id on this environment's memory index — never a write there, the bucket
+    root, the queue family or the whole domain.
     """
     if not (spec.memory.short_term or spec.memory.long_term) or not ctx.memory_domain_arn:
         return []
     store = spec.memory.memory_id or ctx.memory_store_id
     if not store or not ctx.memory_bucket:
         return []
-    prefix = f"{ctx.memory_prefix.strip('/') or 'memory'}/{store}"
+    prefix = f"{ctx.memory_prefix.strip('/') or 'memory'}/{store}/{_own_actors(agent_id)}"
     statements: list[dict[str, Any]] = [
         {
             "Sid": "MemorySnapshotObjects",
             "Effect": "Allow",
             "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
             "Resource": [
-                ctx.arn("s3", f"{ctx.memory_bucket}/{prefix}/*", region="", account="")
+                ctx.arn("s3", f"{ctx.memory_bucket}/{prefix}", region="", account="")
             ],
         },
         {
@@ -448,7 +481,7 @@ def _memory_statements(spec: AgentSpec, ctx: RoleContext) -> list[dict[str, Any]
             "Effect": "Allow",
             "Action": ["s3:ListBucket"],
             "Resource": [ctx.arn("s3", ctx.memory_bucket, region="", account="")],
-            "Condition": {"StringLike": {"s3:prefix": [f"{prefix}/*"]}},
+            "Condition": {"StringLike": {"s3:prefix": [prefix]}},
         },
     ]
     if ctx.memory_queue_arn:
@@ -458,13 +491,68 @@ def _memory_statements(spec: AgentSpec, ctx: RoleContext) -> list[dict[str, Any]
             "Action": ["sqs:SendMessage"],
             "Resource": [ctx.memory_queue_arn],
         })
-    statements.append({
-        "Sid": "MemorySearch",
-        "Effect": "Allow",
-        "Action": ["es:ESHttpGet", "es:ESHttpPost", "es:ESHttpPut", "es:ESHttpHead"],
-        "Resource": [f"{ctx.memory_domain_arn}/{naming.memory_index()}/*"],
-    })
+    statements.extend(_memory_index_statements(ctx.memory_domain_arn))
     return statements
+
+
+def narrowed_memory_statements(document: dict, agent_id: str) -> dict:
+    """`document` (a role's capability policy as IAM holds it) with the memory statements
+    of a release that granted the whole store confined to this agent's actors: the form
+    `_memory_statements` writes. Only those statements change, by their Sids; a document
+    without them, or already in this form, comes back equal. Nothing is added to a role
+    that had no memory grant and no statement is removed."""
+    own = _own_actors(agent_id)
+    out: list[Any] = []
+    for statement in _statement_list(document):
+        sid = statement.get("Sid") if isinstance(statement, dict) else None
+        if sid == "MemorySnapshotObjects":
+            statement = {**statement, "Resource": [
+                _own_tail(resource, own) for resource in _as_list(statement.get("Resource"))]}
+        elif sid == "MemorySnapshotList":
+            statement = {**statement, "Condition": _own_prefix_condition(
+                statement.get("Condition"), own)}
+        elif sid == "MemorySearch":
+            domains = _whole_index_domains(statement)
+            if domains:
+                out.extend(s for d in domains for s in _memory_index_statements(d))
+                continue
+        out.append(statement)
+    return {**document, "Statement": out}
+
+
+def _statement_list(document: dict) -> list[Any]:
+    return _as_list((document or {}).get("Statement"))
+
+
+def _as_list(value: Any) -> list[Any]:
+    if value is None:
+        return []
+    return list(value) if isinstance(value, (list, tuple)) else [value]
+
+
+def _own_tail(pattern: str, own: str) -> str:
+    """`…/<store>/*` → `…/<store>/<agent_id>__*`; anything else as it is."""
+    text = str(pattern)
+    return f"{text[:-1]}{own}" if text.endswith("/*") else text
+
+
+def _own_prefix_condition(condition: Any, own: str) -> Any:
+    if not isinstance(condition, dict):
+        return condition
+    out = dict(condition)
+    for operator, keys in condition.items():
+        if isinstance(keys, dict) and "s3:prefix" in keys:
+            out[operator] = {**keys, "s3:prefix": [
+                _own_tail(value, own) for value in _as_list(keys["s3:prefix"])]}
+    return out
+
+
+def _whole_index_domains(statement: dict) -> list[str]:
+    """The domain ARNs of a `MemorySearch` statement that still grants a whole index
+    (`<domain>/<index>/*`); none for the form `_memory_index_statements` writes."""
+    tail = f"/{naming.memory_index()}/*"
+    return [str(r)[: -len(tail)] for r in _as_list(statement.get("Resource"))
+            if str(r).endswith(tail)]
 # --- end CN memory/KB ---
 
 
@@ -486,13 +574,16 @@ def policy_document(
     spec: AgentSpec,
     ctx: RoleContext,
     *,
+    agent_id: str = "",
     extra_statements: list[dict[str, Any]] | None = None,
 ) -> dict:
     """The capability policy for one agent.
 
     Statements appear only when the spec calls for them. Sids match the shared CDK
     role so the two can be diffed. ``extra_statements`` are a system preset's additional
-    grants (``preset_statements``), appended after the spec-derived ones. Global parity:
+    grants (``preset_statements``), appended after the spec-derived ones. ``agent_id`` is
+    the agent the role is for: a spec with memory on gets its memory grant for that agent's
+    actors, and is refused without one. Global parity:
     the policy module never shapes this document — a declared Gateway always
     gets ``AgentCoreGatewayInvoke``; the Gateway interceptor decides each tool call.
     """
@@ -502,7 +593,7 @@ def policy_document(
     statements.extend(_model_credential_statements(spec, ctx))
 
     # ---- CN memory/KB: self-hosted substrate, only when the workspace has it ----
-    statements.extend(_memory_statements(spec, ctx))
+    statements.extend(_memory_statements(spec, ctx, agent_id))
 
     # ---- identity / workload tokens ----
     # Tool-level outbound auth: exact per-Connection grants, additive to (and
@@ -930,7 +1021,8 @@ def ensure_role(
         name,
         capability_policy_name(agent.name),
         policy_document(
-            spec, ctx, extra_statements=preset_statements(agent, spec, ctx),
+            spec, ctx, agent_id=agent.id,
+            extra_statements=preset_statements(agent, spec, ctx),
         ),
         log,
     )
@@ -1028,6 +1120,11 @@ def provision_execution_role(
         iam = workspace.client("iam")
     ctx = role_context(workspace)
     arn = ensure_role(iam, agent, spec, ctx, log)
+    # what the role may read on the memory index, and its entry as a sender of
+    # extraction messages (lazy: that module builds on this one)
+    from app.services import memory_access
+
+    memory_access.grant(agent, spec, workspace, arn, log, iam=iam)
     name = role_name_for(agent.name, agent.id)
     detail = f"iam role · {name}"
     if fs_policy_document(spec):
@@ -1067,6 +1164,10 @@ def delete_execution_role_outcome(
         return ROLE_ABSENT  # the shared role is not ours to delete
     if iam is None:
         iam = workspace.client("iam")
+    # while the role still answers for its id: its index role and sender entry go first
+    from app.services import memory_access
+
+    memory_access.revoke(agent, workspace, log, iam=iam)
     return delete_role_outcome(iam, agent, log)
 
 

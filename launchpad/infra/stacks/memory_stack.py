@@ -162,6 +162,9 @@ class LaunchpadMemoryStack(Stack):
 
         # ---- least-privilege grants: extractor Lambda role ----
         base.artifacts.grant_read(extractor_role, "memory/*")
+        # who may ask for an extraction: one object per agent role, written by the hub
+        # (backend `services/memory_access.py`); no agent's role is granted this prefix
+        base.artifacts.grant_read(extractor_role, "memory-senders/*")
         queue.grant_consume_messages(extractor_role)
         extractor_role.add_to_policy(
             iam.PolicyStatement(

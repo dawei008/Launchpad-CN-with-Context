@@ -88,3 +88,66 @@ def test_the_report_says_how_requirements_are_pinned(monkeypatch, capsys):
     out = _report(monkeypatch, capsys)
     assert "name==version" in out
     assert "FIRST" in out
+
+
+def _run(monkeypatch, capsys, agents, runtimes):
+    """The script over `agents`, with AgentCore answering `runtimes` (runtime id → role
+    ARN, or an exception) to the one call that reads a runtime."""
+    script = _load()
+    monkeypatch.setattr(
+        script, "get_settings", lambda: SimpleNamespace(per_agent_execution_roles=True)
+    )
+    monkeypatch.setattr(script, "default_workspace_context", lambda: object())
+    monkeypatch.setattr(script.agent_iam, "shared_role_arn", lambda workspace: SHARED_ROLE)
+    monkeypatch.setattr(script, "SessionLocal", lambda: _Session(agents))
+    monkeypatch.setattr(script, "control_client", lambda workspace: "control")
+
+    def get_runtime(client, runtime_id):
+        assert client == "control"
+        answer = runtimes[runtime_id]
+        if isinstance(answer, Exception):
+            raise answer
+        return {"roleArn": answer}
+
+    monkeypatch.setattr(script.rt, "get_runtime", get_runtime)
+    status = script.main()
+    return status, capsys.readouterr().out
+
+
+def _agent(name, method, resource_id):
+    return SimpleNamespace(id=f"{name}-id-0123456789abcdef", name=name, method=method,
+                           resource_id=resource_id)
+
+
+def test_an_agent_of_every_method_is_read_through_its_runtime(monkeypatch, capsys):
+    """An agent of the `harness` method is a runtime like the others: its role is read the
+    same way. It once went through a module this build does not have, the import error
+    was swallowed, and every such agent was reported as unreadable."""
+    own = "arn:aws-cn:iam::111122223333:role/launchpad-agent-x-01234567-t1"
+    status, out = _run(monkeypatch, capsys, [
+        _agent("front", "harness", "rt-h"), _agent("orders", "zip_runtime", "rt-z"),
+        _agent("mine", "byoc", "rt-b"),
+    ], {"rt-h": SHARED_ROLE, "rt-z": own, "rt-b": own})
+    assert status == 0
+    assert "still on the shared role: 1" in out and "front (harness)" in out
+    assert "already on a per-agent role: 2" in out
+    assert "could not read" not in out
+
+
+def test_a_role_that_could_not_be_read_is_said_with_its_reason_and_fails_the_run(
+        monkeypatch, capsys):
+    """'Could not read' is not 'not on the shared role': the run says which agent, why,
+    and does not exit 0."""
+    from botocore.exceptions import ClientError
+
+    denied = ClientError({"Error": {"Code": "AccessDeniedException"}}, "GetAgentRuntime")
+    status, out = _run(monkeypatch, capsys, [
+        _agent("front", "harness", "rt-h"), _agent("orders", "zip_runtime", "rt-z"),
+        _agent("draft", "harness", None),
+    ], {"rt-h": denied, "rt-z": RuntimeError("no answer")})
+    assert status == 1
+    assert "could not read the live role: 2" in out
+    assert "front (harness) — AccessDeniedException" in out
+    assert "orders (zip_runtime) — RuntimeError" in out
+    assert "never deployed (no runtime): 1" in out and "draft (harness)" in out
+    assert "NOT a statement that these agents are off the shared role" in out

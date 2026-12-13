@@ -68,7 +68,7 @@ from app.services import (
     role_boundary,
     workspace_iam,
 )
-from app.services.agent_iam import agent_role_pattern, retry_iam_propagation
+from app.services.agent_iam import retry_iam_propagation
 from app.services.workspace import (
     WorkspaceContext,
     context_for_workspace,
@@ -1079,7 +1079,6 @@ def _stage_memory(ctx: BootstrapContext) -> str:
         os_http,
         exec_role_arn=ctx.require("execution_role_arn"),
         extractor_role_arn=resources["memory_extractor_role_arn"],
-        agent_role_pattern=ctx.workspace.arn("iam", agent_role_pattern(), region=""),
         log=ctx.log,
     )
     ctx.record(resources)

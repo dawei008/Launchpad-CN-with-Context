@@ -40,8 +40,9 @@ const GROUP_NAME = /^[\w.-]+$/;
  * where the console's accounts can be read, a login name is looked up and the account's
  * address is sent; a login name turned into the made-up address would name nobody when
  * the account has a mailbox. Where the accounts cannot be read, a login name stands for
- * the account without a mailbox that has it. An address is sent as typed: an account that
- * never signed in to the console is not in its list.
+ * the account without a mailbox that has it (the members page; a data domain's
+ * Permissions page asks the console's back end instead, `namespacePerson`). An address is
+ * sent as typed: an account that never signed in to the console is not in its list.
  */
 export function personPrincipal(
   typed: string,
@@ -73,14 +74,44 @@ export function personPrincipal(
         };
   }
   const principal = accounts.principalOf(text);
-  return principal
-    ? { principal }
-    : {
-        problem: t(
-          "No active console account has the login name {name}. Check the spelling. An account that is waiting for approval, expired or disabled is not granted to by name, and somebody who has never signed in to the console is not listed: either can be granted by their account address instead.",
-          { name: text },
-        ),
-      };
+  return principal ? { principal } : { problem: noSuchLogin(text, t) };
+}
+
+/** What a data domain's grant form sends for a person: a principal, or a login name. */
+export type PersonGrant = Resolved | { login: string };
+
+const LOGIN_NAME = /^[^\s@]+$/;
+
+/**
+ * The person a data domain's Permissions page grants to.
+ *
+ * Where the console's accounts cannot be read (a data domain's owner who is not one of the
+ * console's administrators), a login name is not turned into a principal here: the page
+ * cannot tell whether the account has a mailbox. It goes to the console's back end, which
+ * looks up the active account with that login name and sends the grant to the data
+ * service as the person granting, under the account's address
+ * (`POST /api/data-grants/{namespaceId}/by-login`). Everything else is `personPrincipal`.
+ */
+export function namespacePerson(
+  typed: string,
+  accounts: ConsoleAccounts,
+  t: AppTranslate,
+): PersonGrant {
+  const text = typed.trim();
+  if (text && !text.includes("@") && !accounts.known && !accounts.isLoading) {
+    return LOGIN_NAME.test(text)
+      ? { login: text }
+      : { problem: t("Enter an e-mail address or a login name.") };
+  }
+  return personPrincipal(typed, accounts, t);
+}
+
+/** What the page says when the back end found no active account with the login name. */
+export function noSuchLogin(name: string, t: AppTranslate): string {
+  return t(
+    "No active console account has the login name {name}. Check the spelling. An account that is waiting for approval, expired or disabled is not granted to by name, and somebody who has never signed in to the console is not listed: either can be granted by their account address instead.",
+    { name },
+  );
 }
 
 /** A group's name without the spaces around it; null when it is not one. */
@@ -89,22 +120,31 @@ export function groupPrincipal(typed: string): string | null {
   return GROUP_NAME.test(name) ? name : null;
 }
 
-/** The label and description of a grant form's field for a person. */
+/**
+ * The label and description of a grant form's field for a person. `byLogin`: the form
+ * sends a login name to the console's back end where the accounts cannot be read
+ * (`namespacePerson`), so any account's login name will do.
+ */
 export function personField(
   accounts: ConsoleAccounts,
   t: AppTranslate,
+  { byLogin = false } = {},
 ): { label: string; description: string } {
-  return accounts.known
-    ? {
-        label: t("Login name"),
-        description: t("The name this person signs in to the console with."),
-      }
-    : {
-        label: t("E-mail or login name"),
-        description: t(
+  if (accounts.known)
+    return {
+      label: t("Login name"),
+      description: t("The name this person signs in to the console with."),
+    };
+  return {
+    label: t("E-mail or login name"),
+    description: byLogin
+      ? t(
+          "The person's e-mail address, or the name they sign in to the console with.",
+        )
+      : t(
           "The person's e-mail address. For an account without an e-mail address, its login name. Both are on the person's My access page.",
         ),
-      };
+  };
 }
 
 /** What a screen reader hears for a grant's selection box. */
